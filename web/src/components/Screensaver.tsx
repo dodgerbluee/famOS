@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { api, immichAssetUrl } from '../api/client';
 import { useIdleTimeout } from '../hooks/useIdleTimeout';
-import { useIdleReporter } from '../contexts/IdleContext';
+import { useIdleReporter, useScreensaverBlocked } from '../contexts/IdleContext';
 import { useQuery } from '../lib/query';
 
 interface ImmichAsset {
@@ -24,6 +24,7 @@ export function Screensaver() {
   const timeoutSec = parseTimeout(settings?.screensaver_timeout);
   const { isIdle, resetIdle } = useIdleTimeout(timeoutSec);
   const setIdle = useIdleReporter();
+  const screensaverBlocked = useScreensaverBlocked();
   const [photos, setPhotos] = useState<ImmichAsset[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [clock, setClock] = useState('');
@@ -41,11 +42,17 @@ export function Screensaver() {
   const goNextRef = useRef<() => Promise<void>>(async () => {});
   const gestureStartRef = useRef<{ x: number; y: number } | null>(null);
   const albumFetchedAt = useRef(0);
+  const wasScreensaverBlocked = useRef(false);
 
   useEffect(() => {
-    setIdle(isIdle && timeoutSec > 0);
+    setIdle(isIdle && timeoutSec > 0 && !screensaverBlocked);
     return () => setIdle(false);
-  }, [isIdle, timeoutSec, setIdle]);
+  }, [isIdle, timeoutSec, screensaverBlocked, setIdle]);
+
+  useEffect(() => {
+    if (screensaverBlocked || wasScreensaverBlocked.current) resetIdle();
+    wasScreensaverBlocked.current = screensaverBlocked;
+  }, [screensaverBlocked, resetIdle]);
 
   useEffect(() => {
     currentIndexRef.current = currentIndex;
@@ -175,7 +182,7 @@ export function Screensaver() {
     scheduleNext();
   };
 
-  if (!isIdle || timeoutSec <= 0) return null;
+  if (!isIdle || timeoutSec <= 0 || screensaverBlocked) return null;
 
   const currentPhoto = photos[currentIndex] ?? null;
 

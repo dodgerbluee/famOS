@@ -2,13 +2,20 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { Camera } from '../api/client';
 import { CameraGrid } from '../components/cameras/CameraGrid';
-import { CameraFullscreen } from '../components/cameras/CameraFullscreen';
 import { EventTimeline } from '../components/cameras/EventTimeline';
+import { useScreensaverBlock } from '../contexts/IdleContext';
 
 export function Cameras() {
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
   const [view, setView] = useState<'grid' | 'timeline'>('grid');
+  const [screensaverLocked, setScreensaverLocked] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
+  useScreensaverBlock(Boolean(selectedCamera) && screensaverLocked);
+
+  const closeCamera = () => {
+    setSelectedCamera(null);
+    setScreensaverLocked(false);
+  };
 
   useEffect(() => {
     const cameraName = searchParams.get('camera');
@@ -63,23 +70,20 @@ export function Cameras() {
         </div>
       </div>
 
-      {!selectedCamera && (
-        view === 'grid' ? (
-          <CameraGrid onSelect={setSelectedCamera} />
+      {view === 'grid' ? (
+          <CameraGrid
+            onSelect={setSelectedCamera}
+            selectedCameraName={selectedCamera?.name}
+            onClose={closeCamera}
+            screensaverLocked={screensaverLocked}
+            onToggleScreensaverLock={() => setScreensaverLocked((locked) => !locked)}
+          />
         ) : (
           <div className="bg-surface rounded-2xl p-4">
             <h2 className="text-lg font-semibold text-text-bright mb-3">Recent Events</h2>
             <EventTimeline limit={30} />
           </div>
-        )
-      )}
-
-      {selectedCamera && (
-        <CameraFullscreen
-          camera={selectedCamera}
-          onClose={() => setSelectedCamera(null)}
-        />
-      )}
+        )}
     </div>
   );
 }
