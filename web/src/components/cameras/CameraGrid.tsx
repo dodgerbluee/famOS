@@ -2,16 +2,21 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { api, type Camera } from '../../api/client';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useQuery, setQueryData, subscribeQueryRefresh } from '../../lib/query';
+import { CameraOverlayControls } from './CameraOverlayControls';
 
 interface CameraGridProps {
   onSelect?: (camera: Camera) => void;
+  selectedCameraName?: string;
+  onClose?: () => void;
+  screensaverLocked?: boolean;
+  onToggleScreensaverLock?: () => void;
 }
 
 type Settings = Record<string, string>;
 
 const STREAM_START_STAGGER_MS = 250;
 
-export function CameraGrid({ onSelect }: CameraGridProps) {
+export function CameraGrid({ onSelect, selectedCameraName, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraGridProps) {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -131,6 +136,10 @@ export function CameraGrid({ onSelect }: CameraGridProps) {
           onDragEnd={handleDragEnd}
           fitMode={cameraFitModes[cam.name] || 'cover'}
           disableDrag={isMobile}
+          selected={selectedCameraName === cam.name}
+          onClose={onClose}
+          screensaverLocked={screensaverLocked}
+          onToggleScreensaverLock={onToggleScreensaverLock}
         />
       ))}
     </div>
@@ -146,9 +155,13 @@ interface CameraTileProps {
   onDragEnd: () => void;
   fitMode: 'cover' | 'contain';
   disableDrag?: boolean;
+  selected?: boolean;
+  onClose?: () => void;
+  screensaverLocked?: boolean;
+  onToggleScreensaverLock?: () => void;
 }
 
-function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragEnd, fitMode, disableDrag }: CameraTileProps) {
+function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragEnd, fitMode, disableDrag, selected = false, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [liveReady, setLiveReady] = useState(false);
   const [connecting, setConnecting] = useState(true);
@@ -285,21 +298,21 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
 
   return (
     <div
-      draggable={!disableDrag}
-      onDragStart={disableDrag ? undefined : () => onDragStart(index)}
-      onDragEnter={disableDrag ? undefined : () => onDragEnter(index)}
-      onDragEnd={disableDrag ? undefined : onDragEnd}
-      onDragOver={disableDrag ? undefined : (e) => e.preventDefault()}
-      className="relative cursor-pointer rounded-card border border-border-subtle bg-panel-raised transition-transform active:scale-[0.98]"
+      draggable={!disableDrag && !selected}
+      onDragStart={disableDrag || selected ? undefined : () => onDragStart(index)}
+      onDragEnter={disableDrag || selected ? undefined : () => onDragEnter(index)}
+      onDragEnd={disableDrag || selected ? undefined : onDragEnd}
+      onDragOver={disableDrag || selected ? undefined : (e) => e.preventDefault()}
+      className={selected ? 'fixed inset-0 z-[60] cursor-default bg-black' : 'relative cursor-pointer rounded-card border border-border-subtle bg-panel-raised transition-transform active:scale-[0.98]'}
       style={{ overflow: 'clip' }}
-      onClick={() => onSelect?.(camera)}
+      onClick={selected ? undefined : () => onSelect?.(camera)}
     >
-      <div className="relative aspect-video w-full bg-black">
+      <div className={selected ? 'relative h-full w-full bg-black' : 'relative aspect-video w-full bg-black'}>
         {!liveReady && (
           <img
             src={`${camera.snapshotUrl}?t=${camera.name}`}
             alt={camera.name}
-            className={`absolute inset-0 w-full h-full ${fit}`}
+            className={`absolute inset-0 h-full w-full ${selected ? 'object-contain' : fit}`}
           />
         )}
         <video
@@ -307,11 +320,22 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
           autoPlay
           playsInline
           muted
-          className={`absolute inset-0 w-full h-full ${fit} ${liveReady ? 'opacity-100' : 'opacity-0'}`}
+          className={`absolute inset-0 h-full w-full ${selected ? 'object-contain' : fit} ${liveReady ? 'opacity-100' : 'opacity-0'}`}
         />
       </div>
 
-      {connecting && (
+      {selected && onClose && onToggleScreensaverLock && <CameraOverlayControls cameraName={camera.name} screensaverLocked={screensaverLocked} onToggleScreensaverLock={onToggleScreensaverLock} onClose={onClose} />}
+
+      {connecting && selected && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+          <div className="flex items-center gap-2 rounded-full bg-black/65 px-4 py-2 text-sm text-white/85 backdrop-blur-sm">
+            <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4Z" /></svg>
+            Connecting live view…
+          </div>
+        </div>
+      )}
+
+      {connecting && !selected && (
         <div className="absolute top-2 right-2 bg-black/50 rounded-full p-1.5">
           <svg
             className="animate-spin w-4 h-4 text-white"
@@ -324,18 +348,18 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
         </div>
       )}
 
-      {liveReady && (
+      {liveReady && !selected && (
         <div className="absolute top-2 right-2 bg-accent-red/90 rounded-full px-2 py-0.5 flex items-center gap-1">
           <div className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
           <span className="text-white text-[10px] font-bold uppercase">Live</span>
         </div>
       )}
 
-      <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/75 to-transparent p-2">
+      {!selected && <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/75 to-transparent p-2">
         <p className="text-white font-medium text-xs capitalize">
           {camera.name.replace(/_/g, ' ')}
         </p>
-      </div>
+      </div>}
     </div>
   );
 }
