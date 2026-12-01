@@ -7,6 +7,7 @@ import { CameraOverlayControls } from './CameraOverlayControls';
 interface CameraGridProps {
   onSelect?: (camera: Camera) => void;
   selectedCameraName?: string;
+  liveCameraName?: string;
   onClose?: () => void;
   screensaverLocked?: boolean;
   onToggleScreensaverLock?: () => void;
@@ -14,12 +15,13 @@ interface CameraGridProps {
 
 type Settings = Record<string, string>;
 
-const STREAM_START_STAGGER_MS = 250;
+const SNAPSHOT_REFRESH_MS = 10_000;
 
-export function CameraGrid({ onSelect, selectedCameraName, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraGridProps) {
+export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraGridProps) {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [snapshotVersion, setSnapshotVersion] = useState(() => Date.now());
   const dragItem = useRef<number | null>(null);
   const dragOverItem = useRef<number | null>(null);
   const isMobile = useIsMobile();
@@ -46,6 +48,12 @@ export function CameraGrid({ onSelect, selectedCameraName, onClose, screensaverL
     load();
     return subscribeQueryRefresh(load);
   }, [load]);
+
+  useEffect(() => {
+    if (selectedCameraName) return;
+    const timer = window.setInterval(() => setSnapshotVersion(Date.now()), SNAPSHOT_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [selectedCameraName]);
 
   const sortedCameras = sortCameras(cameras, cameraOrder);
 
@@ -137,6 +145,8 @@ export function CameraGrid({ onSelect, selectedCameraName, onClose, screensaverL
           fitMode={cameraFitModes[cam.name] || 'cover'}
           disableDrag={isMobile}
           selected={selectedCameraName === cam.name}
+          shouldStream={liveCameraName === cam.name}
+          snapshotVersion={snapshotVersion}
           onClose={onClose}
           screensaverLocked={screensaverLocked}
           onToggleScreensaverLock={onToggleScreensaverLock}
@@ -156,20 +166,28 @@ interface CameraTileProps {
   fitMode: 'cover' | 'contain';
   disableDrag?: boolean;
   selected?: boolean;
+  shouldStream?: boolean;
+  snapshotVersion: number;
   onClose?: () => void;
   screensaverLocked?: boolean;
   onToggleScreensaverLock?: () => void;
 }
 
-function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragEnd, fitMode, disableDrag, selected = false, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraTileProps) {
+function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragEnd, fitMode, disableDrag, selected = false, shouldStream = false, snapshotVersion, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [liveReady, setLiveReady] = useState(false);
-  const [connecting, setConnecting] = useState(true);
+  const [connecting, setConnecting] = useState(false);
+  const [streamAttempt, setStreamAttempt] = useState(0);
   const fit = fitMode === 'contain' ? 'object-contain' : 'object-cover';
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+	if (!shouldStream) {
+		video.removeAttribute('src');
+		video.load();
+		return;
+	}
 
     setLiveReady(false);
     setConnecting(true);
@@ -180,19 +198,23 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
     let ws: WebSocket | null = null;
     let sb: SourceBuffer | null = null;
     const queue: ArrayBuffer[] = [];
-    let receivedStreamData = false;
     let cancelled = false;
     let playInterval: ReturnType<typeof setInterval> | null = null;
-    let staggerTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectScheduled = false;
 
-    function giveUp() {
-      setConnecting(false);
+    function reconnect() {
+	  if (cancelled || reconnectScheduled) return;
+	  reconnectScheduled = true;
+	  setLiveReady(false);
+	  setConnecting(true);
       if (playInterval) { clearInterval(playInterval); playInterval = null; }
       ws?.close();
       ws = null;
       if (ms.readyState === 'open') {
         try { ms.endOfStream(); } catch { /* ignore */ }
       }
+	  reconnectTimer = setTimeout(() => setStreamAttempt((attempt) => attempt + 1), 2_000);
     }
 
     const MAX_QUEUED_CHUNKS = 60;
@@ -204,7 +226,19 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
     }
 
     function flushQueue() {
-      if (!sb || sb.updating || queue.length === 0) return;
+      if (!sb || sb.updating) return;
+	  try {
+		const buffered = sb.buffered;
+		if (buffered.length > 0) {
+		  const start = buffered.start(0);
+		  const end = buffered.end(buffered.length - 1);
+		  if (end - start > 12) {
+			sb.remove(start, Math.max(start, end - 6));
+			return;
+		  }
+		}
+	  } catch { /* continue appending */ }
+      if (queue.length === 0) return;
       const chunk = queue.shift()!;
       try {
         sb.appendBuffer(chunk);
@@ -220,12 +254,7 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
       }
     }
 
-    async function onSourceOpen() {
-      if (index > 0) {
-        await new Promise<void>((resolve) => {
-          staggerTimer = setTimeout(resolve, index * STREAM_START_STAGGER_MS);
-        });
-      }
+    function onSourceOpen() {
       if (cancelled) return;
 
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -244,13 +273,11 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
               sb = ms.addSourceBuffer(msg.value);
               sb.mode = 'segments';
               sb.addEventListener('updateend', flushQueue);
-              receivedStreamData = true;
             } catch {
-              giveUp();
+              reconnect();
             }
           }
         } else if (ev.data instanceof ArrayBuffer && sb) {
-          receivedStreamData = true;
           if (sb.updating) {
             pushChunk(ev.data);
           } else {
@@ -260,8 +287,8 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
         }
       };
 
-      ws.onerror = () => { if (!receivedStreamData) giveUp(); };
-      ws.onclose = () => { if (!receivedStreamData) giveUp(); };
+      ws.onerror = reconnect;
+      ws.onclose = reconnect;
 
       playInterval = setInterval(() => {
         if (!video) return;
@@ -286,7 +313,7 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
     return () => {
       cancelled = true;
       ms.removeEventListener('sourceopen', onSourceOpen);
-      if (staggerTimer) clearTimeout(staggerTimer);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
       if (playInterval) clearInterval(playInterval);
       ws?.close();
       if (ms.readyState === 'open') {
@@ -294,7 +321,7 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
       }
       URL.revokeObjectURL(video.src);
     };
-  }, [camera.name]);
+  }, [camera.name, shouldStream, streamAttempt]);
 
   return (
     <div
@@ -308,9 +335,9 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
       onClick={selected ? undefined : () => onSelect?.(camera)}
     >
       <div className={selected ? 'relative h-full w-full bg-black' : 'relative aspect-video w-full bg-black'}>
-        {!liveReady && (
+        {(!shouldStream || !liveReady) && (
           <img
-            src={`${camera.snapshotUrl}?t=${camera.name}`}
+            src={`${camera.snapshotUrl}?h=360&t=${snapshotVersion}`}
             alt={camera.name}
             className={`absolute inset-0 h-full w-full ${selected ? 'object-contain' : fit}`}
           />
@@ -320,13 +347,13 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
           autoPlay
           playsInline
           muted
-          className={`absolute inset-0 h-full w-full ${selected ? 'object-contain' : fit} ${liveReady ? 'opacity-100' : 'opacity-0'}`}
+          className={`absolute inset-0 h-full w-full ${selected ? 'object-contain' : fit} ${shouldStream && liveReady ? 'opacity-100' : 'opacity-0'}`}
         />
       </div>
 
       {selected && onClose && onToggleScreensaverLock && <CameraOverlayControls cameraName={camera.name} screensaverLocked={screensaverLocked} onToggleScreensaverLock={onToggleScreensaverLock} onClose={onClose} />}
 
-      {connecting && selected && (
+      {connecting && shouldStream && selected && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
           <div className="flex items-center gap-2 rounded-full bg-black/65 px-4 py-2 text-sm text-white/85 backdrop-blur-sm">
             <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4Z" /></svg>
@@ -335,7 +362,7 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
         </div>
       )}
 
-      {connecting && !selected && (
+      {connecting && shouldStream && !selected && (
         <div className="absolute top-2 right-2 bg-black/50 rounded-full p-1.5">
           <svg
             className="animate-spin w-4 h-4 text-white"
@@ -348,12 +375,16 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
         </div>
       )}
 
-      {liveReady && !selected && (
+      {liveReady && shouldStream && !selected && (
         <div className="absolute top-2 right-2 bg-accent-red/90 rounded-full px-2 py-0.5 flex items-center gap-1">
           <div className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
           <span className="text-white text-[10px] font-bold uppercase">Live</span>
         </div>
       )}
+
+	  {!shouldStream && !selected && (
+		<div className="absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold uppercase text-white/70">Snapshot</div>
+	  )}
 
       {!selected && <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/75 to-transparent p-2">
         <p className="text-white font-medium text-xs capitalize">

@@ -24,10 +24,6 @@ func StreamProxy(client *frigate.Client) http.HandlerFunc {
 			return
 		}
 
-		if err := client.Login(r.Context()); err != nil {
-			log.Printf("stream: login failed: %v", err)
-		}
-
 		wsBase := strings.Replace(base, "https://", "wss://", 1)
 		wsBase = strings.Replace(wsBase, "http://", "ws://", 1)
 

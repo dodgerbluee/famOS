@@ -7,6 +7,7 @@ import { useScreensaverBlock } from '../contexts/IdleContext';
 
 export function Cameras() {
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
+  const [warmCameraName, setWarmCameraName] = useState<string>();
   const [view, setView] = useState<'grid' | 'timeline'>('grid');
   const [screensaverLocked, setScreensaverLocked] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -15,6 +16,11 @@ export function Cameras() {
   const closeCamera = () => {
     setSelectedCamera(null);
     setScreensaverLocked(false);
+  };
+
+  const selectCamera = (camera: Camera) => {
+    setWarmCameraName(camera.name);
+    setSelectedCamera(camera);
   };
 
   useEffect(() => {
@@ -29,6 +35,7 @@ export function Cameras() {
       snapshotUrl: `/api/cameras/${cameraName}/snapshot`,
       streamUrl: `/api/cameras/${cameraName}/stream`,
     });
+    setWarmCameraName(cameraName);
     setSearchParams((params) => {
       const next = new URLSearchParams(params);
       next.delete('camera');
@@ -72,8 +79,9 @@ export function Cameras() {
 
       {view === 'grid' ? (
           <CameraGrid
-            onSelect={setSelectedCamera}
+            onSelect={selectCamera}
             selectedCameraName={selectedCamera?.name}
+            liveCameraName={selectedCamera?.name ?? warmCameraName}
             onClose={closeCamera}
             screensaverLocked={screensaverLocked}
             onToggleScreensaverLock={() => setScreensaverLocked((locked) => !locked)}
