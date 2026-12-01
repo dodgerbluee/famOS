@@ -3,14 +3,14 @@ import { useSearchParams } from 'react-router-dom';
 import type { Camera } from '../api/client';
 import { CameraGrid } from '../components/cameras/CameraGrid';
 import { EventTimeline } from '../components/cameras/EventTimeline';
-import { useScreensaverBlock } from '../contexts/IdleContext';
+import { useIdle, useScreensaverBlock } from '../contexts/IdleContext';
 
 export function Cameras() {
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
-  const [warmCameraName, setWarmCameraName] = useState<string>();
   const [view, setView] = useState<'grid' | 'timeline'>('grid');
   const [screensaverLocked, setScreensaverLocked] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
+  const isIdle = useIdle();
   useScreensaverBlock(Boolean(selectedCamera) && screensaverLocked);
 
   const closeCamera = () => {
@@ -19,7 +19,6 @@ export function Cameras() {
   };
 
   const selectCamera = (camera: Camera) => {
-    setWarmCameraName(camera.name);
     setSelectedCamera(camera);
   };
 
@@ -35,7 +34,6 @@ export function Cameras() {
       snapshotUrl: `/api/cameras/${cameraName}/snapshot`,
       streamUrl: `/api/cameras/${cameraName}/stream`,
     });
-    setWarmCameraName(cameraName);
     setSearchParams((params) => {
       const next = new URLSearchParams(params);
       next.delete('camera');
@@ -81,7 +79,7 @@ export function Cameras() {
           <CameraGrid
             onSelect={selectCamera}
             selectedCameraName={selectedCamera?.name}
-            liveCameraName={selectedCamera?.name ?? warmCameraName}
+            liveCameraName={isIdle ? undefined : selectedCamera?.name}
             onClose={closeCamera}
             screensaverLocked={screensaverLocked}
             onToggleScreensaverLock={() => setScreensaverLocked((locked) => !locked)}

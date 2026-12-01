@@ -16,6 +16,24 @@ interface CameraGridProps {
 type Settings = Record<string, string>;
 
 const SNAPSHOT_REFRESH_MS = 10_000;
+const MAX_PENDING_STREAM_BYTES = 8 * 1024 * 1024;
+const STREAM_START_TIMEOUT_MS = 12_000;
+const STREAM_RECONNECT_MS = 5_000;
+const MSE_CODEC_CANDIDATES = [
+  'avc1.640029',
+  'avc1.64002A',
+  'avc1.640033',
+  'hvc1.1.6.L153.B0',
+  'mp4a.40.2',
+  'mp4a.40.5',
+  'opus',
+];
+
+function supportedMSECodecs() {
+  return MSE_CODEC_CANDIDATES
+    .filter((codec) => MediaSource.isTypeSupported(`video/mp4; codecs="${codec}"`))
+    .join(',');
+}
 
 export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraGridProps) {
   const [cameras, setCameras] = useState<Camera[]>([]);
@@ -178,79 +196,75 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
   const [liveReady, setLiveReady] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [streamAttempt, setStreamAttempt] = useState(0);
+  const [streamError, setStreamError] = useState<string | null>(null);
   const fit = fitMode === 'contain' ? 'object-contain' : 'object-cover';
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-	if (!shouldStream) {
-		video.removeAttribute('src');
-		video.load();
-		return;
-	}
+
+    if (!shouldStream) {
+      video.removeAttribute('src');
+      video.load();
+      return;
+    }
 
     setLiveReady(false);
     setConnecting(true);
+    setStreamError(null);
 
     const ms = new MediaSource();
-    video.src = URL.createObjectURL(ms);
+    const objectURL = URL.createObjectURL(ms);
+    video.src = objectURL;
 
     let ws: WebSocket | null = null;
     let sb: SourceBuffer | null = null;
     const queue: ArrayBuffer[] = [];
+    let queuedBytes = 0;
     let cancelled = false;
     let playInterval: ReturnType<typeof setInterval> | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let startupTimer: ReturnType<typeof setTimeout> | null = null;
     let reconnectScheduled = false;
 
-    function reconnect() {
-	  if (cancelled || reconnectScheduled) return;
-	  reconnectScheduled = true;
-	  setLiveReady(false);
-	  setConnecting(true);
+    function reconnect(message?: string, retry = true) {
+      if (cancelled || reconnectScheduled) return;
+      reconnectScheduled = true;
+      setLiveReady(false);
+      setConnecting(retry);
+      setStreamError(message ?? null);
       if (playInterval) { clearInterval(playInterval); playInterval = null; }
+      if (startupTimer) { clearTimeout(startupTimer); startupTimer = null; }
       ws?.close();
       ws = null;
       if (ms.readyState === 'open') {
         try { ms.endOfStream(); } catch { /* ignore */ }
       }
-	  reconnectTimer = setTimeout(() => setStreamAttempt((attempt) => attempt + 1), 2_000);
-    }
-
-    const MAX_QUEUED_CHUNKS = 60;
-    function pushChunk(chunk: ArrayBuffer) {
-      queue.push(chunk);
-      while (queue.length > MAX_QUEUED_CHUNKS) {
-        queue.shift();
+      if (retry) {
+        reconnectTimer = setTimeout(() => setStreamAttempt((attempt) => attempt + 1), STREAM_RECONNECT_MS);
       }
     }
 
     function flushQueue() {
       if (!sb || sb.updating) return;
-	  try {
-		const buffered = sb.buffered;
-		if (buffered.length > 0) {
-		  const start = buffered.start(0);
-		  const end = buffered.end(buffered.length - 1);
-		  if (end - start > 12) {
-			sb.remove(start, Math.max(start, end - 6));
-			return;
-		  }
-		}
-	  } catch { /* continue appending */ }
+      try {
+        const buffered = sb.buffered;
+        if (buffered.length > 0) {
+          const start = buffered.start(0);
+          const end = buffered.end(buffered.length - 1);
+          if (end - start > 12) {
+            sb.remove(start, Math.max(start, end - 6));
+            return;
+          }
+        }
+      } catch { /* continue appending */ }
       if (queue.length === 0) return;
       const chunk = queue.shift()!;
+      queuedBytes -= chunk.byteLength;
       try {
         sb.appendBuffer(chunk);
       } catch {
-        if (!sb.updating && ms.readyState === 'open') {
-          try {
-            const buffered = sb.buffered;
-            if (buffered.length > 0 && buffered.end(0) - buffered.start(0) > 30) {
-              sb.remove(buffered.start(0), buffered.end(0) - 10);
-            }
-          } catch { /* ignore */ }
-        }
+        reconnect('Live stream buffer failed. Reconnecting…');
       }
     }
 
@@ -260,35 +274,44 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${proto}//${location.host}/api/cameras/${camera.name}/stream`);
       ws.binaryType = 'arraybuffer';
+      startupTimer = setTimeout(() => reconnect('Camera took too long to start. Reconnecting…'), STREAM_START_TIMEOUT_MS);
 
       ws.onopen = () => {
-        ws!.send(JSON.stringify({ type: 'mse' }));
+        ws!.send(JSON.stringify({ type: 'mse', value: supportedMSECodecs() }));
       };
 
       ws.onmessage = (ev) => {
         if (typeof ev.data === 'string') {
           const msg = JSON.parse(ev.data);
-          if (msg.type === 'mse' && !sb) {
+          if (msg.type === 'mse' && msg.value && !sb) {
+            const hasVideo = /codecs="[^"]*(?:avc1|hvc1)/i.test(msg.value);
+            if (!hasVideo || !MediaSource.isTypeSupported(msg.value)) {
+              reconnect('This camera is HEVC-only. Configure an H.264 stream in Frigate for live view on this display.', false);
+              return;
+            }
             try {
               sb = ms.addSourceBuffer(msg.value);
               sb.mode = 'segments';
               sb.addEventListener('updateend', flushQueue);
+              sb.addEventListener('error', () => reconnect('Video decoder error. Reconnecting…'));
             } catch {
-              reconnect();
+              reconnect('This camera codec is not supported by Chromium on this display.', false);
             }
           }
         } else if (ev.data instanceof ArrayBuffer && sb) {
-          if (sb.updating) {
-            pushChunk(ev.data);
-          } else {
-            try { sb.appendBuffer(ev.data); }
-            catch { pushChunk(ev.data); }
+          if (startupTimer) { clearTimeout(startupTimer); startupTimer = null; }
+          if (queuedBytes + ev.data.byteLength > MAX_PENDING_STREAM_BYTES) {
+            reconnect('Camera data fell behind. Reconnecting…');
+            return;
           }
+          queue.push(ev.data);
+          queuedBytes += ev.data.byteLength;
+          flushQueue();
         }
       };
 
-      ws.onerror = reconnect;
-      ws.onclose = reconnect;
+      ws.onerror = () => reconnect();
+      ws.onclose = () => reconnect();
 
       playInterval = setInterval(() => {
         if (!video) return;
@@ -301,9 +324,9 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
         }
         if (video.buffered.length > 0) {
           const end = video.buffered.end(video.buffered.length - 1);
-          if (end - video.currentTime > 3) {
-            video.currentTime = end - 0.5;
-          }
+          const lag = end - video.currentTime;
+          if (lag > 3) video.currentTime = end - 0.5;
+          video.playbackRate = lag > 1.5 ? 1.05 : 1;
         }
       }, 500);
     }
@@ -314,12 +337,15 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
       cancelled = true;
       ms.removeEventListener('sourceopen', onSourceOpen);
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (startupTimer) clearTimeout(startupTimer);
       if (playInterval) clearInterval(playInterval);
       ws?.close();
       if (ms.readyState === 'open') {
         try { ms.endOfStream(); } catch { /* ignore */ }
       }
-      URL.revokeObjectURL(video.src);
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(objectURL);
     };
   }, [camera.name, shouldStream, streamAttempt]);
 
@@ -337,7 +363,7 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
       <div className={selected ? 'relative h-full w-full bg-black' : 'relative aspect-video w-full bg-black'}>
         {(!shouldStream || !liveReady) && (
           <img
-            src={`${camera.snapshotUrl}?h=360&t=${snapshotVersion}`}
+            src={`${camera.snapshotUrl}?h=${selected ? 1080 : 360}&t=${snapshotVersion}`}
             alt={camera.name}
             className={`absolute inset-0 h-full w-full ${selected ? 'object-contain' : fit}`}
           />
@@ -358,6 +384,14 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
           <div className="flex items-center gap-2 rounded-full bg-black/65 px-4 py-2 text-sm text-white/85 backdrop-blur-sm">
             <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4Z" /></svg>
             Connecting live view…
+          </div>
+        </div>
+      )}
+
+      {streamError && selected && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
+          <div className="max-w-lg rounded-card border border-amber-400/30 bg-black/80 px-5 py-4 text-center text-sm text-amber-100 shadow-xl backdrop-blur-sm">
+            {streamError}
           </div>
         </div>
       )}
