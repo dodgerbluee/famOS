@@ -80,6 +80,7 @@ export function Cameras() {
             onSelect={selectCamera}
             selectedCameraName={selectedCamera?.name}
             liveCameraName={isIdle ? undefined : selectedCamera?.name}
+            streamGrid={!isIdle && !selectedCamera}
             onClose={closeCamera}
             screensaverLocked={screensaverLocked}
             onToggleScreensaverLock={() => setScreensaverLocked((locked) => !locked)}

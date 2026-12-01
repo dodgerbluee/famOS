@@ -8,6 +8,7 @@ interface CameraGridProps {
   onSelect?: (camera: Camera) => void;
   selectedCameraName?: string;
   liveCameraName?: string;
+  streamGrid?: boolean;
   onClose?: () => void;
   screensaverLocked?: boolean;
   onToggleScreensaverLock?: () => void;
@@ -35,7 +36,7 @@ function supportedMSECodecs() {
     .join(',');
 }
 
-export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraGridProps) {
+export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, streamGrid = false, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraGridProps) {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -163,7 +164,7 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, onClo
           fitMode={cameraFitModes[cam.name] || 'cover'}
           disableDrag={isMobile}
           selected={selectedCameraName === cam.name}
-          shouldStream={liveCameraName === cam.name}
+          shouldStream={streamGrid || liveCameraName === cam.name}
           snapshotVersion={snapshotVersion}
           onClose={onClose}
           screensaverLocked={screensaverLocked}
