@@ -445,6 +445,50 @@ CREATE TABLE IF NOT EXISTS app_settings (
 	value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS family_notes (
+	id TEXT PRIMARY KEY,
+	family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+	title TEXT NOT NULL DEFAULT '',
+	content TEXT NOT NULL DEFAULT '',
+	drawing TEXT NOT NULL DEFAULT '',
+	created_by TEXT NOT NULL REFERENCES family_members(id),
+	pinned BOOLEAN NOT NULL DEFAULT FALSE,
+	archived BOOLEAN NOT NULL DEFAULT FALSE,
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS family_note_assignees (
+	note_id TEXT NOT NULL REFERENCES family_notes(id) ON DELETE CASCADE,
+	member_id TEXT NOT NULL REFERENCES family_members(id) ON DELETE CASCADE,
+	PRIMARY KEY (note_id, member_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_family_notes_family_updated
+	ON family_notes(family_id, archived, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS family_countdowns (
+	id TEXT PRIMARY KEY,
+	family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+	title TEXT NOT NULL,
+	event_date TEXT NOT NULL,
+	category TEXT NOT NULL DEFAULT 'event',
+	icon TEXT NOT NULL DEFAULT '',
+	calendar_event_id TEXT NOT NULL DEFAULT '',
+	created_by TEXT NOT NULL REFERENCES family_members(id),
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_family_countdowns_family_date
+	ON family_countdowns(family_id, event_date);
+
+CREATE TABLE IF NOT EXISTS countdown_preferences (
+	family_id TEXT PRIMARY KEY REFERENCES families(id) ON DELETE CASCADE,
+	enabled_holidays TEXT NOT NULL DEFAULT '[]',
+	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS immich_sources (
 	id TEXT PRIMARY KEY,
 	name TEXT NOT NULL DEFAULT '',

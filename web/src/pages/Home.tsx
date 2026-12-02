@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef, useMemo, type ReactNode, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useShell } from '../contexts/ShellContext';
-import { api, type AccountWithMember, type CalendarEvent, type DashboardPayload } from '../api/client';
+import { api, type AccountWithMember, type CalendarEvent, type CountdownPayload, type DashboardPayload, type FamilyNote } from '../api/client';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { useQuery } from '../lib/query';
 import { seedDashboard } from '../lib/dashboardSeed';
@@ -48,6 +48,8 @@ const CARD_DEFS: CardDef[] = [
   { id: 'media', label: 'Media' },
   { id: 'sanders-cash', label: 'Sanders Cash' },
   { id: 'weather', label: 'Weather' },
+  { id: 'notes', label: 'Notes' },
+  { id: 'countdowns', label: 'Countdowns' },
 ];
 
 const EMPTY_EVENTS: CalendarEvent[] = [];
@@ -77,6 +79,8 @@ export function Home() {
     { staleTime: 10_000 },
   );
   const [accounts, setAccounts] = useState<AccountWithMember[]>([]);
+  const { data: familyNotes = [] } = useQuery<FamilyNote[]>('/api/notes', () => api.get('/api/notes'), { staleTime: 10_000 });
+  const { data: countdownData } = useQuery<CountdownPayload>('/api/countdowns', () => api.get('/api/countdowns'), { staleTime: 10_000 });
   const [highlightNow, setHighlightNow] = useState(new Date());
   const [dayOffset, setDayOffset] = useState(0);
   const [weekOffset, setWeekOffset] = useState(0);
@@ -338,6 +342,17 @@ export function Home() {
 
       case 'weather':
         return <WeatherCard compact />;
+
+      case 'notes': {
+        const pinned = familyNotes.filter((note) => note.pinned && !note.archived).slice(0, 3);
+        return <div className="flex h-full cursor-pointer flex-col" onClick={() => navigate('/notes')}><div className="mb-2 flex items-center justify-between"><h2 className="text-lg font-semibold text-text-bright">Family notes</h2><span className="text-sm font-medium text-primary-light">View all →</span></div>{pinned.length ? <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">{pinned.map((note) => <div key={note.id} className="rounded-lg border border-warning/15 bg-warning/[.06] px-3 py-2"><div className="flex justify-between gap-2"><b className="truncate text-sm text-ink">{note.title}</b><span className="text-warning">◆</span></div><p className="mt-0.5 line-clamp-1 text-xs text-ink-muted">{note.content || 'Drawing note'}</p></div>)}</div> : <div className="grid flex-1 place-items-center text-center text-sm text-ink-muted">Pin a note to keep it here.</div>}</div>;
+      }
+
+      case 'countdowns': {
+        const items = countdownData?.countdowns ?? [];
+        const next = items[0];
+        return <div className="flex h-full cursor-pointer flex-col" onClick={() => navigate('/countdowns')}><div className="mb-2 flex items-center justify-between"><h2 className="text-lg font-semibold text-text-bright">Coming up</h2><span className="text-sm font-medium text-primary-light">View all →</span></div>{next ? <><div className="flex flex-1 items-center justify-between gap-4 rounded-lg border border-brand/20 bg-gradient-to-br from-brand/10 to-highlight/[.06] px-4 py-3"><div className="min-w-0"><span className="text-xs text-ink-muted">{next.icon} {next.category}</span><h3 className="mt-1 truncate font-semibold text-ink">{next.title}</h3></div><div className="shrink-0 text-right"><strong className="text-3xl font-black text-brand-soft">{next.daysAway}</strong><p className="text-[10px] uppercase tracking-wide text-ink-faint">days</p></div></div>{items[1] && <div className="mt-2 flex justify-between text-xs text-ink-muted"><span className="truncate">{items[1].icon} {items[1].title}</span><b>{items[1].daysAway}d</b></div>}</> : <div className="grid flex-1 place-items-center text-center text-sm text-ink-muted">Add something worth looking forward to.</div>}</div>;
+      }
 
       default:
         return null;

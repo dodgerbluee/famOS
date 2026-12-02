@@ -100,6 +100,7 @@ export function NavBar() {
   const overflow = visible.filter((item) => !compactPrimary.has(item.to));
   const sheetItems = hasPermission(settingsItem.permission) ? [...overflow, settingsItem] : overflow;
   const moreActive = sheetItems.some((item) => routeIsActive(location.pathname, item.to));
+  const useOverflow = visible.length > 7;
 
   useEffect(() => {
     const fullNavigation = window.matchMedia('(min-width: 37.5rem)');
@@ -144,10 +145,10 @@ export function NavBar() {
   return (
     <>
       <nav aria-label="Primary" className="rail:hidden shrink-0 border-t border-border-subtle bg-panel/95 safe-bottom backdrop-blur-xl">
-        <div className="hidden xs:grid" style={{ gridTemplateColumns: `repeat(${visible.length}, minmax(0, 1fr))` }}>
+        <div className={useOverflow ? 'hidden' : 'grid'} style={{ gridTemplateColumns: `repeat(${visible.length}, minmax(0, 1fr))` }}>
           {visible.map((item) => <BottomLink key={item.to} item={item} />)}
         </div>
-        <div className="grid xs:hidden" style={{ gridTemplateColumns: `repeat(${primary.length + 1}, minmax(0, 1fr))` }}>
+        <div className={useOverflow ? 'grid' : 'hidden'} style={{ gridTemplateColumns: `repeat(${primary.length + 1}, minmax(0, 1fr))` }}>
           {primary.map((item) => <BottomLink key={item.to} item={item} />)}
           <button ref={triggerRef} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} className={`flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-0.5 ${moreActive ? 'text-brand-soft' : 'text-ink-muted'}`}>
             <span className={`rounded-full px-4 py-1 ${moreActive ? 'bg-brand/15' : ''}`}>
