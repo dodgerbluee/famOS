@@ -202,7 +202,12 @@ export function findEmptySlot(
   colSpan: number,
   rowSpan: number,
 ): { col: number; row: number } {
-  for (let r = 1; r <= 20; r++) {
+  // Existing dashboards can already extend beyond the original 20-row
+  // canvas. Searching only those first rows caused newly introduced cards to
+  // fall back into occupied space and visually cover the Home dashboard.
+  const lastOccupiedRow = computeMaxRow(cards);
+  const searchThrough = Math.max(DEFAULT_TOTAL_ROWS, lastOccupiedRow + rowSpan);
+  for (let r = 1; r <= searchThrough; r++) {
     for (let c = 1; c <= GRID_COLS - colSpan + 1; c++) {
       const candidate: GridCardConfig = { id: '__test', col: c, row: r, colSpan, rowSpan };
       if (!hasCollision(candidate, cards)) {
@@ -210,7 +215,7 @@ export function findEmptySlot(
       }
     }
   }
-  return { col: 1, row: cards.length + 1 };
+  return { col: 1, row: lastOccupiedRow + 1 };
 }
 
 export function computeMaxRow(cards: GridCardConfig[]): number {
