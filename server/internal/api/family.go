@@ -49,7 +49,14 @@ func (h *FamilyHandler) List(w http.ResponseWriter, r *http.Request) {
 		go backfillVikunjaProjects(context.WithoutCancel(r.Context()), h.db, h.vikunja)
 	}
 
-	rows, err := h.db.Query(`SELECT id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at FROM family_members WHERE role != 'kiosk' ORDER BY sort_order, name`)
+	query := `SELECT id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at FROM family_members WHERE role != 'kiosk'`
+	args := []any{}
+	if user := auth.UserFromContext(r.Context()); user != nil && user.FamilyID != "" {
+		query += ` AND family_id = ?`
+		args = append(args, user.FamilyID)
+	}
+	query += ` ORDER BY sort_order, name`
+	rows, err := h.db.Query(query, args...)
 	if err != nil {
 		log.Printf("list family members: %v", err)
 		writeError(w, http.StatusInternalServerError, "failed to list family members")
@@ -76,7 +83,13 @@ func (h *FamilyHandler) Get(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var m FamilyMember
 	var canLogin int
-	err := h.db.QueryRow(`SELECT id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at FROM family_members WHERE id = ?`, id).
+	query := `SELECT id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at FROM family_members WHERE id = ?`
+	args := []any{id}
+	if user := auth.UserFromContext(r.Context()); user != nil && user.FamilyID != "" {
+		query += ` AND family_id = ?`
+		args = append(args, user.FamilyID)
+	}
+	err := h.db.QueryRow(query, args...).
 		Scan(&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &canLogin, &m.Username, &m.CreatedAt)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "family member not found")

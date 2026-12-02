@@ -90,6 +90,36 @@ export interface FamilyMember {
   createdAt: string;
 }
 
+export interface FamilyNote {
+  id: string;
+  title: string;
+  content: string;
+  drawing: string;
+  createdBy: string;
+  createdByName: string;
+  pinned: boolean;
+  archived: boolean;
+  assigneeIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Countdown {
+  id: string;
+  title: string;
+  eventDate: string;
+  category: 'event' | 'birthday' | 'holiday' | 'calendar' | 'custom';
+  icon: string;
+  calendarEventId?: string;
+  daysAway: number;
+  automatic: boolean;
+}
+
+export interface CountdownPayload {
+  countdowns: Countdown[];
+  enabledHolidays: string[];
+}
+
 export interface Kiosk {
   id: string;
   name: string;

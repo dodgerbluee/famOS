@@ -97,6 +97,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	choreTemplatesHandler := NewChoreTemplatesHandler(svc.ChoreTemplates, hub)
 	tasksHandler := NewTasksHandler(svc.Vikunja, svc.Activity, database, loc)
 	activityHandler := &ActivityHandler{svc: svc.Activity}
+	familyBoardHandler := &FamilyBoardHandler{db: database, hub: hub, loc: loc}
 	uploadsHandler := NewUploadsHandler(filepath.Dir(cfg.DatabasePath))
 	immichHandler := NewImmichHandler(service.NewImmichService(database))
 	oauthReg := oauth.NewRegistry(database, cfg)
@@ -201,6 +202,18 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 
 		r.Get("/api/auth/me", authHandler.Me)
 		r.Post("/api/auth/logout", authHandler.Logout)
+
+		// Private family board. Reads and writes require a valid family or
+		// paired-kiosk session; handlers additionally scope every row by family.
+		r.With(auth.RequirePermission("notes.view")).Get("/api/notes", familyBoardHandler.ListNotes)
+		r.With(auth.RequirePermission("notes.edit")).Post("/api/notes", familyBoardHandler.CreateNote)
+		r.With(auth.RequirePermission("notes.edit")).Put("/api/notes/{id}", familyBoardHandler.UpdateNote)
+		r.With(auth.RequirePermission("notes.edit")).Delete("/api/notes/{id}", familyBoardHandler.DeleteNote)
+		r.With(auth.RequirePermission("countdowns.view")).Get("/api/countdowns", familyBoardHandler.ListCountdowns)
+		r.With(auth.RequirePermission("countdowns.manage")).Post("/api/countdowns", familyBoardHandler.CreateCountdown)
+		r.With(auth.RequirePermission("countdowns.manage")).Put("/api/countdowns/{id}", familyBoardHandler.UpdateCountdown)
+		r.With(auth.RequirePermission("countdowns.manage")).Delete("/api/countdowns/{id}", familyBoardHandler.DeleteCountdown)
+		r.With(auth.RequirePermission("countdowns.manage")).Put("/api/countdowns/preferences/holidays", familyBoardHandler.UpdateHolidayPreferences)
 
 		// Kiosk pairing (adults approve a device)
 		r.With(auth.RequirePermission("family.manage")).Get("/api/kiosks", kioskHandler.List)

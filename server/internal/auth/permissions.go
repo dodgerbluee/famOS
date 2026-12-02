@@ -22,6 +22,10 @@ var RoleDefaults = map[string]map[string]bool{
 		"settings.edit":       true,
 		"family.manage":       true,
 		"invites.manage":      true,
+		"notes.view":          true,
+		"notes.edit":          true,
+		"countdowns.view":     true,
+		"countdowns.manage":   true,
 	},
 	"parent": {
 		"dashboard.view":      true,
@@ -44,6 +48,10 @@ var RoleDefaults = map[string]map[string]bool{
 		"settings.edit":       true,
 		"family.manage":       true,
 		"invites.manage":      true,
+		"notes.view":          true,
+		"notes.edit":          true,
+		"countdowns.view":     true,
+		"countdowns.manage":   true,
 	},
 	"kid": {
 		"dashboard.view":      true,
@@ -54,6 +62,9 @@ var RoleDefaults = map[string]map[string]bool{
 		"rewards.redeem":      true,
 		"chores.view":         true,
 		"chores.complete":     true,
+		"notes.view":          true,
+		"notes.edit":          true,
+		"countdowns.view":     true,
 	},
 	"kiosk": {
 		"dashboard.view":    true,
@@ -63,6 +74,10 @@ var RoleDefaults = map[string]map[string]bool{
 		"rewards.view":      true,
 		"chores.view":       true,
 		"tasks.view":        true,
+		"notes.view":        true,
+		"notes.edit":        true,
+		"countdowns.view":   true,
+		"countdowns.manage": true,
 	},
 }
 

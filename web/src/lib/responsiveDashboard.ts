@@ -11,6 +11,8 @@ export const MEDIUM_CARD_LAYOUT = {
   chores:           { colSpan: 6,  minHeight: 360 },
   'sanders-cash':   { colSpan: 6,  minHeight: 280 },
   weather:          { colSpan: 6,  minHeight: 280 },
+  notes:            { colSpan: 6,  minHeight: 230 },
+  countdowns:       { colSpan: 6,  minHeight: 230 },
   'week-calendar':  { colSpan: 12, minHeight: 420 },
   'month-calendar': { colSpan: 12, minHeight: 420 },
   tasks:            { colSpan: 4,  minHeight: 220 },
@@ -36,7 +38,7 @@ export const DASHBOARD_PULSE_CLASS: Record<string, string> = {
  * Previously declared in Home.tsx as MOBILE_CARD_ORDER.
  */
 export const COMPACT_CARD_ORDER = [
-  'briefing', 'day-calendar', 'sanders-cash', 'chores', 'weather',
+  'briefing', 'day-calendar', 'countdowns', 'notes', 'sanders-cash', 'chores', 'weather',
   'week-calendar', 'month-calendar', 'tasks', 'services', 'media',
 ] as const;
 
