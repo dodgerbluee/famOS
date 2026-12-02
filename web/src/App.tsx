@@ -23,6 +23,8 @@ const BatchProcesses = lazy(() => import('./pages/BatchProcesses').then((m) => (
 const Chores = lazy(() => import('./pages/Chores').then((m) => ({ default: m.Chores })));
 const Tasks = lazy(() => import('./pages/Tasks').then((m) => ({ default: m.Tasks })));
 const Activity = lazy(() => import('./pages/Activity').then((m) => ({ default: m.Activity })));
+const Notes = lazy(() => import('./pages/Notes').then((m) => ({ default: m.Notes })));
+const Countdowns = lazy(() => import('./pages/Countdowns').then((m) => ({ default: m.Countdowns })));
 const Setup = lazy(() => import('./pages/Setup').then((m) => ({ default: m.Setup })));
 const JoinFamily = lazy(() => import('./pages/JoinFamily').then((m) => ({ default: m.JoinFamily })));
 const PairKiosk = lazy(() => import('./pages/PairKiosk').then((m) => ({ default: m.PairKiosk })));
@@ -67,6 +69,8 @@ function QuerySync() {
         invalidateQueriesWithPrefix('/api/chore-templates');
         invalidateQueriesWithPrefix('/api/dashboard');
       }
+      if (msg.type === 'notes_updated') invalidateQueriesWithPrefix('/api/notes');
+      if (msg.type === 'countdowns_updated') invalidateQueriesWithPrefix('/api/countdowns');
     }, [])
   );
   return null;
@@ -170,6 +174,8 @@ export default function App() {
                 <Route path="/chores" element={<Chores />} />
                 <Route path="/tasks" element={<Tasks />} />
                 <Route path="/activity" element={<Activity />} />
+                <Route path="/notes" element={<Notes />} />
+                <Route path="/countdowns" element={<Countdowns />} />
                 <Route path="/batch" element={<BatchProcesses />} />
                 <Route path="/settings" element={<Settings />} />
               </Route>

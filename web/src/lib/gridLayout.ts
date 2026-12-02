@@ -54,6 +54,8 @@ export const CARD_MIN_SIZES: Record<string, { minCol: number; minRow: number }> 
   media: { minCol: 1, minRow: 1 },
   'sanders-cash': { minCol: 1, minRow: 1 },
   weather: { minCol: 1, minRow: 1 },
+  notes: { minCol: 2, minRow: 2 },
+  countdowns: { minCol: 2, minRow: 2 },
 };
 
 export const SIMPLE_KIOSK_LAYOUT: DashboardLayout = {
@@ -71,7 +73,7 @@ export const SIMPLE_KIOSK_LAYOUT: DashboardLayout = {
 
 export const DEFAULT_GRID_LAYOUT: DashboardLayout = {
   mode: 'fill',
-  totalRows: DEFAULT_TOTAL_ROWS,
+  totalRows: 28,
   version: GRID_GRANULARITY,
   cards: [
     { id: 'briefing', col: 1, row: 1, colSpan: 24, rowSpan: 4 },
@@ -84,6 +86,8 @@ export const DEFAULT_GRID_LAYOUT: DashboardLayout = {
     { id: 'services', col: 9, row: 17, colSpan: 4, rowSpan: 4 },
     { id: 'media', col: 13, row: 17, colSpan: 4, rowSpan: 4 },
     { id: 'weather', col: 1, row: 21, colSpan: 24, rowSpan: 4 },
+    { id: 'notes', col: 1, row: 25, colSpan: 12, rowSpan: 4 },
+    { id: 'countdowns', col: 13, row: 25, colSpan: 12, rowSpan: 4 },
   ],
 };
 
