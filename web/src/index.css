@@ -163,3 +163,97 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 @container (min-width: 420px) { .dashboard-card-content { padding: 14px; } }
 @container (min-width: 700px) { .dashboard-card-content { padding: 18px; } }
 .dashboard-card-content--editing { padding-top: 28px; }
+
+/* Home dashboard visual hierarchy. The card ID supplies restrained semantic
+   color while every layout tier keeps the same surface language. */
+.home-dashboard {
+  position: relative;
+}
+
+.dashboard-card {
+  --card-accent: 124 131 255;
+  isolation: isolate;
+  background:
+    linear-gradient(145deg, rgb(25 30 41 / 0.98), rgb(17 21 28 / 0.98));
+  border-color: rgb(82 96 122 / 0.27);
+  box-shadow: 0 12px 34px rgb(0 0 0 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.025);
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.dashboard-card::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(24rem 12rem at 0% 0%, rgb(var(--card-accent) / 0.105), transparent 68%),
+    linear-gradient(90deg, rgb(var(--card-accent) / 0.5), transparent 42%) top / 100% 1px no-repeat;
+}
+
+.dashboard-card[data-editing='false']:hover {
+  border-color: rgb(var(--card-accent) / 0.28);
+  box-shadow: 0 16px 42px rgb(0 0 0 / 0.2), inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+
+.dashboard-card[data-card-id='briefing'] {
+  --card-accent: 165 169 255;
+  background:
+    radial-gradient(34rem 18rem at 8% 20%, rgb(124 131 255 / 0.17), transparent 68%),
+    linear-gradient(125deg, #1b2031, #171a26 62%, #1c1928);
+  border-color: rgb(124 131 255 / 0.2);
+}
+.dashboard-card[data-card-id='day-calendar'],
+.dashboard-card[data-card-id='week-calendar'],
+.dashboard-card[data-card-id='month-calendar'] { --card-accent: 120 183 255; }
+.dashboard-card[data-card-id='chores'] { --card-accent: 114 214 160; }
+.dashboard-card[data-card-id='tasks'] { --card-accent: 244 199 107; }
+.dashboard-card[data-card-id='services'] { --card-accent: 114 214 160; }
+.dashboard-card[data-card-id='media'] { --card-accent: 233 155 224; }
+.dashboard-card[data-card-id='sanders-cash'] { --card-accent: 114 214 160; }
+.dashboard-card[data-card-id='weather'] { --card-accent: 120 183 255; }
+.dashboard-card[data-card-id='notes'] { --card-accent: 244 199 107; }
+.dashboard-card[data-card-id='countdowns'] { --card-accent: 233 155 224; }
+
+.dashboard-eyebrow {
+  color: var(--color-ink-faint);
+  font-size: 0.625rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.dashboard-card h2 {
+  letter-spacing: -0.025em;
+}
+
+.dashboard-card:not([data-card-id='briefing']) h2::before {
+  content: '';
+  display: inline-block;
+  width: 0.42rem;
+  height: 0.42rem;
+  margin-right: 0.48rem;
+  border-radius: 999px;
+  background: rgb(var(--card-accent));
+  box-shadow: 0 0 0.7rem rgb(var(--card-accent) / 0.45);
+  vertical-align: 0.08em;
+}
+
+.dashboard-card[data-card-id='day-calendar'] .space-y-1 > *,
+.dashboard-card[data-card-id='month-calendar'] .space-y-1 > * {
+  border-color: rgb(255 255 255 / 0.035);
+}
+
+.dashboard-card .event-card,
+.dashboard-card .chore-row {
+  border: 1px solid rgb(255 255 255 / 0.025);
+  background: rgb(7 10 16 / 0.28);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.dashboard-card .event-card:hover,
+.dashboard-card .chore-row:hover {
+  border-color: rgb(var(--card-accent) / 0.16);
+  background: rgb(var(--card-accent) / 0.055);
+}

@@ -71,7 +71,7 @@ export function ChoresWidget() {
             const allDone = relevantKids.length > 0 && relevantKids.every((k) => isCompletedBy(tmpl, k.id));
 
             return (
-              <div key={tmpl.id} className="flex items-center gap-2 py-1">
+              <div key={tmpl.id} className="chore-row flex items-center gap-2 rounded-lg px-2 py-1.5">
                 <span className="text-sm">{tmpl.icon || '📋'}</span>
                 <span className={`text-sm flex-1 truncate ${allDone ? 'line-through text-text-dim' : 'text-text-bright'}`}>
                   {tmpl.title}
