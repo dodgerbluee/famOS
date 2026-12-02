@@ -24,6 +24,8 @@ function DrawingCanvas({ value, onChange }: { value: string; onChange: (value: s
   const [strokes, setStrokes] = useState<Stroke[]>(() => parseStrokes(value));
   const [color, setColor] = useState(colors[0]);
   const [eraser, setEraser] = useState(false);
+  const [eraserSize, setEraserSize] = useState(28);
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const active = useRef<Stroke | null>(null);
 
   useEffect(() => {
@@ -78,27 +80,38 @@ function DrawingCanvas({ value, onChange }: { value: string; onChange: (value: s
 
   return (
     <div className="flex min-h-0 flex-1 gap-2.5 p-3">
-      <div className="flex w-14 shrink-0 flex-col items-center gap-2 rounded-card border border-border-subtle bg-canvas/70 p-1.5">
+      <div className="flex w-16 shrink-0 flex-col items-center gap-2 rounded-card border border-border-subtle bg-canvas/70 p-1.5">
         <button onClick={() => setEraser(false)} aria-label="Pen" className={`flex h-11 w-11 items-center justify-center rounded-control text-xl ${!eraser ? 'bg-brand/20 text-brand-soft' : 'text-ink-muted'}`}>✎</button>
-        <button onClick={() => setEraser(true)} aria-label="Eraser" className={`flex h-11 w-11 items-center justify-center rounded-control text-lg ${eraser ? 'bg-brand/20 text-brand-soft' : 'text-ink-muted'}`}>⌫</button>
+        <button onClick={() => setEraser(true)} aria-label="Eraser" className={`flex h-11 w-11 items-center justify-center rounded-control ${eraser ? 'bg-brand/20 text-brand-soft' : 'text-ink-muted'}`}>
+          <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m7 21-4-4a2 2 0 0 1 0-2.8L13.2 4a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8L9.8 21Z" /><path d="m6.5 10.5 7 7M7 21h10" /></svg>
+        </button>
         <button onClick={() => { const next = strokes.slice(0, -1); setStrokes(next); onChange(JSON.stringify(next)); }} aria-label="Undo" className="flex h-11 w-11 items-center justify-center rounded-control text-xl text-ink-muted">↶</button>
+        <div className={`flex w-full flex-col items-center gap-1 transition-opacity ${eraser ? 'opacity-100' : 'pointer-events-none opacity-30'}`} title={`Eraser size: ${eraserSize}px`}>
+          <span className="text-[9px] font-bold uppercase tracking-wide text-ink-faint">Size</span>
+          <input aria-label="Eraser size" type="range" min="8" max="64" step="2" value={eraserSize} onChange={(event) => setEraserSize(Number(event.target.value))} className="h-20 w-5 cursor-pointer accent-brand" style={{ writingMode: 'vertical-lr', direction: 'rtl' }} />
+          <span className="text-[10px] font-semibold text-ink-muted">{eraserSize}</span>
+        </div>
         {colors.map((swatch) => <button key={swatch} onClick={() => { setColor(swatch); setEraser(false); }} aria-label={`Use ${swatch}`} className={`h-7 w-7 rounded-full border-[3px] ${color === swatch && !eraser ? 'border-white/70' : 'border-white/10'}`} style={{ background: swatch }} />)}
       </div>
       <div className="relative min-h-[320px] min-w-0 flex-1 overflow-hidden rounded-card bg-[#f7f1df] shadow-2xl" style={{ backgroundImage: 'linear-gradient(rgba(76,111,160,.15) 1px, transparent 1px)', backgroundSize: '100% 34px' }}>
         <span className="absolute bottom-0 left-14 top-0 w-px bg-rose-400/35" />
+        {eraser && cursor && <span className="pointer-events-none absolute z-10 rounded-full border-2 border-slate-700/70 bg-white/20 shadow-sm" style={{ width: eraserSize, height: eraserSize, left: cursor.x - eraserSize / 2, top: cursor.y - eraserSize / 2 }} />}
         <canvas
           ref={canvasRef}
           className="absolute inset-0 h-full w-full touch-none cursor-crosshair"
           onPointerDown={(event) => {
             event.currentTarget.setPointerCapture(event.pointerId);
-            active.current = { points: [pointFor(event)], color, width: eraser ? 24 : 4, erase: eraser };
+            const rect = event.currentTarget.getBoundingClientRect();
+            setCursor({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+            active.current = { points: [pointFor(event)], color, width: eraser ? eraserSize : 4, erase: eraser };
           }}
           onPointerMove={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            setCursor({ x: event.clientX - rect.left, y: event.clientY - rect.top });
             if (!active.current) return;
             const next = pointFor(event);
             const previous = active.current.points[active.current.points.length - 1];
             active.current.points.push(next);
-            const rect = event.currentTarget.getBoundingClientRect();
             const ctx = event.currentTarget.getContext('2d');
             if (!ctx) return;
             ctx.save();
@@ -114,6 +127,8 @@ function DrawingCanvas({ value, onChange }: { value: string; onChange: (value: s
           }}
           onPointerUp={finish}
           onPointerCancel={finish}
+          onPointerEnter={(event) => { const rect = event.currentTarget.getBoundingClientRect(); setCursor({ x: event.clientX - rect.left, y: event.clientY - rect.top }); }}
+          onPointerLeave={() => { if (!active.current) setCursor(null); }}
         />
       </div>
     </div>
