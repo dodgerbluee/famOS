@@ -190,7 +190,9 @@ export function GridCard({
   return (
     <div
       ref={cardRef}
-      className={`bg-surface-light rounded-[14px] border border-surface-lighter relative overflow-hidden ${
+      data-card-id={card.id}
+      data-editing={editing}
+      className={`dashboard-card bg-surface-light rounded-[14px] border border-surface-lighter relative overflow-hidden ${
         editing ? 'ring-1 ring-surface-lighter' : ''
       } ${!editing && pulseColor ? DASHBOARD_PULSE_CLASS[pulseColor] : ''}`}
       style={style}
@@ -255,7 +257,7 @@ export function GridCard({
       )}
 
       {/* Card content */}
-      <div className="@container w-full h-full overflow-hidden">
+      <div className="@container relative z-[1] w-full h-full overflow-hidden">
         <div
           className={`dashboard-card-content flex flex-col overflow-y-auto overflow-x-hidden h-full ${
             editing ? 'dashboard-card-content--editing' : ''

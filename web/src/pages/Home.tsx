@@ -375,7 +375,7 @@ export function Home() {
   const showSkeleton = !dashboard;
 
   return (
-    <div ref={contentRef} className="flex h-full flex-col p-[var(--page-gutter)]">
+    <div ref={contentRef} className="home-dashboard flex h-full flex-col p-[var(--page-gutter)]">
       {editingWide && (
         <div className="mb-3 bg-primary-light/10 border border-primary-light/20 rounded-xl px-4 py-2.5 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-4">
@@ -482,6 +482,7 @@ export function Home() {
             {mediumCards.map((cardId) => (
               <FlowCard
                 key={cardId}
+                cardId={cardId}
                 pulseColor={cardPulse(cardId)}
                 style={{ gridColumn: `span ${MEDIUM_CARD_LAYOUT[cardId].colSpan}`, minHeight: MEDIUM_CARD_LAYOUT[cardId].minHeight }}
               >
@@ -496,7 +497,7 @@ export function Home() {
         {tier === 'compact' && (
           <div className="flex flex-col" style={{ gap: 'var(--dashboard-gap)' }}>
             {compactCards.map((cardId) => (
-              <FlowCard key={cardId}>
+              <FlowCard key={cardId} cardId={cardId}>
                 {showSkeleton ? <CardSkeleton /> : renderCard(cardId)}
               </FlowCard>
             ))}
@@ -513,20 +514,23 @@ export function Home() {
  * reachable. Wide mode uses GridCard instead, which owns drag/resize.
  */
 function FlowCard({
-  pulseColor, style, children,
+  cardId, pulseColor, style, children,
 }: {
+  cardId: string;
   pulseColor?: 'red' | 'peach' | 'pink';
   style?: CSSProperties;
   children: ReactNode;
 }) {
   return (
     <div
-      className={`bg-surface-light rounded-[14px] border border-surface-lighter relative overflow-hidden ${
+      data-card-id={cardId}
+      data-editing="false"
+      className={`dashboard-card bg-surface-light rounded-[14px] border border-surface-lighter relative overflow-hidden ${
         pulseColor ? DASHBOARD_PULSE_CLASS[pulseColor] : ''
       }`}
       style={style}
     >
-      <div className="@container w-full h-full overflow-hidden">
+      <div className="@container relative z-[1] w-full h-full overflow-hidden">
         <div className="dashboard-card-content flex flex-col overflow-y-auto overflow-x-hidden h-full">
           {children}
         </div>
@@ -547,20 +551,20 @@ function BriefingCard() {
   const greeting = getGreeting(clock, timezone);
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-2">
-        <h2 className="text-lg font-semibold text-text-bright">{greeting}</h2>
-        <span className="text-text-bright text-sm font-semibold">
-          {formatDate(clock, timezone, { weekday: 'short', month: 'short', day: 'numeric' })}
-        </span>
-        <span className="text-primary-light text-lg font-bold">
-          {formatTime(clock, timezone, { hour: 'numeric', minute: '2-digit', second: '2-digit' })}
-          <span className="text-xs text-text-dim font-medium ml-1">{formatDate(clock, timezone, { timeZoneName: 'short' }).split(' ').pop()}</span>
-        </span>
+    <div className="briefing-hero relative flex h-full min-h-0 flex-wrap items-center gap-x-6 gap-y-2 overflow-hidden">
+      <div className="relative z-[1] min-w-[13rem] shrink-0">
+        <p className="dashboard-eyebrow">{formatDate(clock, timezone, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+        <h2 className="mt-1 text-xl font-bold tracking-tight text-text-bright">{greeting}</h2>
+        <p className="mt-0.5 bg-gradient-to-r from-brand-soft to-highlight bg-clip-text text-3xl font-black tracking-[-0.04em] text-transparent tabular-nums">
+          {formatTime(clock, timezone, { hour: 'numeric', minute: '2-digit' })}
+          <span className="ml-1.5 text-[10px] font-bold uppercase tracking-widest text-text-dim">{formatDate(clock, timezone, { timeZoneName: 'short' }).split(' ').pop()}</span>
+        </p>
       </div>
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <div className="briefing-summary relative z-[1] min-w-[15rem] flex-1 overflow-y-auto rounded-xl border border-white/[.055] bg-canvas/20 px-3 py-2 backdrop-blur-sm">
+        <p className="dashboard-eyebrow mb-1">Family briefing</p>
         <DailyBriefingCard compact />
       </div>
+      <span className="pointer-events-none absolute -bottom-20 -right-8 h-52 w-52 rounded-full border-[28px] border-white/[.025]" />
     </div>
   );
 }

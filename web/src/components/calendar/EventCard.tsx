@@ -31,7 +31,7 @@ export const EventCard = memo(function EventCard({ event, compact, onSelect, ref
   return (
     <button
       onClick={() => onSelect?.(event)}
-      className={`flex w-full text-left ${compact ? 'gap-1.5 rounded-lg px-1.5 py-1' : 'gap-3 rounded-xl border border-border-subtle bg-gradient-to-br from-surface-light to-surface p-3 shadow-md shadow-black/10 hover:border-border hover:shadow-lg'} ${visualState === 'muted' ? 'opacity-45' : ''} ${visualState === 'highlight' ? 'ring-1 ring-accent-yellow/50 bg-accent-yellow/10' : ''} ${onSelect ? 'active:scale-[0.98] transition-all' : ''}`}
+      className={`event-card flex w-full text-left ${compact ? 'gap-1.5 rounded-lg px-1.5 py-1' : 'gap-3 rounded-xl border border-border-subtle bg-gradient-to-br from-surface-light to-surface p-3 shadow-md shadow-black/10 hover:border-border hover:shadow-lg'} ${visualState === 'muted' ? 'opacity-45' : ''} ${visualState === 'highlight' ? 'ring-1 ring-accent-yellow/50 bg-accent-yellow/10' : ''} ${onSelect ? 'active:scale-[0.98] transition-all' : ''}`}
     >
       <div
         className={`flex-shrink-0 rounded-full ${compact ? 'w-0.5' : 'w-1 shadow-[0_0_12px_currentColor]'}`}

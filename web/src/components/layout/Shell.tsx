@@ -4,9 +4,24 @@ import { NavBar, NavRail } from './NavBar';
 import { KeepAlivePages } from './KeepAlivePages';
 import { useAuth } from '../../contexts/AuthContext';
 import { ShellStateProvider, type ShellContext } from '../../contexts/ShellContext';
-import { refreshVisibleQueries } from '../../lib/query';
+import { refreshVisibleQueries, useQuery } from '../../lib/query';
+import { api, type DashboardPayload } from '../../api/client';
 
 export type { ShellContext };
+
+function HomeStatus() {
+  const { data } = useQuery<DashboardPayload>('/api/dashboard', () => api.get('/api/dashboard'), { staleTime: 10_000 });
+  if (!data) return null;
+  const failing = data.gatus?.failing ?? 0;
+  const unstable = data.gatus?.unstable ?? 0;
+  const tone = failing > 0 ? 'bg-negative' : unstable > 0 ? 'bg-warning' : 'bg-positive';
+  const label = failing > 0
+    ? `${failing} service${failing === 1 ? '' : 's'} need attention`
+    : unstable > 0
+      ? `${unstable} service${unstable === 1 ? '' : 's'} unstable`
+      : 'Everything is up to date';
+  return <div className="hidden items-center gap-2 rounded-full border border-white/[.045] bg-panel/55 px-3 py-1.5 text-xs font-semibold text-ink-muted shadow-sm xs:flex"><i className={`h-1.5 w-1.5 rounded-full ${tone} shadow-[0_0_10px_currentColor]`} />{label}</div>;
+}
 
 function isKeepAlivePath(pathname: string) {
   return pathname === '/' || pathname === '/calendar';
@@ -46,6 +61,7 @@ export function Shell() {
             </div>
 
             <div className="flex min-w-0 items-center gap-2">
+            {isHome && <HomeStatus />}
             <div ref={menuRef} className="relative flex min-w-0 items-center">
               <button
                 onClick={() => setMenuOpen(!menuOpen)}
