@@ -16,7 +16,7 @@ import { HorizonIcon, HorizonWeatherIcon } from './HorizonIcon';
 import { useAuth } from '../../contexts/AuthContext';
 import { eventSpansDate } from '../../lib/calendar';
 import { invalidateQuery, useQuery } from '../../lib/query';
-import { addDaysInTimezone, formatDate, formatTime, getDateKey, useTimezone } from '../../lib/timezone';
+import { addDaysInTimezone, formatDate, formatTime, fromDateKey, getDateKey, useTimezone } from '../../lib/timezone';
 
 export function HorizonDay({ date, events }: { date: Date; events: CalendarEvent[] }) {
   const timezone = useTimezone();
@@ -91,15 +91,21 @@ function MemberAvatar({ member }: { member: FamilyMember }) {
   return <span className="horizon-person-avatar" aria-hidden="true">{member.avatarUrl ? <img src={member.avatarUrl} alt="" /> : member.name.slice(0, 1)}</span>;
 }
 
-function ParentTasks({ member }: { member: FamilyMember }) {
+function ParentTasks({ member, todayKey, throughKey }: { member: FamilyMember; todayKey: string; throughKey: string }) {
+  const timezone = useTimezone();
   const location = useLocation();
   const path = memberTasksPath(member.id);
   const { data, error } = useQuery<VikunjaTaskSimple[]>(path, () => api.get(path), {
     enabled: location.pathname === '/' && Boolean(member.vikunjaProjectId),
     refetchInterval: 60_000,
   });
-  const recurring = data?.filter((task) => task.recurring) ?? [];
-  const done = recurring.filter((task) => task.done).length;
+  const relevant = (data ?? []).filter((task) => {
+    if (task.recurring) return true;
+    if (!task.dueDate || !Number.isFinite(Date.parse(task.dueDate))) return false;
+    const dueKey = getDateKey(task.dueDate, timezone);
+    return dueKey <= throughKey && (!task.done || dueKey >= todayKey);
+  });
+  const done = relevant.filter((task) => task.done).length;
   const status = !member.vikunjaProjectId ? 'No task project'
     : error ? 'Tasks unavailable'
     : !data ? 'Loading tasks…' : '';
@@ -108,13 +114,15 @@ function ParentTasks({ member }: { member: FamilyMember }) {
     <Link to={`/tasks?memberId=${encodeURIComponent(member.id)}`} className="horizon-person" style={{ '--person-color': member.color || '#8170ff' } as CSSProperties}>
       <MemberAvatar member={member} />
       <span><b>{member.name}</b>{status && <small>{status}</small>}</span>
-      {(!member.vikunjaProjectId || (data && !error)) && <strong>{done}/{recurring.length}</strong>}
+      {(!member.vikunjaProjectId || (data && !error)) && <strong>{done}/{relevant.length}</strong>}
     </Link>
   );
 }
 
-export function FamilyProgressWidget({ members, templates }: { members: FamilyMember[]; templates: ChoreTemplate[] }) {
+export function FamilyProgressWidget({ members, templates, todayKey }: { members: FamilyMember[]; templates: ChoreTemplate[]; todayKey: string }) {
   const { hasPermission } = useAuth();
+  const timezone = useTimezone();
+  const throughKey = getDateKey(addDaysInTimezone(fromDateKey(todayKey, timezone), 7, timezone), timezone);
   const kids = members.filter((member) => member.role === 'kid');
   const parents = members.filter((member) => member.role === 'admin' || member.role === 'parent');
   return (
@@ -140,7 +148,7 @@ export function FamilyProgressWidget({ members, templates }: { members: FamilyMe
         <div className="horizon-family-group">
           <h3>Parents</h3>
           <div className="horizon-people horizon-people--two">
-            {parents.map((member) => <ParentTasks key={member.id} member={member} />)}
+            {parents.map((member) => <ParentTasks key={member.id} member={member} todayKey={todayKey} throughKey={throughKey} />)}
             {!parents.length && <p className="horizon-inline-empty">No parents in this family.</p>}
           </div>
         </div>
