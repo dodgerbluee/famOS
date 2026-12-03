@@ -1,3 +1,4 @@
+import { useAuth } from './AuthContext';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 interface IdleContextValue {
@@ -15,21 +16,35 @@ const IdleContext = createContext<IdleContextValue>({
 });
 
 export function IdleProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
   const [isIdle, setIsIdle] = useState(false);
   const [screensaverBlocked, setScreensaverBlocked] = useState(false);
   const value = useMemo(() => ({ isIdle, setIsIdle, screensaverBlocked, setScreensaverBlocked }), [isIdle, screensaverBlocked]);
 
+  const keepScreenAwake = user?.role === 'kiosk' || screensaverBlocked;
+
   useEffect(() => {
-    if (!screensaverBlocked || !('wakeLock' in navigator)) return;
-    let released = false;
+    if (!keepScreenAwake || !('wakeLock' in navigator)) return;
+    let disposed = false;
+    let requesting = false;
     let sentinel: WakeLockSentinel | null = null;
     const acquire = async () => {
-      if (released || document.visibilityState !== 'visible') return;
+      if (disposed || requesting || sentinel || document.visibilityState !== 'visible') return;
+      requesting = true;
       try {
-        sentinel = await navigator.wakeLock.request('screen');
-        sentinel.addEventListener('release', () => { sentinel = null; }, { once: true });
+        const lock = await navigator.wakeLock.request('screen');
+        if (disposed) {
+          await lock.release();
+          return;
+        }
+        if (!lock.released) {
+          sentinel = lock;
+          lock.addEventListener('release', () => { if (sentinel === lock) sentinel = null; }, { once: true });
+        }
       } catch {
-        // famOS still blocks its own screensaver when the platform denies this.
+        // The browser or device can deny a screen wake lock.
+      } finally {
+        requesting = false;
       }
     };
     const onVisibilityChange = () => {
@@ -38,12 +53,12 @@ export function IdleProvider({ children }: { children: ReactNode }) {
     void acquire();
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      released = true;
+      disposed = true;
       document.removeEventListener('visibilitychange', onVisibilityChange);
       void sentinel?.release();
       sentinel = null;
     };
-  }, [screensaverBlocked]);
+  }, [keepScreenAwake]);
 
   return <IdleContext.Provider value={value}>{children}</IdleContext.Provider>;
 }
