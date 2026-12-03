@@ -427,8 +427,7 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 
 .horizon-week-grid { display: grid; height: 100%; min-height: 0; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.4rem; }
 .horizon-week-day { --event-color: #8f75ff; min-width: 0; padding: 0.5rem; border-top: 2px solid var(--event-color); background: linear-gradient(180deg, color-mix(in srgb, var(--event-color) 8%, transparent), transparent); }
-.horizon-week-day header { display: flex; justify-content: space-between; color: var(--color-ink-muted); font-size: 0.7rem; text-transform: uppercase; }
-.horizon-week-day header strong { color: var(--event-color); }
+.horizon-week-day header { color: var(--color-ink-muted); font-size: 0.7rem; text-transform: uppercase; }
 .horizon-week-day p { line-height: 1.25; display: flex; justify-content: space-between; gap: 0.35rem; margin-top: 0.33rem; padding-top: 0.28rem; border-top: 1px solid rgb(255 255 255 / 0.055); font-size: 0.7rem; }
 .horizon-week-day p span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .horizon-week-day time { flex: 0 0 auto; color: var(--color-ink-faint); font-size: 0.65rem; }
@@ -609,18 +608,19 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 .fixed-horizon-day-band { min-height: 7.3rem; }
 .fixed-horizon-band-label { min-width: 0; padding: 0.22rem 0.5rem 0.22rem 0; }
 .fixed-horizon-band-label h2 { margin: 0.12rem 0; color: var(--color-ink); font-size: clamp(1.1rem, 1.35vw, 1.35rem); font-weight: 750; line-height: 1.15; }
+.fixed-horizon-band-label h2[data-date-range="true"] { font-size: 0.925rem; white-space: nowrap; }
 .fixed-horizon-band-label .dashboard-eyebrow { letter-spacing: 0.08em; }
-.fixed-horizon-band-count { color: var(--color-ink-muted); font-size: 0.75rem; }
 .horizon-period-nav { display: flex; width: 100%; align-items: center; gap: 0.08rem; margin-top: 0.32rem; padding: 0.12rem; border-radius: 0.55rem; background: rgb(185 208 246 / 0.035); }
 .horizon-period-nav button { display: grid; min-width: 0; min-height: 1.75rem; flex: 1; place-items: center; padding-inline: 0.22rem; border-radius: 0.45rem; color: #99acc5; font-size: 0.68rem; font-weight: 550; }
 .horizon-period-nav button:hover { color: var(--color-ink); background: var(--color-panel-hover); }
-.fixed-horizon-home .horizon-period-nav .horizon-icon { width: 0.85rem; height: 0.85rem; stroke-width: 1.35; }
+.fixed-horizon-home .horizon-period-nav .horizon-icon { width: 0.85rem; height: 0.85rem; stroke-width: 1.1; opacity: 0.72; }
+.horizon-period-nav button:is(:hover, :focus-visible) .horizon-icon { opacity: 1; }
 .fixed-horizon-day-band .horizon-event-stream { max-height: 8rem; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(3.55rem, 1fr)); grid-auto-rows: minmax(3.55rem, auto); grid-auto-flow: row; overflow: hidden auto; }
 .fixed-horizon-day-band .horizon-event { padding: 0.38rem 0.8rem; }
 .fixed-horizon-day-band .horizon-empty-state { min-height: 100%; border-left: 1px solid rgb(255 255 255 / 0.09); padding-left: 2.2rem; }
 .fixed-horizon-week-band .horizon-week-grid { min-height: 6.55rem; }
 .horizon-week-day[data-past='true'] { --past-ink: #a7b0bc; border-top-color: #6f7986; background: linear-gradient(180deg, #a4aeba16, transparent); color: var(--past-ink); }
-.horizon-week-day[data-past='true'] :is(header, header strong, time, small, i) { color: var(--past-ink); }
+.horizon-week-day[data-past='true'] :is(header, time, small, i) { color: var(--past-ink); }
 .horizon-week-day[aria-current='date'] header b { color: var(--color-ink); }
 
 .fixed-horizon-lower {
