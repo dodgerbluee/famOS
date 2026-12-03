@@ -1,27 +1,12 @@
 import { useState, useRef, useEffect } from 'react';
-import { Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { NavBar } from './NavBar';
 import { KeepAlivePages } from './KeepAlivePages';
 import { useAuth } from '../../contexts/AuthContext';
 import { ShellStateProvider, type ShellContext } from '../../contexts/ShellContext';
-import { refreshVisibleQueries, useQuery } from '../../lib/query';
-import { api, type DashboardPayload } from '../../api/client';
+import { refreshVisibleQueries } from '../../lib/query';
 
 export type { ShellContext };
-
-function HomeStatus() {
-  const { data } = useQuery<DashboardPayload>('/api/dashboard', () => api.get('/api/dashboard'), { staleTime: 10_000 });
-  if (!data) return null;
-  const failing = data.gatus?.failing ?? 0;
-  const unstable = data.gatus?.unstable ?? 0;
-  const tone = failing > 0 ? 'bg-negative' : unstable > 0 ? 'bg-warning' : 'bg-positive';
-  const label = failing > 0
-    ? `${failing} service${failing === 1 ? '' : 's'} need attention`
-    : unstable > 0
-      ? `${unstable} service${unstable === 1 ? '' : 's'} unstable`
-      : 'Everything is up to date';
-  return <div className="hidden items-center gap-2 rounded-full border border-white/[.045] bg-panel/55 px-3 py-1.5 text-xs font-semibold text-ink-muted shadow-sm xs:flex"><i className={`h-1.5 w-1.5 rounded-full ${tone} shadow-[0_0_10px_currentColor]`} />{label}</div>;
-}
 
 function isKeepAlivePath(pathname: string) {
   return pathname === '/' || pathname === '/calendar';
@@ -53,12 +38,11 @@ export function Shell() {
     <div className="app-canvas flex h-[100dvh] w-full flex-col" data-home={isHome}>
       {user && (
         <header className="horizon-topbar safe-top z-50 flex h-[calc(var(--topbar-height)+env(safe-area-inset-top))] shrink-0 items-center justify-between gap-3 px-[var(--page-gutter)]">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="horizon-wordmark text-base font-bold">Horizon</span>
-            </div>
+            <Link to="/" aria-label="Horizon home" className="horizon-wordmark flex h-11 shrink-0 items-center text-[1.6rem]/none font-bold">
+              Horizon
+            </Link>
 
             <div className="flex min-w-0 items-center gap-2">
-            {isHome && <HomeStatus />}
             <div ref={menuRef} className="relative flex min-w-0 items-center">
               <button
                 onClick={() => setMenuOpen(!menuOpen)}
