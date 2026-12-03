@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, type FamilyMember } from '../../api/client';
+import { invalidateQueriesWithPrefix, invalidateQuery } from '../../lib/query';
 
 const COLORS = ['#f38ba8', '#89b4fa', '#a6e3a1', '#f9e2af', '#f5c2e7', '#fab387', '#94e2d5', '#cba6f7'];
 const PREVIEW_SIZE = 300;
@@ -300,6 +301,8 @@ function MemberEditPopup({ member, onClose, onSaved }: EditPopupProps) {
         }
       }
       await api.put(`/api/family/${member.id}`, payload);
+      invalidateQuery('/api/countdowns');
+      invalidateQueriesWithPrefix('/api/friends-and-family');
       onSaved();
       onClose();
     } catch (err) {
@@ -434,6 +437,8 @@ export function FamilyTab() {
 
   const handleDelete = async (id: string) => {
     await api.delete(`/api/family/${id}`);
+    invalidateQuery('/api/countdowns');
+    invalidateQueriesWithPrefix('/api/friends-and-family');
     load();
   };
 
