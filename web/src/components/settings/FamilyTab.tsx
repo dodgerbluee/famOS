@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, type FamilyMember } from '../../api/client';
 
 const COLORS = ['#f38ba8', '#89b4fa', '#a6e3a1', '#f9e2af', '#f5c2e7', '#fab387', '#94e2d5', '#cba6f7'];
@@ -15,36 +15,47 @@ function getAge(birthday: string): number | null {
   return age;
 }
 
-function cropImageToBlob(
-  image: HTMLImageElement,
-  crop: { x: number; y: number; size: number },
-  zoom: number,
-  pan: { x: number; y: number },
-): Promise<Blob | null> {
-  return new Promise((resolve) => {
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) { resolve(null); return; }
+interface Point {
+  x: number;
+  y: number;
+}
 
-    const aspect = image.width / image.height;
-    let dw: number, dh: number;
-    if (aspect > 1) { dw = PREVIEW_SIZE; dh = PREVIEW_SIZE / aspect; }
-    else { dh = PREVIEW_SIZE; dw = PREVIEW_SIZE * aspect; }
+interface PreviewRect extends Point {
+  width: number;
+  height: number;
+}
 
-    const zw = dw * zoom;
-    const zh = dh * zoom;
-    const ox = (PREVIEW_SIZE - zw) / 2 + pan.x;
-    const oy = (PREVIEW_SIZE - zh) / 2 + pan.y;
+function cropImageToBlob(image: HTMLImageElement, crop: PreviewRect, frame: PreviewRect): Promise<Blob | null> {
+  const canvas = document.createElement('canvas');
+  canvas.width = OUTPUT_SIZE;
+  canvas.height = OUTPUT_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return Promise.resolve(null);
 
-    const sx = ((crop.x - ox) / zw) * image.width;
-    const sy = ((crop.y - oy) / zh) * image.height;
-    const ss = (crop.size / zw) * image.width;
+  const sourceScaleX = image.naturalWidth / frame.width;
+  const sourceScaleY = image.naturalHeight / frame.height;
+  ctx.drawImage(
+    image,
+    (crop.x - frame.x) * sourceScaleX,
+    (crop.y - frame.y) * sourceScaleY,
+    crop.width * sourceScaleX,
+    crop.height * sourceScaleY,
+    0, 0, OUTPUT_SIZE, OUTPUT_SIZE,
+  );
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+}
 
-    canvas.width = OUTPUT_SIZE;
-    canvas.height = OUTPUT_SIZE;
-    ctx.drawImage(image, sx, sy, ss, ss, 0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
-    canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.9);
-  });
+function previewPercent(value: number) {
+  return `${(value / PREVIEW_SIZE) * 100}%`;
+}
+
+function previewStyle(rect: PreviewRect) {
+  return {
+    left: previewPercent(rect.x),
+    top: previewPercent(rect.y),
+    width: previewPercent(rect.width),
+    height: previewPercent(rect.height),
+  };
 }
 
 interface CropModalProps {
@@ -56,78 +67,92 @@ interface CropModalProps {
 }
 
 function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading }: CropModalProps) {
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [{ zoom, pan }, setTransform] = useState({ zoom: 1, pan: { x: 0, y: 0 } });
   const [dragging, setDragging] = useState(false);
-  const dragStart = useRef({ x: 0, y: 0 });
+  const pointer = useRef<(Point & { id: number }) | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const zoomId = useId();
 
-  const aspect = imageEl.width / imageEl.height;
-  const dw = aspect > 1 ? PREVIEW_SIZE : PREVIEW_SIZE * aspect;
-  const dh = aspect > 1 ? PREVIEW_SIZE / aspect : PREVIEW_SIZE;
+  const fit = PREVIEW_SIZE / Math.max(imageEl.naturalWidth, imageEl.naturalHeight);
+  const fittedWidth = imageEl.naturalWidth * fit;
+  const fittedHeight = imageEl.naturalHeight * fit;
+  const cropSize = Math.min(fittedWidth, fittedHeight);
+  const cropStart = (PREVIEW_SIZE - cropSize) / 2;
+  const crop = { x: cropStart, y: cropStart, width: cropSize, height: cropSize };
 
-  const crop = useMemo(() => {
-    const size = Math.min(dw, dh);
-    return { x: (PREVIEW_SIZE - size) / 2, y: (PREVIEW_SIZE - size) / 2, size };
-  }, [dw, dh]);
-
-  const zoomBounds = useMemo(() => {
-    const minZoom = Math.max(crop.size / dw, crop.size / dh, 0.5);
-    return { min: minZoom, max: 3 };
-  }, [crop, dw, dh]);
-
-  const constrainPan = useCallback((p: { x: number; y: number }, z: number) => {
-    const zw = dw * z;
-    const zh = dh * z;
-    const cx = (PREVIEW_SIZE - zw) / 2;
-    const cy = (PREVIEW_SIZE - zh) / 2;
-    const maxX = crop.x - cx;
-    const minX = crop.x + crop.size - cx - zw;
-    const maxY = crop.y - cy;
-    const minY = crop.y + crop.size - cy - zh;
+  const constrainPan = useCallback((position: Point, scale: number) => {
+    const limitX = (fittedWidth * scale - cropSize) / 2;
+    const limitY = (fittedHeight * scale - cropSize) / 2;
     return {
-      x: Math.max(Math.min(minX, maxX), Math.min(p.x, Math.max(minX, maxX))),
-      y: Math.max(Math.min(minY, maxY), Math.min(p.y, Math.max(minY, maxY))),
+      x: Math.max(-limitX, Math.min(position.x, limitX)),
+      y: Math.max(-limitY, Math.min(position.y, limitY)),
     };
-  }, [dw, dh, crop]);
+  }, [cropSize, fittedHeight, fittedWidth]);
+
+  const adjustZoom = useCallback((resolveZoom: (current: number) => number) => {
+    setTransform((previous) => {
+      const nextZoom = Math.max(1, Math.min(3, resolveZoom(previous.zoom)));
+      const ratio = nextZoom / previous.zoom;
+      const nextPan = constrainPan({ x: previous.pan.x * ratio, y: previous.pan.y * ratio }, nextZoom);
+      return { zoom: nextZoom, pan: nextPan };
+    });
+  }, [constrainPan]);
 
   useEffect(() => {
-    setPan((p) => constrainPan(p, zoom));
-  }, [zoom, constrainPan]);
+    const container = containerRef.current;
+    if (!container) return;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? container.clientHeight : 1);
+      adjustZoom((current) => current - pixels * 0.002);
+    };
+    container.addEventListener('wheel', handleWheel, { passive: false });
+    return () => container.removeEventListener('wheel', handleWheel);
+  }, [adjustZoom]);
 
-  const handlePointerDown = (e: React.PointerEvent) => {
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || pointer.current) return;
+    pointer.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    event.currentTarget.setPointerCapture(event.pointerId);
     setDragging(true);
-    dragStart.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
   };
 
-  const handlePointerMove = (e: React.PointerEvent) => {
-    if (!dragging) return;
-    const newPan = { x: e.clientX - dragStart.current.x, y: e.clientY - dragStart.current.y };
-    setPan(constrainPan(newPan, zoom));
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const previous = pointer.current;
+    if (!previous || previous.id !== event.pointerId) return;
+    const scale = PREVIEW_SIZE / event.currentTarget.getBoundingClientRect().width;
+    const dx = (event.clientX - previous.x) * scale;
+    const dy = (event.clientY - previous.y) * scale;
+    pointer.current = { id: previous.id, x: event.clientX, y: event.clientY };
+    setTransform(({ pan, zoom }) => ({
+      zoom,
+      pan: constrainPan({ x: pan.x + dx, y: pan.y + dy }, zoom),
+    }));
   };
 
-  const handlePointerUp = () => setDragging(false);
-
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const newZoom = Math.max(zoomBounds.min, Math.min(zoomBounds.max, zoom - e.deltaY * 0.002));
-    setZoom(newZoom);
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (pointer.current?.id !== event.pointerId) return;
+    pointer.current = null;
+    setDragging(false);
   };
 
-  const zw = dw * zoom;
-  const zh = dh * zoom;
-  const imgLeft = (PREVIEW_SIZE - zw) / 2 + pan.x;
-  const imgTop = (PREVIEW_SIZE - zh) / 2 + pan.y;
+  const width = fittedWidth * zoom;
+  const height = fittedHeight * zoom;
+  const frame = {
+    x: (PREVIEW_SIZE - width) / 2 + pan.x,
+    y: (PREVIEW_SIZE - height) / 2 + pan.y,
+    width,
+    height,
+  };
 
   const handleSave = async () => {
-    const blob = await cropImageToBlob(imageEl, crop, zoom, pan);
+    const blob = await cropImageToBlob(imageEl, crop, frame);
     if (blob) onUpload(blob);
   };
 
   return (
     <div className="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-surface rounded-2xl w-full max-w-sm p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-surface rounded-2xl w-full max-w-sm max-h-full overflow-y-auto p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold text-text-bright">Adjust Photo</h3>
           <button onClick={onClose} disabled={uploading} className="text-text-dim text-2xl leading-none min-w-[44px] min-h-[44px] flex items-center justify-center">×</button>
@@ -135,28 +160,25 @@ function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading }: Cr
 
         <div
           ref={containerRef}
-          className="relative mx-auto rounded-xl overflow-hidden bg-black/30 select-none"
-          style={{ width: PREVIEW_SIZE, height: PREVIEW_SIZE, cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none' }}
+          className="relative mx-auto aspect-square max-w-full touch-none select-none overflow-hidden rounded-xl bg-black/30"
+          style={{ width: PREVIEW_SIZE, cursor: dragging ? 'grabbing' : 'grab' }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          onWheel={handleWheel}
+          onLostPointerCapture={handlePointerUp}
         >
           <img
             src={imageSrc}
             alt="Crop preview"
             draggable={false}
-            className="absolute pointer-events-none"
-            style={{ left: imgLeft, top: imgTop, width: zw, height: zh, objectFit: 'contain' }}
+            className="pointer-events-none absolute max-w-none"
+            style={previewStyle(frame)}
           />
           <div
             className="absolute rounded-full pointer-events-none"
             style={{
-              left: crop.x,
-              top: crop.y,
-              width: crop.size,
-              height: crop.size,
+              ...previewStyle(crop),
               boxShadow: '0 0 0 9999px rgba(0,0,0,0.55)',
               border: '2px solid rgba(255,255,255,0.7)',
             }}
@@ -165,16 +187,20 @@ function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading }: Cr
 
         <div>
           <div className="flex items-center justify-between mb-1">
-            <label className="text-sm text-text-dim font-medium">Zoom</label>
+            <label htmlFor={zoomId} className="text-sm text-text-dim font-medium">Zoom</label>
             <span className="text-sm text-primary font-semibold">{Math.round(zoom * 100)}%</span>
           </div>
           <input
             type="range"
-            min={zoomBounds.min}
-            max={zoomBounds.max}
+            id={zoomId}
+            min={1}
+            max={3}
             step={0.05}
             value={zoom}
-            onChange={(e) => setZoom(parseFloat(e.target.value))}
+            onChange={(event) => {
+              const value = event.target.valueAsNumber;
+              adjustZoom(() => value);
+            }}
             className="w-full accent-primary"
           />
           <p className="text-text-dim text-xs mt-1">Drag to reposition. Scroll or slide to zoom.</p>
