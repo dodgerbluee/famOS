@@ -15,8 +15,9 @@ import { CountdownAvatars } from './CountdownAvatars';
 import { HorizonIcon, HorizonWeatherIcon } from './HorizonIcon';
 import { useAuth } from '../../contexts/AuthContext';
 import { eventSpansDate } from '../../lib/calendar';
+import { isRecurringTaskUpcoming, taskDateKey, taskDeadlineWindow } from '../../lib/taskDates';
 import { invalidateQuery, useQuery } from '../../lib/query';
-import { addDaysInTimezone, formatDate, formatTime, fromDateKey, getDateKey, useTimezone } from '../../lib/timezone';
+import { addDaysInTimezone, formatDate, formatTime, getDateKey, useTimezone } from '../../lib/timezone';
 
 export function HorizonDay({ date, events }: { date: Date; events: CalendarEvent[] }) {
   const timezone = useTimezone();
@@ -100,10 +101,9 @@ function ParentTasks({ member, todayKey, throughKey }: { member: FamilyMember; t
     refetchInterval: 60_000,
   });
   const relevant = (data ?? []).filter((task) => {
-    if (task.recurring) return true;
-    if (!task.dueDate || !Number.isFinite(Date.parse(task.dueDate))) return false;
-    const dueKey = getDateKey(task.dueDate, timezone);
-    return dueKey <= throughKey && (!task.done || dueKey >= todayKey);
+    if (task.recurring) return !isRecurringTaskUpcoming(task, todayKey, throughKey, timezone);
+    const dueKey = taskDateKey(task.dueDate, timezone);
+    return dueKey !== null && dueKey <= throughKey && (!task.done || dueKey >= todayKey);
   });
   const done = relevant.filter((task) => task.done).length;
   const status = !member.vikunjaProjectId ? 'No task project'
@@ -122,7 +122,7 @@ function ParentTasks({ member, todayKey, throughKey }: { member: FamilyMember; t
 export function FamilyProgressWidget({ members, templates, todayKey }: { members: FamilyMember[]; templates: ChoreTemplate[]; todayKey: string }) {
   const { hasPermission } = useAuth();
   const timezone = useTimezone();
-  const throughKey = getDateKey(addDaysInTimezone(fromDateKey(todayKey, timezone), 7, timezone), timezone);
+  const throughKey = taskDeadlineWindow(todayKey, timezone);
   const kids = members.filter((member) => member.role === 'kid');
   const parents = members.filter((member) => member.role === 'admin' || member.role === 'parent');
   return (

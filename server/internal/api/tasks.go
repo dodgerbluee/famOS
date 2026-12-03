@@ -75,10 +75,11 @@ func (h *TasksHandler) projectForRequest(w http.ResponseWriter, r *http.Request,
 
 func (h *TasksHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Title    string `json:"title"`
-		DueDate  string `json:"dueDate"`
-		Repeat   string `json:"repeat"`
-		MemberID string `json:"memberId"`
+		Title     string `json:"title"`
+		DueDate   string `json:"dueDate"`
+		StartDate string `json:"startDate"`
+		Repeat    string `json:"repeat"`
+		MemberID  string `json:"memberId"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -113,6 +114,18 @@ func (h *TasksHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if due, err := dateOnly(req.DueDate, h.loc); err == nil {
 		params.DueDate = time.Date(due.Year(), due.Month(), due.Day(), 23, 59, 59, 0, h.loc).Format(time.RFC3339)
+	}
+	if req.StartDate != "" {
+		start, err := dateOnly(req.StartDate, h.loc)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid start date")
+			return
+		}
+		if due, err := time.Parse(time.RFC3339, params.DueDate); err == nil && start.After(due) {
+			writeError(w, http.StatusBadRequest, "start date must be on or before the due date")
+			return
+		}
+		params.StartDate = start.Format(time.RFC3339)
 	}
 	taskID, err := h.vikunja.CreateTask(r.Context(), params)
 	if err != nil {

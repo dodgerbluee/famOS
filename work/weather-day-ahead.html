@@ -1,0 +1,101 @@
+<style>
+  #horizon-weather-proposal {
+    --sky: #152844;
+    --night: #07121e;
+    --panel: #12243a;
+    --text: #f7fbff;
+    --muted: #acbcd2;
+    --line: #354b65;
+    --rain: #83dbff;
+    --sun: #ffda8a;
+    box-sizing: border-box;
+    width: 100%;
+    padding: clamp(16px, 3vw, 32px);
+    border-radius: 18px;
+    background: linear-gradient(165deg, var(--sky), var(--night) 56%);
+    color: var(--text);
+    font: 400 14px/1.5 system-ui, sans-serif;
+  }
+  #horizon-weather-proposal *, #horizon-weather-proposal *::before { box-sizing: inherit; }
+  #horizon-weather-proposal h1, #horizon-weather-proposal h2, #horizon-weather-proposal p { margin: 0; }
+  #horizon-weather-proposal h1 { font-size: 16px; font-weight: 650; }
+  #horizon-weather-proposal h2 { font-size: 15px; font-weight: 650; }
+  #horizon-weather-proposal .wx-hero { display: grid; grid-template-columns: minmax(9rem, .75fr) minmax(0, 1.4fr); align-items: center; gap: 18px; padding: 16px 0 18px; }
+  #horizon-weather-proposal .wx-now { display: flex; align-items: center; gap: 10px; }
+  #horizon-weather-proposal .wx-now strong { font-size: 54px; font-weight: 750; line-height: 1; letter-spacing: -.06em; }
+  #horizon-weather-proposal .wx-now-icon { color: var(--sun); font-size: 26px; }
+  #horizon-weather-proposal .wx-muted { color: var(--muted); }
+  #horizon-weather-proposal .wx-alert { padding: 12px 14px; border-inline-start: 2px solid var(--rain); border-radius: 0 8px 8px 0; background: var(--panel); }
+  #horizon-weather-proposal .wx-hourly { padding: 12px 0; border-top: 1px solid var(--line); }
+  #horizon-weather-proposal .wx-hours { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+  #horizon-weather-proposal .wx-hours button { display: grid; min-height: 58px; justify-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 9px; padding: 6px 2px; background: var(--panel); color: var(--text); font: inherit; }
+  #horizon-weather-proposal .wx-hours button[aria-pressed='true'] { border-color: var(--rain); background: #1a3d55; }
+  #horizon-weather-proposal .wx-hours small { color: var(--rain); }
+  #horizon-weather-proposal .wx-detail { min-height: 25px; padding-top: 8px; color: var(--muted); }
+  #horizon-weather-proposal .wx-forecast { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr); gap: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+  #horizon-weather-proposal ul { list-style: none; margin: 0; padding: 0; }
+  #horizon-weather-proposal li { display: grid; grid-template-columns: 3.6rem 1fr auto; gap: 8px; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  #horizon-weather-proposal .wx-facts { display: grid; align-content: start; gap: 6px; }
+  @media (max-width: 500px) {
+    #horizon-weather-proposal .wx-hero, #horizon-weather-proposal .wx-forecast { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    #horizon-weather-proposal .wx-hours { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+</style>
+<section id="horizon-weather-proposal" aria-label="Horizon weather page proposal">
+  <h1>Weather</h1>
+  <div class="wx-hero">
+    <div>
+      <div class="wx-now"><span class="wx-now-icon" aria-hidden="true">⛅</span><strong>68°</strong></div>
+      <p>Partly cloudy <span class="wx-muted">· Feels like 67°</span></p>
+      <p class="wx-muted">High 72° · Low 53°</p>
+    </div>
+    <div class="wx-alert">
+      <h2>Rain likely after 4 PM</h2>
+      <p class="wx-muted">Best dry stretch: 11 AM–3 PM. Bring a jacket for the evening.</p>
+    </div>
+  </div>
+  <section class="wx-hourly" aria-label="Hourly forecast">
+    <h2>Next 12 hours</h2>
+    <div class="wx-hours">
+      <button type="button" aria-pressed="true" data-detail="Now · Partly cloudy · NE wind 6 mph">Now <strong>68°</strong><small>5% rain</small></button>
+      <button type="button" aria-pressed="false" data-detail="1 PM · Partly cloudy · E wind 7 mph">1 PM <strong>71°</strong><small>10% rain</small></button>
+      <button type="button" aria-pressed="false" data-detail="3 PM · Mostly cloudy · E wind 9 mph">3 PM <strong>72°</strong><small>20% rain</small></button>
+      <button type="button" aria-pressed="false" data-detail="5 PM · Rain · SE wind 12 mph">5 PM <strong>66°</strong><small>75% rain</small></button>
+      <button type="button" aria-pressed="false" data-detail="7 PM · Showers · SE wind 10 mph">7 PM <strong>61°</strong><small>60% rain</small></button>
+      <button type="button" aria-pressed="false" data-detail="9 PM · Cloudy · S wind 6 mph">9 PM <strong>57°</strong><small>20% rain</small></button>
+    </div>
+    <p class="wx-detail" aria-live="polite">Now · Partly cloudy · NE wind 6 mph</p>
+  </section>
+  <div class="wx-forecast">
+    <section aria-label="Week outlook">
+      <h2>Week outlook</h2>
+      <ul>
+        <li><span>Today</span><span class="wx-muted">Late rain</span><strong>53° / 72°</strong></li>
+        <li><span>Fri</span><span class="wx-muted">Showers</span><strong>50° / 64°</strong></li>
+        <li><span>Sat</span><span class="wx-muted">Sunny</span><strong>49° / 69°</strong></li>
+        <li><span>Sun</span><span class="wx-muted">Partly cloudy</span><strong>52° / 71°</strong></li>
+        <li><span>Mon</span><span class="wx-muted">Sunny</span><strong>54° / 73°</strong></li>
+        <li><span>Tue</span><span class="wx-muted">Windy</span><strong>55° / 70°</strong></li>
+        <li><span>Wed</span><span class="wx-muted">Showers</span><strong>48° / 63°</strong></li>
+      </ul>
+    </section>
+    <section class="wx-facts" aria-label="Daylight and air">
+      <h2>Daylight and air</h2>
+      <p>Sunrise <span class="wx-muted">7:13 AM</span></p>
+      <p>Sunset <span class="wx-muted">5:24 PM</span></p>
+      <p>UV <span class="wx-muted">3 · Moderate</span></p>
+      <p>Air quality <span class="wx-muted">Good</span></p>
+    </section>
+  </div>
+</section>
+<script>
+  (() => {
+    const root = document.getElementById('horizon-weather-proposal');
+    const buttons = [...root.querySelectorAll('.wx-hours button')];
+    const detail = root.querySelector('.wx-detail');
+    buttons.forEach((button) => button.addEventListener('click', () => {
+      buttons.forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+      detail.textContent = button.dataset.detail;
+    }));
+  })();
+</script>

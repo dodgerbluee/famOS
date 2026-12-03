@@ -401,6 +401,7 @@ export interface VikunjaTaskSimple {
   title: string;
   description?: string;
   done: boolean;
+  startDate?: string;
   dueDate?: string;
   createdAt?: string;
   priority: number;

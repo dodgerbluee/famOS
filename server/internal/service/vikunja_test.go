@@ -111,6 +111,7 @@ func TestCreateTask(t *testing.T) {
 	taskID, err := svc.CreateTask(context.Background(), CreateTaskParams{
 		ProjectID:   42,
 		Title:       "Make your bed",
+		StartDate:   "2026-12-01T00:00:00-06:00",
 		RepeatAfter: 86400,
 		Labels:      []string{"template:abc123"},
 	})
@@ -125,6 +126,9 @@ func TestCreateTask(t *testing.T) {
 	}
 	if receivedBody["title"] != "Make your bed" {
 		t.Errorf("expected title 'Make your bed', got %v", receivedBody["title"])
+	}
+	if receivedBody["start_date"] != "2026-12-01T00:00:00-06:00" {
+		t.Errorf("unexpected start date: %v", receivedBody["start_date"])
 	}
 	if receivedBody["repeat_after"] != float64(86400) {
 		t.Errorf("expected repeat_after 86400, got %v", receivedBody["repeat_after"])
@@ -219,11 +223,11 @@ func TestProjectTasksExposeRecurrence(t *testing.T) {
 		case "1":
 			w.Write([]byte(`[
 				{"id":1,"title":"One-time task"},
-				{"id":2,"title":"Daily task","repeat_after":86400}
+				{"id":2,"title":"Daily task","repeat_after":86400,"start_date":"2026-12-01T06:00:00Z"}
 			]`))
 		case "2":
 			w.Write([]byte(`[
-				{"id":3,"title":"Monthly task","repeat_mode":1},
+				{"id":3,"title":"Monthly task","repeat_mode":1,"start_date":"0001-01-01T00:00:00Z"},
 				{"id":4,"title":"Repeat from completion","repeat_after":604800,"repeat_mode":2}
 			]`))
 		default:
@@ -238,5 +242,8 @@ func TestProjectTasksExposeRecurrence(t *testing.T) {
 	}
 	if len(tasks) != 4 || tasks[0].Recurring || !tasks[1].Recurring || !tasks[2].Recurring || !tasks[3].Recurring {
 		t.Fatalf("unexpected task recurrence: %+v", tasks)
+	}
+	if tasks[1].StartDate != "2026-12-01T06:00:00Z" || tasks[2].StartDate != "" {
+		t.Fatalf("unexpected task start dates: %+v", tasks)
 	}
 }

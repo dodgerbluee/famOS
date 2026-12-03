@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, memberTasksPath, type FamilyMember, type VikunjaTaskSimple } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
+import { isRecurringTaskUpcoming, taskDateKey, taskDeadlineWindow } from '../lib/taskDates';
 import { useQuery } from '../lib/query';
 import { formatDate, getDateKey, useTimezone } from '../lib/timezone';
 
@@ -12,14 +13,18 @@ export function Tasks() {
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedMemberId = searchParams.get('memberId');
-  const view = searchParams.get('view') === 'recurring' ? 'recurring' : 'one-time';
+  const view = searchParams.get('view') === 'one-time' ? 'one-time' : 'recurring';
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState('');
+  const [startDate, setStartDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [repeat, setRepeat] = useState('none');
   const [actionError, setActionError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const timezone = useTimezone();
+  const todayKey = getDateKey(new Date(), timezone);
+  const throughKey = taskDeadlineWindow(todayKey, timezone);
   const adults = members.filter((m) => m.role === 'admin' || m.role === 'parent');
   const canManage = hasPermission('tasks.manage');
   const effectiveMemberId = adults.some((member) => member.id === selectedMemberId)
@@ -39,11 +44,13 @@ export function Tasks() {
     try {
       await api.post('/api/tasks', {
         title: title.trim(),
+        startDate: startDate || undefined,
         dueDate: dueDate || undefined,
         repeat,
         memberId: effectiveMemberId,
       });
       setTitle('');
+      setStartDate('');
       setDueDate('');
       setShowForm(false);
       setSearchParams((params) => { params.set('view', repeat === 'none' ? 'one-time' : 'recurring'); return params; }, { replace: true });
@@ -69,6 +76,9 @@ export function Tasks() {
 
   const shownTasks = tasks.filter((task) => Boolean(task.recurring) === (view === 'recurring'));
   const pending = shownTasks.filter((task) => !task.done);
+  const isUpcoming = (task: VikunjaTaskSimple) => Boolean(task.recurring) && isRecurringTaskUpcoming(task, todayKey, throughKey, timezone);
+  const active = pending.filter(task => !isUpcoming(task));
+  const upcoming = pending.filter(isUpcoming);
   const completed = shownTasks.filter((task) => task.done);
 
   return (
@@ -133,11 +143,22 @@ export function Tasks() {
               className="w-full bg-surface-light text-text-bright rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary-light"
             />
           </div>
+          <label className="block text-sm text-ink-muted">
+            Start date (optional)
+            <input
+              type="date"
+              value={startDate}
+              max={dueDate || undefined}
+              onChange={(event) => setStartDate(event.target.value)}
+              className="mt-1 block w-full rounded-control border border-border-subtle bg-panel-raised px-3 py-2 text-ink"
+            />
+          </label>
           <div>
             <label className="text-text-dim text-xs uppercase tracking-wide block mb-1">Due Date (optional)</label>
             <input
               type="date"
               value={dueDate}
+              min={startDate || undefined}
               onChange={(e) => setDueDate(e.target.value)}
               className="w-full bg-surface-light text-text-bright rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary-light"
             />
@@ -162,11 +183,20 @@ export function Tasks() {
       )}
 
       <div className="grid items-start gap-6 min-[1100px]:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.6fr)]">
-        {pending.length > 0 && (
+        {active.length > 0 && (
           <section>
             <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-text-dim">To Do</h2>
             <div className="space-y-2">
-              {pending.map((task) => <TaskRow key={task.id} task={task} onToggle={handleToggle} />)}
+              {active.map((task) => <TaskRow key={task.id} task={task} onToggle={handleToggle} />)}
+            </div>
+          </section>
+        )}
+
+        {upcoming.length > 0 && (
+          <section>
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-text-dim">Upcoming</h2>
+            <div className="space-y-2">
+              {upcoming.map((task) => <TaskRow key={task.id} task={task} onToggle={handleToggle} />)}
             </div>
           </section>
         )}
@@ -193,6 +223,7 @@ export function Tasks() {
 
 function TaskRow({ task, onToggle }: { task: VikunjaTaskSimple; onToggle: (id: number, done: boolean) => void }) {
   const timezone = useTimezone();
+  const start = taskDateKey(task.startDate, timezone) && task.startDate;
   const date = task.dueDate ? new Date(task.dueDate) : null;
   const due = date && Number.isFinite(date.getTime())
     ? { text: formatDate(date, timezone, { month: 'short', day: 'numeric' }), overdue: !task.done && getDateKey(date, timezone) < getDateKey(new Date(), timezone) }
@@ -218,6 +249,7 @@ function TaskRow({ task, onToggle }: { task: VikunjaTaskSimple; onToggle: (id: n
             {task.priority >= 3 && (
               <span className="text-accent-red text-[11px] font-medium">High Priority</span>
             )}
+            {start && <span className="text-[11px] text-text-dim">Starts: {formatDate(start, timezone, { month: 'short', day: 'numeric' })}</span>}
             {due && (
               <span className={`text-[11px] ${due.overdue ? 'text-accent-red font-medium' : 'text-text-dim'}`}>
                 {due.overdue ? 'Overdue: ' : 'Due: '}{due.text}
