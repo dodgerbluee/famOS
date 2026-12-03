@@ -1,26 +1,10 @@
-import { useSyncExternalStore, type ComponentProps, type CSSProperties } from 'react';
+import { useSyncExternalStore, type CSSProperties } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type { Countdown } from '../../api/client';
+import { countdownHolidayArt } from '../../lib/countdowns';
 import { useIdle } from '../../contexts/IdleContext';
 import { CountdownAvatars } from './CountdownAvatars';
 import { HorizonIcon } from './HorizonIcon';
-
-type IconName = ComponentProps<typeof HorizonIcon>['name'];
-
-const holidays: Record<string, { theme: string; icon: IconName }> = {
-  'holiday:new-year': { theme: 'new-year', icon: 'newYear' },
-  'holiday:july-fourth': { theme: 'july-fourth', icon: 'fireworks' },
-  'holiday:mlk-day': { theme: 'mlk-day', icon: 'milestone' },
-  'holiday:presidents-day': { theme: 'presidents-day', icon: 'calendar' },
-  'holiday:memorial-day': { theme: 'memorial-day', icon: 'harvest' },
-  'holiday:juneteenth': { theme: 'juneteenth', icon: 'sun' },
-  'holiday:labor-day': { theme: 'labor-day', icon: 'timer' },
-  'holiday:columbus-day': { theme: 'columbus-day', icon: 'partlyCloudy' },
-  'holiday:veterans-day': { theme: 'veterans-day', icon: 'milestone' },
-  'holiday:halloween': { theme: 'halloween', icon: 'pumpkin' },
-  'holiday:thanksgiving': { theme: 'thanksgiving', icon: 'harvest' },
-  'holiday:christmas': { theme: 'christmas', icon: 'tree' },
-};
 
 function subscribeToVisibility(listener: () => void) {
   document.addEventListener('visibilitychange', listener);
@@ -55,7 +39,7 @@ export function HorizonCelebrations({ items }: { items: Countdown[] }) {
   return (
     <section className="horizon-celebrations" aria-label="Happening today">
       {items.map((item) => {
-        const holiday = item.category === 'holiday' ? holidays[item.id] : undefined;
+        const holiday = item.category === 'holiday' ? countdownHolidayArt[item.id] : undefined;
         const theme = holiday?.theme ?? item.category;
         const icon = holiday?.icon ?? (item.category === 'birthday' || item.category === 'anniversary' ? item.category : 'calendar');
         const label = item.category === 'birthday' ? 'Birthday today'
