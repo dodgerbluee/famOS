@@ -39,6 +39,7 @@ func (s *VikunjaService) InvalidateConfig() {
 }
 
 type VikunjaTask struct {
+	StartDate   string   `json:"startDate,omitempty"`
 	ID          int64    `json:"id"`
 	Title       string   `json:"title"`
 	Description string   `json:"description,omitempty"`
@@ -224,6 +225,7 @@ func (s *VikunjaService) GetProjects(ctx context.Context) ([]VikunjaProject, err
 }
 
 type vikunjaAPITask struct {
+	StartDate   string `json:"start_date"`
 	ID          int64  `json:"id"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
@@ -254,6 +256,9 @@ func apiTaskToTask(t vikunjaAPITaskWithLabels) VikunjaTask {
 	}
 	if t.DueDate != "" && t.DueDate != "0001-01-01T00:00:00Z" {
 		task.DueDate = t.DueDate
+	}
+	if t.StartDate != "0001-01-01T00:00:00Z" {
+		task.StartDate = t.StartDate
 	}
 	for _, label := range t.Labels {
 		task.Labels = append(task.Labels, label.Title)
@@ -404,6 +409,7 @@ func (s *VikunjaService) DeleteProject(ctx context.Context, projectID int64) err
 }
 
 type CreateTaskParams struct {
+	StartDate   string
 	ProjectID   int64
 	Title       string
 	DueDate     string
@@ -422,6 +428,9 @@ func (s *VikunjaService) CreateTask(ctx context.Context, params CreateTaskParams
 		"title":        params.Title,
 		"repeat_after": params.RepeatAfter,
 		"labels":       labels,
+	}
+	if params.StartDate != "" {
+		body["start_date"] = params.StartDate
 	}
 	if params.DueDate != "" {
 		body["due_date"] = params.DueDate
