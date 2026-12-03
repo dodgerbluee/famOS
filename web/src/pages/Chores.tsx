@@ -49,7 +49,7 @@ export function Chores() {
 
   return (
     <div className="space-y-6 p-[var(--page-gutter)]">
-      <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+      <div className="horizon-page-header flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold text-text-bright">Chores</h1>
           <p className="text-text-dim text-sm mt-0.5">Kid chores. Add them here, or in a kid's Vikunja list. Adult to-dos live on Tasks.</p>

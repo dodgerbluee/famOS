@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { NavBar, NavRail } from './NavBar';
+import { NavBar } from './NavBar';
 import { KeepAlivePages } from './KeepAlivePages';
 import { useAuth } from '../../contexts/AuthContext';
 import { ShellStateProvider, type ShellContext } from '../../contexts/ShellContext';
@@ -50,14 +50,11 @@ export function Shell() {
   }, [menuOpen]);
 
   return (
-    <div className="app-canvas flex h-[100dvh] w-full">
-      <NavRail />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="app-canvas flex h-[100dvh] w-full flex-col" data-home={isHome}>
       {user && (
-        <header className="safe-top z-50 flex h-[calc(var(--topbar-height)+env(safe-area-inset-top))] shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-panel/55 px-[var(--page-gutter)] backdrop-blur-xl">
+        <header className="horizon-topbar safe-top z-50 flex h-[calc(var(--topbar-height)+env(safe-area-inset-top))] shrink-0 items-center justify-between gap-3 px-[var(--page-gutter)]">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="text-base font-bold tracking-tight text-ink rail:hidden">famOS</span>
-              <span className="hidden text-xs font-semibold uppercase tracking-[0.16em] text-ink-faint rail:inline">Family dashboard</span>
+              <span className="horizon-wordmark text-base font-bold">famOS</span>
             </div>
 
             <div className="flex min-w-0 items-center gap-2">
@@ -131,7 +128,7 @@ export function Shell() {
             </div>
         </header>
       )}
-      <main className={`min-h-0 min-w-0 flex-1 overscroll-contain ${keepAlive ? 'overflow-hidden' : 'overflow-auto'}`}>
+      <main className={`${isHome ? '' : 'horizon-page'} min-h-0 min-w-0 flex-1 overscroll-contain ${keepAlive ? 'overflow-hidden' : 'overflow-auto'}`}>
           <ShellStateProvider value={{ editing, setEditing }}>
             <KeepAlivePages />
             {!keepAlive && (
@@ -140,7 +137,6 @@ export function Shell() {
           </ShellStateProvider>
       </main>
       <NavBar />
-      </div>
     </div>
   );
 }

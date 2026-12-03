@@ -35,7 +35,7 @@ export function ApproveKiosk() {
 
   if (loading || !user) {
     return (
-      <div className="min-h-screen bg-bg flex items-center justify-center">
+      <div className="horizon-entry flex items-center justify-center">
         <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
       </div>
     );
@@ -43,14 +43,14 @@ export function ApproveKiosk() {
 
   if (!hasPermission('family.manage')) {
     return (
-      <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+      <div className="horizon-entry flex items-center justify-center p-4">
         <p className="text-text-dim text-center">Only an adult can approve a kiosk.</p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+    <div className="horizon-entry flex items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
           <h1 className="text-2xl font-bold text-text-bright">Approve kiosk</h1>

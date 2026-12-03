@@ -71,7 +71,12 @@ export function HorizonWeather({ weather }: { weather: WeatherData | null | unde
   const icon = CONDITION_ICONS[weather.condition] || '🌤️';
   return (
     <div className="horizon-weather">
-      <div className="horizon-weather-now"><span>{icon}</span><strong>{Math.round(weather.temperature)}°</strong><p>{weather.condition}<br />H {Math.round(weather.high)}° · L {Math.round(weather.low)}°</p></div>
+      <div className="horizon-weather-now"><span aria-hidden="true">{icon}</span><strong>{Math.round(weather.temperature)}°</strong></div>
+      <p className="horizon-weather-details">
+        <span className="capitalize">{weather.condition.replaceAll('-', ' ')}</span>
+        {Number.isFinite(weather.feelsLike) && <> · feels {Math.round(weather.feelsLike)}°</>}
+        {' · '}H {Math.round(weather.high)}° / L {Math.round(weather.low)}°
+      </p>
       <div className="horizon-hourly">
         {(weather.hourly ?? []).slice(0, 6).map((hour, index) => (
           <div key={hour.time}><small>{index === 0 ? 'Now' : formatDate(hour.time, timezone, { hour: 'numeric' })}</small><span>{CONDITION_ICONS[hour.condition] || '🌤️'}</span><b>{Math.round(hour.temperature)}°</b></div>
