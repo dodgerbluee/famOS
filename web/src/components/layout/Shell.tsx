@@ -20,7 +20,6 @@ export function Shell() {
   const navigate = useNavigate();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [duskTheme, setDuskTheme] = useState(false);
   const [editing, setEditing] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const isHome = location.pathname === '/';
@@ -40,7 +39,7 @@ export function Shell() {
   }, [menuOpen]);
 
   return (
-    <div className="app-canvas flex h-[100dvh] w-full flex-col" data-home={isHome} data-dusk={duskTheme}>
+    <div className="app-canvas flex h-[100dvh] w-full flex-col" data-home={isHome} data-calendar={location.pathname === '/calendar'}>
       {user && (
         <header className="horizon-topbar safe-top z-50 flex h-[calc(var(--topbar-height)+env(safe-area-inset-top))] shrink-0 items-center justify-between gap-3 px-[var(--page-gutter)]">
             <Link to="/" aria-label="Horizon home" className="horizon-wordmark flex h-11 shrink-0 items-center text-[1.6rem]/none font-bold">
@@ -116,10 +115,10 @@ export function Shell() {
         </header>
       )}
       <main className={`${isHome ? '' : 'horizon-page'} min-h-0 min-w-0 flex-1 overscroll-contain ${keepAlive ? 'overflow-hidden' : 'overflow-auto'}`}>
-          <ShellStateProvider value={{ editing, setEditing, duskTheme, setDuskTheme }}>
+          <ShellStateProvider value={{ editing, setEditing }}>
             <KeepAlivePages />
             {!keepAlive && (
-              <Outlet context={{ editing, setEditing, duskTheme, setDuskTheme } satisfies ShellContext} />
+              <Outlet context={{ editing, setEditing } satisfies ShellContext} />
             )}
           </ShellStateProvider>
       </main>

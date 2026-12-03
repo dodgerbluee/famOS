@@ -118,7 +118,7 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   background: var(--color-canvas);
 }
 
-.app-canvas[data-dusk="true"] {
+.app-canvas[data-calendar="true"] {
   --horizon-sky: #0a1525;
   --horizon-mid: #081320;
   --color-panel: #0b1725;
@@ -892,8 +892,4 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
       hsl(240 100% var(--wheel-lightness)), hsl(300 100% var(--wheel-lightness)),
       hsl(360 100% var(--wheel-lightness))
     );
-}
-
-.app-canvas[data-dusk="true"] .fixed-horizon-home {
-  background: linear-gradient(180deg, var(--horizon-sky), var(--color-canvas) 75%) local;
 }

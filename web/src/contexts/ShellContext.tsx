@@ -1,15 +1,11 @@
 import { createContext, useContext, type ReactNode } from 'react';
 
 export interface ShellContext {
-  duskTheme: boolean;
-  setDuskTheme: (value: boolean) => void;
   editing: boolean;
   setEditing: (v: boolean | ((prev: boolean) => boolean)) => void;
 }
 
 const ShellStateContext = createContext<ShellContext>({
-  duskTheme: false,
-  setDuskTheme: () => {},
   editing: false,
   setEditing: () => {},
 });
