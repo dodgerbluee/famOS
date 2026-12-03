@@ -55,9 +55,9 @@ export function HorizonWeek({ startDate, todayKey, events }: { startDate: Date; 
         const color = dayEvents[0]?.sourceColor || ['#59d8ff', '#62e2ac', '#ffd166', '#ff72b9', '#9a7dff', '#ff956e', '#72d7c5'][index];
         return (
           <div key={dayKey} className="horizon-week-day" data-past={dayKey < todayKey} aria-current={dayKey === todayKey ? 'date' : undefined} style={{ '--event-color': color } as CSSProperties}>
-            <header><b>{formatDate(day, timezone, { weekday: 'short' })}</b><strong>{dayEvents.length || '—'}</strong></header>
+            <header><b>{formatDate(day, timezone, { weekday: 'short' })}</b></header>
             {dayEvents.slice(0, 2).map((event) => <p key={event.id}><span>{event.title}</span><time>{event.allDay ? 'All day' : formatTime(event.startAt, timezone)}</time></p>)}
-            {dayEvents.length > 2 && <small>+{dayEvents.length - 2} more</small>}
+            {dayEvents.length > 2 && <small>More events</small>}
             {dayEvents.length === 0 && <i>Open</i>}
           </div>
         );
