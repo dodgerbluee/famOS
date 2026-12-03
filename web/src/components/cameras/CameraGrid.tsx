@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { api, type Camera } from '../../api/client';
 import { useIsMobile } from '../../hooks/useIsMobile';
-import { useQuery, setQueryData, subscribeQueryRefresh } from '../../lib/query';
+import { useQuery, setQueryData } from '../../lib/query';
 import { CameraOverlayControls } from './CameraOverlayControls';
 
 interface CameraGridProps {
@@ -65,7 +65,6 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
 
   useEffect(() => {
     load();
-    return subscribeQueryRefresh(load);
   }, [load]);
 
   useEffect(() => {

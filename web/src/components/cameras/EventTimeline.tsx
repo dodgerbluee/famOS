@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type CameraEvent } from '../../api/client';
-import { subscribeQueryRefresh } from '../../lib/query';
 
 interface EventTimelineProps {
   limit?: number;
@@ -18,7 +17,6 @@ export function EventTimeline({ limit = 20 }: EventTimelineProps) {
 
   useEffect(() => {
     load();
-    return subscribeQueryRefresh(load);
   }, [load]);
 
   if (error) {

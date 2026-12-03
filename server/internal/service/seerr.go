@@ -52,8 +52,8 @@ type seerrRequestsResponse struct {
 }
 
 type seerrRequest struct {
-	ID   int    `json:"id"`
-	Type string `json:"type"`
+	ID    int    `json:"id"`
+	Type  string `json:"type"`
 	Media struct {
 		TmdbID int `json:"tmdbId"`
 	} `json:"media"`
@@ -70,6 +70,7 @@ type SeerrPendingItem struct {
 }
 
 type SeerrStatus struct {
+	Total        *int               `json:"total,omitempty"`
 	Pending      int                `json:"pending"`
 	Approved     int                `json:"approved"`
 	PendingItems []SeerrPendingItem `json:"pendingItems"`
@@ -85,9 +86,13 @@ func (s *SeerrService) GetRequests(ctx context.Context) (*SeerrStatus, error) {
 		return nil, err
 	}
 
-	approvedCount, err := s.fetchCount(ctx, cfg, "approved")
+	total, approvedCount, err := s.fetchRequestCounts(ctx, cfg)
 	if err != nil {
-		return nil, err
+		// Older or restricted integrations can still provide the existing breakdown.
+		approvedCount, err = s.fetchCount(ctx, cfg, "approved")
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	pendingResp, err := s.fetchRequests(ctx, cfg, "pending")
@@ -111,12 +116,40 @@ func (s *SeerrService) GetRequests(ctx context.Context) (*SeerrStatus, error) {
 	}
 
 	status := &SeerrStatus{
+		Total:        total,
 		Pending:      pendingResp.PageInfo.Results,
 		Approved:     approvedCount,
 		PendingItems: items,
 	}
 	s.cache.Set(status)
 	return status, nil
+}
+
+func (s *SeerrService) fetchRequestCounts(ctx context.Context, cfg *SeerrConfig) (*int, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(cfg.URL, "/")+"/api/v1/request/count", nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("X-Api-Key", cfg.APIKey)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, 0, fmt.Errorf("seerr request counts returned %d", resp.StatusCode)
+	}
+	var counts struct {
+		Total    *int `json:"total"`
+		Approved *int `json:"approved"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&counts); err != nil {
+		return nil, 0, err
+	}
+	if counts.Total == nil || counts.Approved == nil {
+		return nil, 0, fmt.Errorf("seerr request counts response is incomplete")
+	}
+	return counts.Total, *counts.Approved, nil
 }
 
 func (s *SeerrService) fetchCount(ctx context.Context, cfg *SeerrConfig, filter string) (int, error) {
