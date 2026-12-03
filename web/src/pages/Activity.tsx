@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { api, type ActivityDay } from '../api/client';
-import { useQuery } from '../lib/query';
+import { Link } from 'react-router-dom';
+import { useActivity } from '../components/chores/RecentActivity';
 import { addDaysInTimezone, formatDate, getDateKey, todayInTimezone, useTimezone } from '../lib/timezone';
 
 type Kind = 'chore' | 'task';
@@ -12,16 +12,12 @@ function statusClass(total: number, completed: number) {
   return 'bg-rose-500 border-rose-300/40';
 }
 
-export function Activity() {
+export function Activity({ kind }: { kind: Kind }) {
   const timezone = useTimezone();
-  const [kind, setKind] = useState<Kind>('chore');
   const [memberId, setMemberId] = useState('all');
   const [selectedDate, setSelectedDate] = useState(() => getDateKey(new Date(), timezone));
-  const { data = [], error } = useQuery<ActivityDay[]>(
-    '/api/activity?days=84',
-    () => api.get<ActivityDay[]>('/api/activity?days=84'),
-    { staleTime: 30_000, refetchInterval: 120_000 },
-  );
+  const { data = [], error } = useActivity(kind);
+  const chores = kind === 'chore';
 
   const members = useMemo(() => {
     const byId = new Map<string, string>();
@@ -53,19 +49,11 @@ export function Activity() {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-[var(--page-gutter)] pb-8">
       <header className="horizon-page-header">
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-ink-faint">Follow-through</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink sm:text-3xl">Daily activity</h1>
-        <p className="mt-1 max-w-2xl text-sm text-ink-muted">A daily view of scheduled work. Chores close three hours after their due day; tasks can still be finished late.</p>
+        <Link to={chores ? '/chores' : '/tasks'} className="text-sm font-medium text-brand-soft">← {chores ? 'Chores' : 'Tasks'}</Link>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink sm:text-3xl">{chores ? 'Chore activity' : 'Task activity'}</h1>
       </header>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex rounded-control border border-border-subtle bg-panel p-1">
-          {(['chore', 'task'] as Kind[]).map((value) => (
-            <button key={value} onClick={() => { setKind(value); setMemberId('all'); }} className={`min-h-10 rounded-lg px-4 text-sm font-semibold capitalize transition-colors ${kind === value ? 'bg-brand text-white' : 'text-ink-muted hover:text-ink'}`}>
-              {value === 'chore' ? 'Chores' : 'Tasks'}
-            </button>
-          ))}
-        </div>
         <button onClick={() => setMemberId('all')} className={`min-h-10 rounded-full border px-3 text-sm ${memberId === 'all' ? 'border-brand/60 bg-brand/15 text-brand-soft' : 'border-border-subtle text-ink-muted'}`}>Everyone</button>
         {members.map(([id, name]) => (
           <button key={id} onClick={() => setMemberId(id)} className={`min-h-10 rounded-full border px-3 text-sm ${memberId === id ? 'border-brand/60 bg-brand/15 text-brand-soft' : 'border-border-subtle text-ink-muted'}`}>{name}</button>

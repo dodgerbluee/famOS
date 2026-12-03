@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { Select } from '../ui/Select';
+import { useEffect, useState } from 'react';
 import { api, type CalendarEvent, type CalendarSource, type RemoteCalendar } from '../../api/client';
 import { getDateKey, useTimezone } from '../../lib/timezone';
 
@@ -21,56 +22,11 @@ function Dropdown({ value, options, onChange, disabled, placeholder }: {
   disabled?: boolean;
   placeholder?: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', handler);
-    return () => document.removeEventListener('pointerdown', handler);
-  }, [open]);
-
-  const selected = options.find((o) => o.value === value);
-
   return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => !disabled && setOpen(!open)}
-        className={`w-full text-left bg-surface-light rounded-xl px-4 py-3 pr-11 outline-none focus:ring-2 focus:ring-primary border border-transparent focus:border-primary/40 disabled:opacity-50 ${
-          selected ? 'text-text-bright' : 'text-text-dim'
-        }`}
-      >
-        {selected?.label || placeholder || 'Select...'}
-      </button>
-      <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-text-dim">
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-          <path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </span>
-      {open && options.length > 0 && (
-        <div className="absolute z-50 mt-1 w-full rounded-xl bg-surface-lighter border border-surface-lighter shadow-lg overflow-hidden max-h-48 overflow-y-auto">
-          {options.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => { onChange(opt.value); setOpen(false); }}
-              className={`w-full text-left px-4 py-3 text-sm transition-colors ${
-                opt.value === value
-                  ? 'bg-primary/20 text-text-bright'
-                  : 'text-text-bright hover:bg-surface-light'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <Select value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} className="w-full px-3 text-sm">
+      {!value && <option value="">{placeholder ?? 'Select…'}</option>}
+      {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+    </Select>
   );
 }
 

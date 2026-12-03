@@ -1,3 +1,6 @@
+import { Dialog } from '../ui/Dialog';
+import { usePressHold } from '../../hooks/usePressHold';
+import { Select } from '../ui/Select';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, type CountdownPerson, type FamilyMember } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
@@ -25,40 +28,55 @@ export function FriendsAndFamilyTab() {
     <section className="space-y-4 rounded-card border border-border-subtle bg-panel p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-ink">Friends and Family</h2>
-        <button type="button" onClick={() => setEditing('new')} className="min-h-11 rounded-control bg-brand-strong px-4 font-semibold text-white">Add person</button>
+        <button type="button" onClick={() => setEditing('new')} className="min-h-11 rounded-control bg-primary-light px-4 text-sm font-medium text-surface">+ Add Person</button>
       </div>
       <p className="text-sm text-ink-muted">Photos appear on countdowns and Home announcements when an event title includes a person’s name or nickname.</p>
       {error && <p role="alert" className="text-negative">Could not load friends and family.</p>}
       {loading && <p className="text-ink-muted">Loading people…</p>}
 
       {editing && (
-        <PersonForm
-          key={person?.id ?? 'new'}
-          person={person}
-          members={(members ?? []).filter((member) => member.id === person?.memberId || !people.some((entry) => entry.memberId === member.id))}
-          onCancel={() => setEditing(null)}
-          onSaved={refreshDirectory}
-        />
+        <Dialog title={person ? 'Edit person' : 'New person'} onClose={() => setEditing(null)}>
+          <PersonForm
+            key={person?.id ?? 'new'}
+            person={person}
+            members={(members ?? []).filter((member) => member.id === person?.memberId || !people.some((entry) => entry.memberId === member.id))}
+            onCancel={() => setEditing(null)}
+            onSaved={refreshDirectory}
+          />
+        </Dialog>
       )}
 
       {!loading && !error && people.length === 0 && !editing && (
         <p className="rounded-control border border-dashed border-border p-4 text-sm text-ink-muted">Add a person to match their photo to countdowns.</p>
       )}
       {people.length > 0 && (
-        <ul className="divide-y divide-border-subtle">
-          {people.map((entry) => (
-            <li key={entry.id} className="flex min-w-0 items-center gap-3 py-3">
-              <PersonPhoto url={entry.photoUrl || entry.memberAvatarUrl} name={entry.name} />
-              <div className="min-w-0 flex-1">
-                <p className="break-words font-semibold text-ink">{entry.name}</p>
-                {entry.nicknames.length > 0 && <p className="break-words text-sm text-ink-muted">{entry.nicknames.join(', ')}</p>}
-              </div>
-              <button type="button" onClick={() => setEditing(entry)} aria-label={`Edit ${entry.name}`} className="min-h-11 px-2 text-sm font-semibold text-brand-soft">Edit</button>
-            </li>
-          ))}
+        <ul className="horizon-card-grid">
+          {people.map(entry => <DirectoryCard key={entry.id} entry={entry} onEdit={() => setEditing(entry)} />)}
         </ul>
       )}
     </section>
+  );
+}
+
+function DirectoryCard({ entry, onEdit }: { entry: CountdownPerson; onEdit: () => void }) {
+  const hold = usePressHold(onEdit);
+  return (
+    <li className="min-w-0">
+      <button
+        type="button"
+        {...hold}
+        onClick={onEdit}
+        onContextMenu={event => { event.preventDefault(); onEdit(); }}
+        aria-label={`Edit ${entry.name}`}
+        className="flex h-full w-full min-w-0 items-center gap-2 rounded-card border border-border-subtle bg-panel-raised p-3 text-left hover:bg-panel-hover"
+      >
+        <PersonPhoto url={entry.photoUrl || entry.memberAvatarUrl} name={entry.name} />
+        <span className="min-w-0">
+          <span className="block break-words font-semibold text-ink">{entry.name}</span>
+          {entry.nicknames.length > 0 && <span className="block break-words text-xs text-ink-muted">{entry.nicknames.join(', ')}</span>}
+        </span>
+      </button>
+    </li>
   );
 }
 
@@ -127,12 +145,11 @@ function PersonForm({ person, members, onCancel, onSaved }: {
   }
 
   return (
-    <form onSubmit={save} className="space-y-4 rounded-card border border-border bg-panel-raised p-4">
-      <h3 className="font-semibold text-ink">{person ? 'Edit person' : 'New person'}</h3>
+    <form onSubmit={save} className="space-y-4">
       <fieldset disabled={pending} className="space-y-3">
         <label className="block text-sm font-medium text-ink">
           Link a household member
-          <select value={memberId} onChange={(event) => {
+          <Select value={memberId} onChange={(event) => {
             const id = event.target.value;
             const member = members.find((entry) => entry.id === id);
             setMemberId(id);
@@ -140,7 +157,7 @@ function PersonForm({ person, members, onCancel, onSaved }: {
           }} className={fieldClass}>
             <option value="">No household link</option>
             {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
-          </select>
+          </Select>
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium text-ink">

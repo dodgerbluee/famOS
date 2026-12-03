@@ -184,9 +184,27 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   display: flex;
   grid-column: 2;
   align-items: center;
-  gap: 0.55rem;
+  justify-self: end;
   margin-inline-end: var(--page-gutter);
+  padding: 0.15rem;
+  border: 1px solid rgb(173 194 242 / 0.18);
+  border-radius: 0.7rem;
+  background: linear-gradient(145deg, #1b2a40, #101b2a);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.05), 0 4px 14px rgb(0 0 0 / 0.25);
   white-space: nowrap;
+}
+.horizon-version a { display: flex; align-items: center; border-radius: 0.48rem; }
+.horizon-version a:is(:hover, :focus-visible) { color: var(--color-brand-soft); background: rgb(173 194 242 / 0.1); }
+.horizon-build-link { gap: 0.28rem; padding: 0.1rem 0.25rem; }
+.horizon-build-link img { width: 1.2rem; height: 1.2rem; }
+.horizon-build-name { font-size: 0.72rem; font-weight: 680; }
+.horizon-build-link code { color: var(--color-brand-soft); font-size: 0.62rem; }
+.horizon-repo-link {
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.55rem;
+  box-shadow: -1px 0 rgb(173 194 242 / 0.16);
+  color: var(--color-ink-muted);
 }
 
 @media (min-width: 82rem) {
@@ -909,3 +927,38 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 .weather-forecast-precip { color: #86d2f4; }
 .weather-forecast-track { background-color: #26374c; }
 .weather-forecast-range { background: linear-gradient(90deg, #74a9d3, #a59ad3, #e7b982); }
+
+.horizon-select {
+  appearance: none;
+  min-height: 2.75rem;
+  padding-inline-end: 2.25rem;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-panel-raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23acbacf' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 0.7rem center;
+  color: var(--color-ink);
+}
+.horizon-select:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.horizon-select:disabled { opacity: 0.55; }
+
+.horizon-dialog {
+  width: min(34rem, calc(100% - 1.5rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-dialog);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  box-shadow: 0 1.2rem 4rem rgb(0 0 0 / 0.5);
+}
+.horizon-dialog::backdrop { background: rgb(2 8 16 / 0.8); }
+.horizon-dialog-content { padding: clamp(0.85rem, 2vw, 1.35rem); }
+
+.horizon-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+@media (min-width: 60rem) {
+  .horizon-card-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
