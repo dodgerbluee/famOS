@@ -1,38 +1,30 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { api, type FamilyMember, type VikunjaTaskSimple } from '../api/client';
+import { Link, useSearchParams } from 'react-router-dom';
+import { api, memberTasksPath, type FamilyMember, type VikunjaTaskSimple } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
+import { useQuery } from '../lib/query';
 
 export function Tasks() {
   const { user, hasPermission } = useAuth();
-  const [tasks, setTasks] = useState<VikunjaTaskSimple[]>([]);
   const [members, setMembers] = useState<FamilyMember[]>([]);
-  const [selectedMemberId, setSelectedMemberId] = useState(user?.role === 'kiosk' ? '' : user?.memberId || '');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedMemberId = searchParams.get('memberId');
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [saving, setSaving] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
 
   const adults = members.filter((m) => m.role === 'admin' || m.role === 'parent');
   const canManage = hasPermission('tasks.manage');
-  const effectiveMemberId = selectedMemberId || (user?.role === 'kiosk' ? adults[0]?.id || '' : user?.memberId || '');
+  const effectiveMemberId = adults.some((member) => member.id === selectedMemberId)
+    ? selectedMemberId
+    : user?.role === 'kiosk' ? adults[0]?.id : user?.memberId;
+  const tasksPath = effectiveMemberId ? memberTasksPath(effectiveMemberId) : null;
+  const { data: tasks = [], loading, error, refetch: load } = useQuery<VikunjaTaskSimple[]>(tasksPath, () => api.get(tasksPath!), { staleTime: 15_000 });
 
   useEffect(() => {
     api.get<FamilyMember[]>('/api/family').then(setMembers).catch(() => {});
   }, []);
-
-  useEffect(() => {
-    if (!effectiveMemberId) return;
-    let cancelled = false;
-    const q = `?memberId=${encodeURIComponent(effectiveMemberId)}`;
-    api.get<VikunjaTaskSimple[]>(`/api/tasks${q}`)
-      .then((next) => { if (!cancelled) setTasks(next); })
-      .catch(() => { if (!cancelled) setTasks([]); });
-    return () => { cancelled = true; };
-  }, [effectiveMemberId, refreshKey]);
-
-  const load = () => setRefreshKey((key) => key + 1);
 
   const handleSubmit = async () => {
     if (!title.trim() || !effectiveMemberId) return;
@@ -93,7 +85,7 @@ export function Tasks() {
           {adults.map((member) => (
             <button
               key={member.id}
-              onClick={() => setSelectedMemberId(member.id)}
+              onClick={() => setSearchParams({ memberId: member.id }, { replace: true })}
               className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors min-h-[44px] ${
                 effectiveMemberId === member.id ? '' : 'bg-surface-light text-text-dim'
               }`}
@@ -163,7 +155,8 @@ export function Tasks() {
         )}
       </div>
 
-      {tasks.length === 0 && !showForm && (
+      {error && <p className="text-center text-negative">Could not load tasks.</p>}
+      {!error && !loading && tasks.length === 0 && !showForm && (
         <p className="text-text-dim text-center py-8">
           {canManage ? 'No tasks yet. Tap "+ Add Task" to get started.' : 'No tasks for this family member.'}
         </p>

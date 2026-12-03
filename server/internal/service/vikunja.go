@@ -42,6 +42,7 @@ type VikunjaTask struct {
 	Title       string   `json:"title"`
 	Description string   `json:"description,omitempty"`
 	Done        bool     `json:"done"`
+	Recurring   bool     `json:"recurring,omitempty"`
 	Priority    int      `json:"priority"`
 	DueDate     string   `json:"dueDate,omitempty"`
 	CreatedAt   string   `json:"createdAt,omitempty"`
@@ -232,7 +233,11 @@ type vikunjaAPITask struct {
 	BucketID    int64  `json:"bucket_id"`
 	CreatedAt   string `json:"created"`
 	DoneAt      string `json:"done_at"`
+	RepeatAfter int64  `json:"repeat_after"`
+	RepeatMode  int    `json:"repeat_mode"`
 }
+
+const vikunjaMonthlyRepeatMode = 1
 
 func apiTaskToTask(t vikunjaAPITaskWithLabels) VikunjaTask {
 	task := VikunjaTask{
@@ -240,6 +245,7 @@ func apiTaskToTask(t vikunjaAPITaskWithLabels) VikunjaTask {
 		Title:       t.Title,
 		Description: t.Description,
 		Done:        t.Done,
+		Recurring:   t.RepeatAfter > 0 || t.RepeatMode == vikunjaMonthlyRepeatMode,
 		Priority:    t.Priority,
 		ProjectID:   t.ProjectID,
 		BucketID:    t.BucketID,

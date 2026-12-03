@@ -115,7 +115,7 @@ export function useQuery<T>(
   useEffect(() => {
     if (!key || !enabled) return;
     const entry = getEntry(key);
-    const fresh = entry.data !== undefined && Date.now() - entry.updatedAt < staleTime;
+    const fresh = (entry.data !== undefined || entry.error !== null) && Date.now() - entry.updatedAt < staleTime;
     if (fresh || entry.promise) return;
     entry.promise = fetcherRef.current()
       .then((data) => {
@@ -128,6 +128,7 @@ export function useQuery<T>(
       })
       .catch((err) => {
         entry.error = err instanceof Error ? err : new Error(String(err));
+        entry.updatedAt = Date.now();
         entry.promise = null;
         notify(entry);
       });
