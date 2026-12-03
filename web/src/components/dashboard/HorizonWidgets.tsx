@@ -89,43 +89,29 @@ function MemberAvatar({ member }: { member: FamilyMember }) {
   return <span className="horizon-person-avatar" aria-hidden="true">{member.avatarUrl ? <img src={member.avatarUrl} alt="" /> : member.name.slice(0, 1)}</span>;
 }
 
-function ParentTasks({ member, today }: { member: FamilyMember; today: string }) {
-  const timezone = useTimezone();
+function ParentTasks({ member }: { member: FamilyMember }) {
   const location = useLocation();
   const path = memberTasksPath(member.id);
   const { data, error } = useQuery<VikunjaTaskSimple[]>(path, () => api.get(path), {
     enabled: location.pathname === '/' && Boolean(member.vikunjaProjectId),
     refetchInterval: 60_000,
   });
-  const recurring = (data ?? [])
-    .filter((task) => task.recurring && !task.done)
-    .map((task) => {
-      const due = task.dueDate ? new Date(task.dueDate) : null;
-      return { task, due: due && Number.isFinite(due.getTime()) ? due : null };
-    })
-    .sort((a, b) => (a.due?.getTime() ?? Infinity) - (b.due?.getTime() ?? Infinity) || a.task.title.localeCompare(b.task.title));
+  const recurring = data?.filter((task) => task.recurring) ?? [];
+  const done = recurring.filter((task) => task.done).length;
   const status = !member.vikunjaProjectId ? 'No task project'
-    : error ? 'Could not load tasks'
-    : !data ? 'Loading tasks…' : 'No recurring tasks';
+    : error ? 'Tasks unavailable'
+    : !data ? 'Loading tasks…' : '';
 
   return (
-    <Link to={`/tasks?memberId=${encodeURIComponent(member.id)}`} className="horizon-person horizon-parent" style={{ '--person-color': member.color || '#8170ff' } as CSSProperties}>
-      <div className="horizon-parent-name"><MemberAvatar member={member} /><b>{member.name}</b></div>
-      {recurring.length ? (
-        <ul>
-          {recurring.slice(0, 2).map(({ task, due }) => {
-            const dueKey = due ? getDateKey(due, timezone) : '';
-            const dueLabel = !due ? 'No date' : dueKey < today ? 'Overdue' : dueKey === today ? 'Today' : formatDate(due, timezone, { month: 'short', day: 'numeric' });
-            return <li key={task.id}><span title={task.title}>{task.title}</span><small data-overdue={Boolean(dueKey && dueKey < today)}>{dueLabel}</small></li>;
-          })}
-          {recurring.length > 2 && <li><small>+{recurring.length - 2} more</small></li>}
-        </ul>
-      ) : <p className="horizon-inline-empty">{status}</p>}
+    <Link to={`/tasks?memberId=${encodeURIComponent(member.id)}`} className="horizon-person" style={{ '--person-color': member.color || '#8170ff' } as CSSProperties}>
+      <MemberAvatar member={member} />
+      <span><b>{member.name}</b>{status && <small>{status}</small>}</span>
+      {(!member.vikunjaProjectId || (data && !error)) && <strong>{done}/{recurring.length}</strong>}
     </Link>
   );
 }
 
-export function FamilyProgressWidget({ members, templates, today }: { members: FamilyMember[]; templates: ChoreTemplate[]; today: string }) {
+export function FamilyProgressWidget({ members, templates }: { members: FamilyMember[]; templates: ChoreTemplate[] }) {
   const { hasPermission } = useAuth();
   const kids = members.filter((member) => member.role === 'kid');
   const parents = members.filter((member) => member.role === 'admin' || member.role === 'parent');
@@ -150,9 +136,9 @@ export function FamilyProgressWidget({ members, templates, today }: { members: F
       </div>
       {hasPermission('tasks.view') && (
         <div className="horizon-family-group">
-          <h3>Parents <span>· Recurring tasks</span></h3>
+          <h3>Parents</h3>
           <div className="horizon-people horizon-people--two">
-            {parents.map((member) => <ParentTasks key={member.id} member={member} today={today} />)}
+            {parents.map((member) => <ParentTasks key={member.id} member={member} />)}
             {!parents.length && <p className="horizon-inline-empty">No parents in this family.</p>}
           </div>
         </div>
@@ -166,11 +152,11 @@ export function HorizonCountdowns({ items }: { items: Countdown[] }) {
   if (items.length === 0) return <button onClick={() => navigate('/countdowns')} className="horizon-empty-state w-full text-left"><span className="horizon-empty-icon"><HorizonIcon name="milestone" /></span><div><b>No countdowns yet</b><p>Birthdays, anniversaries, and selected events will appear here.</p></div></button>;
   return (
     <button onClick={() => navigate('/countdowns')} className="horizon-countdowns">
-      {items.slice(0, 2).map((item) => (
+      {items.slice(0, 3).map((item) => (
         <span key={item.id}>
           <HorizonIcon name={item.category === 'birthday' || item.category === 'anniversary' || item.category === 'calendar' ? item.category : 'milestone'} />
-          <strong>{item.daysAway}<small>{item.daysAway === 1 ? ' day' : ' days'}</small></strong>
-          <span title={item.title}>{item.title}</span>
+          <strong>{item.daysAway}</strong>
+          <small title={item.title}>{item.title}</small>
         </span>
       ))}
     </button>
@@ -221,12 +207,9 @@ export function HorizonTimers() {
   const next = [...timers].sort((a, b) => remaining(a) - remaining(b))[0];
   return (
     <div className="horizon-timers">
-      <div className="horizon-timer-heading">
-        <h2>Timers</h2>
-        <div className="horizon-timer-actions">
-          {hasPermission('countdowns.manage') && <button onClick={createTimer}>+ Timer</button>}
-          <button onClick={toggleCollapsed}>{collapsed ? 'Expand' : 'Collapse'}</button>
-        </div>
+      <div className="horizon-timer-actions">
+        {hasPermission('countdowns.manage') && <button onClick={createTimer}>+ Timer</button>}
+        <button onClick={toggleCollapsed}>{collapsed ? 'Expand' : 'Collapse'}</button>
       </div>
       {collapsed ? (
         <button className="horizon-timer-collapsed" onClick={toggleCollapsed}><i className={timers.length ? 'is-live' : ''} /><span><b>{timers.length ? `${timers.length} timer${timers.length === 1 ? '' : 's'} running` : 'No active timers'}</b><small>{next?.title ?? 'Tap to expand'}</small></span>{next && <strong>{formatRemaining(remaining(next))}</strong>}</button>

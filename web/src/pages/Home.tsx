@@ -74,7 +74,7 @@ export function Home() {
       <section className="fixed-horizon-schedule">
         <div className="fixed-horizon-band fixed-horizon-day-band">
           <BandLabel
-            period="day"
+            eyebrow="Flow of the day"
             title={dayOffset === 0 ? 'Today' : formatDate(viewDay, timezone, { weekday: 'short', month: 'short', day: 'numeric' })}
             subtitle={`${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}`}
             onPrevious={() => setDayOffset((value) => value - 1)}
@@ -85,8 +85,9 @@ export function Home() {
 
         <div className="fixed-horizon-band fixed-horizon-week-band">
           <BandLabel
-            period="week"
+            eyebrow="Next 7 days"
             title={weekOffset === 0 ? 'This Week' : formatWeekLabel(viewWeekStart, timezone)}
+            subtitle={`${events.length} scheduled`}
             onPrevious={() => setWeekOffset((value) => value - 1)}
             onNext={() => setWeekOffset((value) => value + 1)}
           />
@@ -97,12 +98,13 @@ export function Home() {
       <section className="fixed-horizon-lower">
         <div className="fixed-horizon-stream fixed-horizon-family">
           <SafeSection>
-            <h2>Family progress</h2>
-            <FamilyProgressWidget members={dashboard.family ?? []} templates={dashboard.choreTemplates ?? []} today={getDateKey(today, timezone)} />
+            <p className="dashboard-eyebrow">Family progress · today</p>
+            <FamilyProgressWidget members={dashboard.family ?? []} templates={dashboard.choreTemplates ?? []} />
           </SafeSection>
         </div>
 
         <div className="fixed-horizon-stream fixed-horizon-money">
+          <p className="dashboard-eyebrow">Money and milestones</p>
           <div className="fixed-horizon-money-grid">
             <div>
               <div className="fixed-horizon-heading"><h2>Sanders Cash</h2><button onClick={() => navigate('/sanders-cash')}>View all</button></div>
@@ -117,6 +119,8 @@ export function Home() {
 
         <div className="fixed-horizon-stream fixed-horizon-timer-stream">
           <SafeSection>
+            <p className="dashboard-eyebrow">Running now</p>
+            <h2>Timers</h2>
             <HorizonTimers />
           </SafeSection>
         </div>
@@ -145,21 +149,18 @@ function BriefingCard({ now }: { now: Date }) {
   );
 }
 
-function BandLabel({ period, title, subtitle, onPrevious, onNext }: {
-  period: 'day' | 'week';
+function BandLabel({ eyebrow, title, subtitle, onPrevious, onNext }: {
+  eyebrow: string;
   title: string;
-  subtitle?: string;
+  subtitle: string;
   onPrevious: () => void;
   onNext: () => void;
 }) {
   return (
     <div className="fixed-horizon-band-label">
-      <h2>{title}</h2>
-      {subtitle && <span>{subtitle}</span>}
-      <div>
-        <button onClick={onPrevious} aria-label={`Previous ${period}`}><HorizonIcon name="previous" /></button>
-        <button onClick={onNext} aria-label={`Next ${period}`}><HorizonIcon name="next" /></button>
-      </div>
+      <p className="dashboard-eyebrow">{eyebrow}</p>
+      <div><button onClick={onPrevious} aria-label="Previous"><HorizonIcon name="previous" /></button><h2>{title}</h2><button onClick={onNext} aria-label="Next"><HorizonIcon name="next" /></button></div>
+      <span>{subtitle}</span>
     </div>
   );
 }
