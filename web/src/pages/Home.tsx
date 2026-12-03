@@ -23,7 +23,7 @@ import { CARD_ICONS } from '../components/layout/CardIcons';
 import {
   type DashboardLayout,
   DEFAULT_GRID_LAYOUT, SIMPLE_KIOSK_LAYOUT, migrateLayout, findEmptySlot,
-  CARD_MIN_SIZES, resolveRenderMode,
+  CARD_MIN_SIZES, computeMaxRow, resolveRenderMode,
 } from '../lib/gridLayout';
 import {
   COMPACT_CARD_ORDER, DASHBOARD_PULSE_CLASS, MEDIUM_CARD_LAYOUT, MEDIUM_CARD_ORDER, MEDIUM_GRID_COLS, filterCardOrder,
@@ -66,6 +66,10 @@ function layoutFromSettings(settings?: Record<string, string>): DashboardLayout 
         const slot = findEmptySlot(migrated.cards, m.colSpan, m.rowSpan);
         migrated.cards.push({ ...m, col: slot.col, row: slot.row });
       }
+      // Older saved layouts commonly declare 20 rows. New cards may be placed
+      // below that boundary; if totalRows is not expanded with them they render
+      // but GridCard rejects every drag/resize as out of bounds.
+      migrated.totalRows = Math.max(migrated.totalRows, computeMaxRow(migrated.cards));
       return migrated;
     }
   } catch { /* use default */ }
@@ -167,6 +171,11 @@ export function Home() {
   // area is too short. This is a render-only fallback; the saved preference and
   // layout are never modified by it.
   const renderMode = resolveRenderMode(layout.mode, gridAreaHeight);
+  const effectiveTotalRows = Math.max(layout.totalRows, computeMaxRow(layout.cards));
+  const effectiveLayout = useMemo(
+    () => effectiveTotalRows === layout.totalRows ? layout : { ...layout, totalRows: effectiveTotalRows },
+    [layout, effectiveTotalRows],
+  );
 
   // Leaving wide mode while editing drops the editor. The layout is left
   // exactly as it is: no revert, no extra write.
@@ -421,7 +430,7 @@ export function Home() {
         {tier === 'wide' && (
           <div className={renderMode === 'fill' ? 'flex flex-col h-full' : 'flex flex-col'}>
             <div className={renderMode === 'fill' ? 'flex-1 min-h-0' : undefined}>
-              <DashboardGrid layout={layout} mode={renderMode} editing={editingWide} containerRef={gridRef}>
+              <DashboardGrid layout={effectiveLayout} mode={renderMode} editing={editingWide} containerRef={gridRef}>
                 {layout.cards.map((card) => {
                   const def = CARD_DEFS.find((d) => d.id === card.id);
                   if (!def) return null;
@@ -434,7 +443,7 @@ export function Home() {
                       allCards={layout.cards}
                       containerRef={gridRef}
                       gridMode={renderMode}
-                      totalRows={layout.totalRows}
+                      totalRows={effectiveTotalRows}
                       pulseColor={cardPulse(card.id)}
                       onMove={handleMove}
                       onSwap={handleSwap}
