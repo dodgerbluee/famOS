@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, type AccountWithMember, type CalendarEvent, type CountdownPayload, type DashboardPayload } from '../api/client';
+import { HorizonIcon } from '../components/dashboard/HorizonIcon';
 import { DailyBriefingCard } from '../components/ai/DailyBriefing';
 import { FamilyProgressWidget, HorizonCountdowns, HorizonDay, HorizonTimers, HorizonWeather, HorizonWeek } from '../components/dashboard/HorizonWidgets';
 import { ErrorBoundary } from '../components/ErrorBoundary';
@@ -73,7 +74,7 @@ export function Home() {
       <section className="fixed-horizon-schedule">
         <div className="fixed-horizon-band fixed-horizon-day-band">
           <BandLabel
-            eyebrow="Flow of the day"
+            period="day"
             title={dayOffset === 0 ? 'Today' : formatDate(viewDay, timezone, { weekday: 'short', month: 'short', day: 'numeric' })}
             subtitle={`${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}`}
             onPrevious={() => setDayOffset((value) => value - 1)}
@@ -84,9 +85,8 @@ export function Home() {
 
         <div className="fixed-horizon-band fixed-horizon-week-band">
           <BandLabel
-            eyebrow="Next 7 days"
+            period="week"
             title={weekOffset === 0 ? 'This Week' : formatWeekLabel(viewWeekStart, timezone)}
-            subtitle={`${events.length} scheduled`}
             onPrevious={() => setWeekOffset((value) => value - 1)}
             onNext={() => setWeekOffset((value) => value + 1)}
           />
@@ -97,13 +97,12 @@ export function Home() {
       <section className="fixed-horizon-lower">
         <div className="fixed-horizon-stream fixed-horizon-family">
           <SafeSection>
-            <p className="dashboard-eyebrow">Family progress · today</p>
-            <FamilyProgressWidget members={dashboard.family ?? []} templates={dashboard.choreTemplates ?? []} tasks={dashboard.vikunja} />
+            <h2>Family progress</h2>
+            <FamilyProgressWidget members={dashboard.family ?? []} templates={dashboard.choreTemplates ?? []} today={getDateKey(today, timezone)} />
           </SafeSection>
         </div>
 
         <div className="fixed-horizon-stream fixed-horizon-money">
-          <p className="dashboard-eyebrow">Money and milestones</p>
           <div className="fixed-horizon-money-grid">
             <div>
               <div className="fixed-horizon-heading"><h2>Sanders Cash</h2><button onClick={() => navigate('/sanders-cash')}>View all</button></div>
@@ -118,8 +117,6 @@ export function Home() {
 
         <div className="fixed-horizon-stream fixed-horizon-timer-stream">
           <SafeSection>
-            <p className="dashboard-eyebrow">Running now</p>
-            <h2>Timers</h2>
             <HorizonTimers />
           </SafeSection>
         </div>
@@ -141,25 +138,28 @@ function BriefingCard({ now }: { now: Date }) {
         <p className="briefing-time">{formatTime(now, timezone, { hour: 'numeric', minute: '2-digit' })}</p>
       </div>
       <div className="briefing-summary">
-        <p className="dashboard-eyebrow">✦ AI family summary</p>
+        <p className="dashboard-eyebrow"><HorizonIcon name="milestone" /> AI family summary</p>
         <DailyBriefingCard compact />
       </div>
     </div>
   );
 }
 
-function BandLabel({ eyebrow, title, subtitle, onPrevious, onNext }: {
-  eyebrow: string;
+function BandLabel({ period, title, subtitle, onPrevious, onNext }: {
+  period: 'day' | 'week';
   title: string;
-  subtitle: string;
+  subtitle?: string;
   onPrevious: () => void;
   onNext: () => void;
 }) {
   return (
     <div className="fixed-horizon-band-label">
-      <p className="dashboard-eyebrow">{eyebrow}</p>
-      <div><button onClick={onPrevious} aria-label="Previous">‹</button><h2>{title}</h2><button onClick={onNext} aria-label="Next">›</button></div>
-      <span>{subtitle}</span>
+      <h2>{title}</h2>
+      {subtitle && <span>{subtitle}</span>}
+      <div>
+        <button onClick={onPrevious} aria-label={`Previous ${period}`}><HorizonIcon name="previous" /></button>
+        <button onClick={onNext} aria-label={`Next ${period}`}><HorizonIcon name="next" /></button>
+      </div>
     </div>
   );
 }
