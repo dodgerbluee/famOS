@@ -243,9 +243,9 @@ export function FamilyTab() {
         </form>
       )}
 
-      <div className="space-y-2">
+      <div className="horizon-card-grid">
         {members.map((m) => (
-          <div key={m.id} className="flex items-center gap-3 bg-surface-light rounded-xl p-3">
+          <div key={m.id} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-xl border border-border-subtle bg-surface-light p-3">
             {m.avatarUrl ? (
               <img src={m.avatarUrl} alt={m.name} className="w-12 h-12 rounded-full object-cover" />
             ) : (
@@ -254,15 +254,17 @@ export function FamilyTab() {
               </div>
             )}
             <div className="flex-1">
-              <p className="text-text-bright font-medium">{m.name}</p>
+              <p className="break-words text-text-bright font-medium">{m.name}</p>
               <p className="text-text-dim text-sm capitalize">
                 {m.role === 'admin' ? 'adult (admin)' : m.role}
                 {m.canLogin ? ' · can sign in' : ''}
                 {m.birthday && ` · Age ${getAge(m.birthday)}`}
               </p>
             </div>
+            <div className="col-span-2 flex flex-wrap gap-2">
             <button onClick={() => setEditingMember(m)} className="text-primary-light text-sm px-3 py-2 min-h-[48px]">Edit</button>
             <button onClick={() => handleDelete(m.id)} className="text-accent-red text-sm px-3 py-2 min-h-[48px]">Remove</button>
+            </div>
           </div>
         ))}
         {members.length === 0 && (

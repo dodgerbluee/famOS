@@ -383,6 +383,7 @@ export interface ChoreTemplate {
   recurrence: string;
   rewardAmount: number;
   isShared: boolean;
+  configuredMembers?: string[];
   assignedMembers: string[];
   vikunjaLabel: string;
   active: boolean;

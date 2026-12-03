@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +16,7 @@ import (
 type VikunjaClient interface {
 	CreateTask(ctx context.Context, params CreateTaskParams) (int64, error)
 	DeleteTask(ctx context.Context, taskID int64) error
+	UpdateChoreTask(ctx context.Context, taskID int64, title string, repeatAfter int64) error
 	GetTasksForProject(ctx context.Context, projectID int64) ([]VikunjaTask, error)
 }
 
@@ -21,6 +24,7 @@ type ChoreTemplateService struct {
 	db      *db.DB
 	vikunja VikunjaClient
 	loc     *time.Location
+	editMu  sync.Mutex
 }
 
 func NewChoreTemplateService(database *db.DB, vikunja VikunjaClient, locations ...*time.Location) *ChoreTemplateService {
@@ -60,7 +64,8 @@ type MemberTaskStatus struct {
 
 type ChoreTemplateWithStatus struct {
 	ChoreTemplate
-	Tasks []MemberTaskStatus `json:"tasks"`
+	Tasks             []MemberTaskStatus `json:"tasks"`
+	ConfiguredMembers []string           `json:"configuredMembers,omitempty"`
 }
 
 type CreateTemplateRequest struct {
@@ -187,8 +192,9 @@ func (s *ChoreTemplateService) ListTemplatesWithStatus(ctx context.Context) ([]C
 	var result []ChoreTemplateWithStatus
 	for _, tmpl := range templates {
 		tws := ChoreTemplateWithStatus{
-			ChoreTemplate: tmpl,
-			Tasks:         []MemberTaskStatus{},
+			ChoreTemplate:     tmpl,
+			ConfiguredMembers: tmpl.AssignedMembers,
+			Tasks:             []MemberTaskStatus{},
 		}
 		activeMembers := []string{}
 
@@ -342,10 +348,119 @@ func taskHasTemplateLabel(task VikunjaTask) bool {
 	return false
 }
 
-func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id string, req CreateTemplateRequest) (*ChoreTemplate, error) {
-	isShared := len(req.AssignedMembers) > 1
+func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID string, req CreateTemplateRequest) (*ChoreTemplate, error) {
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
+
+	var label, createdAt, previousMembers, previousTitle, previousRecurrence string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT vikunja_label, created_at, assigned_members, title, recurrence
+		FROM chore_templates WHERE id = ? AND active = TRUE`, id).
+		Scan(&label, &createdAt, &previousMembers, &previousTitle, &previousRecurrence)
+	if err != nil {
+		return nil, err
+	}
+
+	var previous []string
+	if err := json.Unmarshal([]byte(previousMembers), &previous); err != nil {
+		return nil, err
+	}
 	if req.Recurrence == "" {
 		req.Recurrence = "daily"
+	}
+	isShared := len(req.AssignedMembers) > 1
+
+	assigned := make(map[string]bool, len(req.AssignedMembers))
+	for _, memberID := range req.AssignedMembers {
+		assigned[memberID] = true
+	}
+	projects := map[string]int64{}
+	owned := false
+	for _, memberID := range append(append([]string(nil), req.AssignedMembers...), previous...) {
+		if _, exists := projects[memberID]; exists {
+			continue
+		}
+		var projectID int64
+		err := s.db.QueryRowContext(ctx, `SELECT COALESCE(vikunja_project_id, 0)
+			FROM family_members WHERE id = ? AND family_id = ? AND role = 'kid'`, memberID, familyID).Scan(&projectID)
+		if err == sql.ErrNoRows && !assigned[memberID] {
+			// A former member can have been removed since the chore was assigned.
+			var belongsToAnotherFamily bool
+			if checkErr := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM family_members WHERE id = ? AND family_id <> ?)`, memberID, familyID).Scan(&belongsToAnotherFamily); checkErr != nil {
+				return nil, checkErr
+			}
+			if belongsToAnotherFamily {
+				return nil, sql.ErrNoRows
+			}
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if projectID == 0 && assigned[memberID] {
+			return nil, fmt.Errorf("assign only to kids with a Vikunja project")
+		}
+		projects[memberID] = projectID
+		for _, previousID := range previous {
+			if previousID == memberID {
+				owned = true
+				break
+			}
+		}
+	}
+	if !owned {
+		return nil, sql.ErrNoRows
+	}
+
+	repeatAfter := recurrenceToRepeatAfter(req.Recurrence)
+	now := time.Now().In(s.loc)
+	dueDate := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, s.loc).Format(time.RFC3339)
+	labels := []string{label}
+	if isShared {
+		labels = append(labels, "shared")
+	}
+	for memberID, projectID := range projects {
+		if !assigned[memberID] {
+			continue
+		}
+		tasks, err := s.vikunja.GetTasksForProject(ctx, projectID)
+		if err != nil {
+			return nil, err
+		}
+		var found bool
+		for _, task := range tasks {
+			if !taskHasLabel(task, label) {
+				continue
+			}
+			found = true
+			if task.Title != req.Title || previousTitle != req.Title || previousRecurrence != req.Recurrence {
+				if err := s.vikunja.UpdateChoreTask(ctx, task.ID, req.Title, repeatAfter); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if !found {
+			_, err := s.vikunja.CreateTask(ctx, CreateTaskParams{ProjectID: projectID, Title: req.Title, RepeatAfter: repeatAfter, DueDate: dueDate, Labels: labels})
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	for memberID, projectID := range projects {
+		if assigned[memberID] || projectID == 0 {
+			continue
+		}
+		tasks, err := s.vikunja.GetTasksForProject(ctx, projectID)
+		if err != nil {
+			return nil, err
+		}
+		for _, task := range tasks {
+			if taskHasLabel(task, label) && !task.Done {
+				if err := s.vikunja.DeleteTask(ctx, task.ID); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 
 	membersJSON, err := json.Marshal(req.AssignedMembers)
@@ -360,9 +475,6 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id string, re
 	if err != nil {
 		return nil, fmt.Errorf("update chore template: %w", err)
 	}
-
-	var label, createdAt string
-	s.db.QueryRow(`SELECT vikunja_label, created_at FROM chore_templates WHERE id = ?`, id).Scan(&label, &createdAt)
 
 	return &ChoreTemplate{
 		ID:              id,

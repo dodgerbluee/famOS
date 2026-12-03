@@ -1,3 +1,4 @@
+import { Select } from '../ui/Select';
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
@@ -54,14 +55,14 @@ export function InvitesTab() {
         <div className="flex gap-3 items-end">
           <div className="flex-1">
             <label className="block text-sm text-text-dim mb-1">Role</label>
-            <select
+            <Select
               value={role}
               onChange={(e) => setRole(e.target.value as 'parent' | 'kid')}
               className="w-full bg-surface-lighter text-text-bright rounded-lg px-3 py-2 outline-none"
             >
               <option value="parent">Parent</option>
               <option value="kid">Kid</option>
-            </select>
+            </Select>
           </div>
           <button
             onClick={create}
@@ -78,9 +79,9 @@ export function InvitesTab() {
         {invites.length === 0 ? (
           <p className="text-text-dim text-sm">No active invite links</p>
         ) : (
-          <div className="space-y-3">
+          <div className="horizon-card-grid">
             {invites.map((inv) => (
-              <div key={inv.id} className="bg-surface-lighter rounded-xl p-4 flex items-center justify-between gap-3">
+              <div key={inv.id} className="min-w-0 space-y-2 rounded-xl bg-surface-lighter p-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium text-text-bright capitalize">{inv.role}</span>
@@ -90,7 +91,7 @@ export function InvitesTab() {
                     Expires {new Date(inv.expiresAt).toLocaleDateString()}
                   </p>
                 </div>
-                <div className="flex gap-2 shrink-0">
+                <div className="flex flex-wrap gap-1">
                   <button
                     onClick={() => copyLink(inv.token)}
                     className="text-xs bg-surface text-primary px-3 py-1.5 rounded-lg font-medium min-h-[36px]"

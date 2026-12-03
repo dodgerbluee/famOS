@@ -142,6 +142,13 @@ func (s *ActivityService) RecordCompletion(familyID, memberID, kind, dateKey str
 	return err
 }
 
+func (s *ActivityService) RecordUncompletion(familyID, memberID, kind, dateKey string) error {
+	_, err := s.db.Exec(`UPDATE work_activity_daily
+		SET completed = MAX(0, completed - 1), updated_at = CURRENT_TIMESTAMP
+		WHERE family_id = ? AND member_id = ? AND kind = ? AND date_key = ?`, familyID, memberID, kind, dateKey)
+	return err
+}
+
 func (s *ActivityService) List(ctx context.Context, familyID string, days int) ([]ActivityDay, error) {
 	_ = s.Snapshot(ctx, familyID)
 	if days < 7 {

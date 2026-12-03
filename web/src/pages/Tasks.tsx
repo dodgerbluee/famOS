@@ -1,9 +1,11 @@
+import { RecentActivity } from '../components/chores/RecentActivity';
+import { Select } from '../components/ui/Select';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, memberTasksPath, type FamilyMember, type VikunjaTaskSimple } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { isRecurringTaskUpcoming, taskDateKey, taskDeadlineWindow } from '../lib/taskDates';
-import { useQuery } from '../lib/query';
+import { invalidateQueriesWithPrefix, useQuery } from '../lib/query';
 import { formatDate, getDateKey, useTimezone } from '../lib/timezone';
 
 const taskViews = [{ value: 'one-time', label: 'One-time' }, { value: 'recurring', label: 'Recurring' }] as const;
@@ -71,6 +73,7 @@ export function Tasks() {
         await api.post(`/api/tasks/${taskId}/complete`, {});
       }
       load();
+      invalidateQueriesWithPrefix('/api/activity');
     } catch (err) { setActionError(err instanceof Error ? err.message : 'Could not update task.'); }
   };
 
@@ -89,7 +92,7 @@ export function Tasks() {
           <p className="text-text-dim text-sm mt-0.5">Each adult has their own list. Kids' to-dos live on Chores.</p>
         </div>
         <div className="flex gap-2">
-          <Link to="/activity" className="flex min-h-[44px] items-center rounded-xl border border-border-subtle bg-surface-light px-4 text-sm font-medium text-text-bright hover:bg-surface-lighter">
+          <Link to="/tasks/activity" className="flex min-h-[44px] items-center rounded-xl border border-border-subtle bg-surface-light px-4 text-sm font-medium text-text-bright hover:bg-surface-lighter">
             Activity
           </Link>
         {canManage && (
@@ -123,6 +126,8 @@ export function Tasks() {
           ))}
         </div>
       )}
+
+      <RecentActivity members={adults.filter(member => member.id === effectiveMemberId)} kind="task" />
 
       <div role="group" aria-label="Task type" className="inline-flex gap-1 rounded-control border border-border-subtle bg-panel p-1">
         {taskViews.map(({ value, label }) => (
@@ -165,9 +170,9 @@ export function Tasks() {
           </div>
           <label className="block text-sm text-ink-muted">
             Repeats
-            <select value={repeat} onChange={(event) => setRepeat(event.target.value)} className="mt-1 block w-full rounded-control border border-border-subtle bg-panel-raised px-3 py-2 text-ink">
+            <Select value={repeat} onChange={(event) => setRepeat(event.target.value)} className="mt-1 block w-full rounded-control border border-border-subtle bg-panel-raised px-3 py-2 text-ink">
               <option value="none">Never</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
-            </select>
+            </Select>
           </label>
           <div className="flex items-center gap-3 pt-2">
             <button

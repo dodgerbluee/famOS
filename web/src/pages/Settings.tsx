@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { FriendsAndFamilyTab } from '../components/settings/FriendsAndFamilyTab';
 import { FamilyTab } from '../components/settings/FamilyTab';
@@ -13,7 +12,6 @@ type Tab = 'family' | 'friends-family' | 'kiosks' | 'calendars' | 'integrations'
 
 export function Settings() {
   const { hasPermission } = useAuth();
-  const navigate = useNavigate();
 
   const tabs: { id: Tab; label: string; permission: string }[] = [
     { id: 'family', label: 'Family', permission: 'settings.view' },
@@ -32,14 +30,6 @@ export function Settings() {
     <div className="space-y-4 p-[var(--page-gutter)]">
       <header className="horizon-page-header flex items-center justify-between pt-2">
         <h1 className="text-2xl font-bold text-text-bright">Settings</h1>
-        {hasPermission('settings.view') && (
-          <button
-            onClick={() => navigate('/batch')}
-            className="text-primary-light text-sm font-medium min-h-[44px] px-2 flex items-center"
-          >
-            Batch Jobs →
-          </button>
-        )}
       </header>
 
       <div className="grid gap-4 min-[1100px]:grid-cols-[220px_minmax(0,1fr)]">

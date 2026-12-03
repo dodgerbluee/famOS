@@ -11,6 +11,7 @@ import (
 
 type mockVikunjaClient struct {
 	createdTasks []CreateTaskParams
+	deletedTasks []int64
 	nextTaskID   int64
 	projectTasks map[int64][]VikunjaTask
 }
@@ -21,7 +22,12 @@ func (m *mockVikunjaClient) CreateTask(ctx context.Context, params CreateTaskPar
 	return m.nextTaskID, nil
 }
 
+func (m *mockVikunjaClient) UpdateChoreTask(context.Context, int64, string, int64) error {
+	return nil
+}
+
 func (m *mockVikunjaClient) DeleteTask(ctx context.Context, taskID int64) error {
+	m.deletedTasks = append(m.deletedTasks, taskID)
 	return nil
 }
 
@@ -242,6 +248,10 @@ func (m *dbTouchingVikunja) CreateTask(ctx context.Context, params CreateTaskPar
 	return m.inner.CreateTask(ctx, params)
 }
 
+func (m *dbTouchingVikunja) UpdateChoreTask(ctx context.Context, taskID int64, title string, repeatAfter int64) error {
+	return m.inner.UpdateChoreTask(ctx, taskID, title, repeatAfter)
+}
+
 func (m *dbTouchingVikunja) DeleteTask(ctx context.Context, taskID int64) error {
 	return m.inner.DeleteTask(ctx, taskID)
 }
@@ -274,5 +284,35 @@ func TestListTemplatesWithStatus_DoesNotDeadlockWhenVikunjaReadsDB(t *testing.T)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("deadlocked: Vikunja DB read while kid query was still open")
+	}
+}
+
+func TestUpdateChoreReassignsVikunjaTask(t *testing.T) {
+	svc, mock, _ := setupTemplateTest(t)
+	ctx := context.Background()
+	chore, err := svc.CreateTemplate(ctx, CreateTemplateRequest{Title: "Sweep", AssignedMembers: []string{"kid1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.projectTasks = map[int64][]VikunjaTask{
+		100: {
+			{ID: 101, Title: "Sweep", Labels: []string{chore.VikunjaLabel}},
+			{ID: 102, Title: "Sweep", Labels: []string{chore.VikunjaLabel}, Done: true},
+			{ID: 103, Title: "Unrelated"},
+		},
+	}
+	request := CreateTemplateRequest{Title: "Sweep the kitchen", Icon: "🧹", Recurrence: "weekly", AssignedMembers: []string{"kid2"}}
+	updated, err := svc.UpdateTemplate(ctx, chore.ID, "fam1", request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Title != request.Title || len(updated.AssignedMembers) != 1 || updated.AssignedMembers[0] != "kid2" {
+		t.Fatalf("wrong chore assignment: %+v", updated)
+	}
+	if len(mock.createdTasks) != 2 || mock.createdTasks[1].ProjectID != 200 || mock.createdTasks[1].RepeatAfter != 604800 {
+		t.Fatalf("wrong Vikunja assignment: %+v", mock.createdTasks)
+	}
+	if len(mock.deletedTasks) != 1 || mock.deletedTasks[0] != 101 {
+		t.Fatalf("wrong tasks removed: %v", mock.deletedTasks)
 	}
 }

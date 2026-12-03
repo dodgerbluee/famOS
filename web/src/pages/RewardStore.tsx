@@ -1,3 +1,4 @@
+import { Select } from '../components/ui/Select';
 import { useEffect, useState, useCallback } from 'react';
 import { api, type AccountWithMember, type Reward } from '../api/client';
 import { RewardCard } from '../components/sanders-cash/RewardCard';
@@ -106,7 +107,7 @@ export function RewardStore() {
               className="flex-1 bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
               required
             />
-            <select
+            <Select
               value={newReward.category}
               onChange={(e) => setNewReward({ ...newReward, category: e.target.value })}
               className="flex-1 bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none"
@@ -117,7 +118,7 @@ export function RewardStore() {
               <option value="experiences">Experiences</option>
               <option value="treats">Treats</option>
               <option value="other">Other</option>
-            </select>
+            </Select>
           </div>
           <button
             type="submit"

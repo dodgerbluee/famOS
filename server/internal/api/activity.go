@@ -25,5 +25,16 @@ func (h *ActivityHandler) List(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load activity")
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	kind := r.URL.Query().Get("kind")
+	if kind != "" && kind != "chore" && kind != "task" {
+		writeError(w, http.StatusBadRequest, "invalid activity type")
+		return
+	}
+	filtered := result[:0]
+	for _, day := range result {
+		if (kind == "" || day.Kind == kind) && ((day.Kind == "chore" && auth.HasPermission(user, "chores.view")) || (day.Kind == "task" && auth.HasPermission(user, "tasks.view"))) {
+			filtered = append(filtered, day)
+		}
+	}
+	writeJSON(w, http.StatusOK, filtered)
 }

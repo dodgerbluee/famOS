@@ -99,7 +99,7 @@ export function KiosksTab() {
 
       {activePairing && (
         <div className="bg-surface-light rounded-xl p-5 space-y-4">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="text-text-bright font-semibold">Pair {activePairing.name}</h3>
               <p className="text-text-dim text-sm mt-1">Open this on the kiosk. The code expires in 15 minutes.</p>
@@ -118,12 +118,12 @@ export function KiosksTab() {
         </div>
       )}
 
-      <div className="space-y-2">
+      <div className="horizon-card-grid">
         {kiosks.map((k) => (
-          <div key={k.id} className="bg-surface-light rounded-xl p-4 space-y-3">
-            <div className="flex items-start justify-between gap-3">
+          <div key={k.id} className="min-w-0 rounded-xl border border-border-subtle bg-surface-light p-3 space-y-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <p className="text-text-bright font-medium">{k.name}</p>
+                <p className="break-words text-text-bright font-medium">{k.name}</p>
                 <p className="text-text-dim text-sm">
                   {k.paired ? `Signed in · Last seen ${formatSeen(k.lastSeenAt)}` : 'Not signed in'}
                 </p>
@@ -133,11 +133,11 @@ export function KiosksTab() {
               </span>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button onClick={() => showQr(k)} className="text-primary text-sm px-3 py-2 min-h-[44px]">Show QR</button>
+              <button onClick={() => showQr(k)} className="text-primary text-sm px-1 py-1 min-h-[40px]">Show QR</button>
               {k.paired && (
-                <button onClick={() => logout(k.id)} className="text-text-dim text-sm px-3 py-2 min-h-[44px]">Log out</button>
+                <button onClick={() => logout(k.id)} className="text-text-dim text-sm px-1 py-1 min-h-[40px]">Log out</button>
               )}
-              <button onClick={() => remove(k.id)} className="text-accent-red text-sm px-3 py-2 min-h-[44px]">Remove</button>
+              <button onClick={() => remove(k.id)} className="text-accent-red text-sm px-1 py-1 min-h-[40px]">Remove</button>
             </div>
           </div>
         ))}

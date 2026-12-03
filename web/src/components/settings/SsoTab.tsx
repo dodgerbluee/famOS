@@ -1,3 +1,4 @@
+import { Select } from '../ui/Select';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, type OAuthProviderConfig } from '../../api/client';
 
@@ -54,10 +55,10 @@ export function SsoTab() {
           No SSO providers configured. Add one to allow household members to sign in via OpenID Connect.
         </p>
       ) : (
-        <div className="space-y-3">
+        <div className="horizon-card-grid">
           {providers.map((p) => (
-            <div key={p.id} className="bg-surface-lighter rounded-xl p-4 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div key={p.id} className="min-w-0 break-words rounded-xl bg-surface-lighter p-3 space-y-2">
+              <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-text-bright font-semibold">{p.displayName}</h3>
                   <span className="text-text-dim text-sm">{p.name}</span>
@@ -65,7 +66,7 @@ export function SsoTab() {
                     {p.enabled ? 'Enabled' : 'Disabled'}
                   </span>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => setEditing(p)} className="bg-surface text-text-bright px-3 py-2 rounded-xl min-h-[44px]">
                     Edit
                   </button>
@@ -200,10 +201,10 @@ function ProviderModal({
 
         <div>
           <label className="block text-sm text-text-dim mb-1">Provider type</label>
-          <select className={inputClass} value={providerType} onChange={(e) => setProviderType(e.target.value as 'authentik' | 'generic_oidc')} disabled={saving}>
+          <Select className={inputClass} value={providerType} onChange={(e) => setProviderType(e.target.value as 'authentik' | 'generic_oidc')} disabled={saving}>
             <option value="authentik">Authentik</option>
             <option value="generic_oidc">Generic OIDC</option>
-          </select>
+          </Select>
         </div>
 
         <div>

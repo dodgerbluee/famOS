@@ -1,3 +1,4 @@
+import { Dialog } from '../ui/Dialog';
 import { useEffect, useState } from 'react';
 import { api, type CalendarSource } from '../../api/client';
 import { formatCalendarLabel } from '../../lib/calendarDisplay';
@@ -109,6 +110,8 @@ function SourceEditPopup({ source, form, setForm, onSave, onDelete, onClose }: E
 export function SourceManager() {
   const [sources, setSources] = useState<CalendarSource[]>([]);
   const [editingSource, setEditingSource] = useState<CalendarSource | null>(null);
+  const [addError, setAddError] = useState('');
+  const [adding, setAdding] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
   const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
@@ -152,10 +155,19 @@ export function SourceManager() {
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    await api.post('/api/calendar/sources', form);
-    setForm({ ...EMPTY_FORM });
-    setShowAddForm(false);
-    load();
+    if (adding) return;
+    setAdding(true);
+    setAddError('');
+    try {
+      await api.post('/api/calendar/sources', form);
+      setForm({ ...EMPTY_FORM });
+      setShowAddForm(false);
+      load();
+    } catch (error) {
+      setAddError(error instanceof Error ? error.message : 'Could not add calendar source.');
+    } finally {
+      setAdding(false);
+    }
   };
 
   const handleUpdate = async (e: React.FormEvent) => {
@@ -232,13 +244,8 @@ export function SourceManager() {
         ))}
 
         {showAddForm ? (
-          <div className="bg-surface-light rounded-xl p-3 col-span-2 md:col-span-4">
+          <Dialog title="New calendar source" onClose={() => { if (!adding) { setShowAddForm(false); setForm({ ...EMPTY_FORM }); setAddError(''); } }}>
             <form onSubmit={handleAdd} className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-text-bright">New Calendar Source</h3>
-                <button type="button" onClick={() => { setShowAddForm(false); setForm({ ...EMPTY_FORM }); }} className="text-text-dim text-sm px-2 py-1 min-h-[44px]">Cancel</button>
-              </div>
-
               <input type="text" placeholder="Display name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full bg-surface-lighter text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary" required />
 
               <div className="flex gap-2">
@@ -285,9 +292,10 @@ export function SourceManager() {
                 </div>
               </div>
 
-              <button type="submit" className="w-full bg-accent-green text-bg font-bold py-3 rounded-xl min-h-[48px]">Add Calendar</button>
+              {addError && <p role="alert" className="text-sm text-negative">{addError}</p>}
+              <button type="submit" disabled={adding} className="w-full rounded-control bg-primary-light py-3 font-semibold text-surface disabled:opacity-50">{adding ? 'Adding…' : 'Add Calendar'}</button>
             </form>
-          </div>
+          </Dialog>
         ) : (
           <button
             onClick={() => setShowAddForm(true)}

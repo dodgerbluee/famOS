@@ -212,13 +212,26 @@ func (h *TasksHandler) Uncomplete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "task not found")
 		return
 	}
-	if _, _, err := h.activity.MemberForProject(user.FamilyID, task.ProjectID); err != nil {
+	memberID, role, err := h.activity.MemberForProject(user.FamilyID, task.ProjectID)
+	if err != nil {
 		writeError(w, http.StatusNotFound, "task not found")
 		return
 	}
 	if err := h.vikunja.UncompleteTask(r.Context(), taskID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to uncomplete task")
 		return
+	}
+
+	if task.Done {
+		kind := "task"
+		if role == "kid" {
+			kind = "chore"
+		}
+		activityDate := time.Now()
+		if due, err := time.Parse(time.RFC3339, task.DueDate); err == nil {
+			activityDate = due
+		}
+		_ = h.activity.RecordUncompletion(user.FamilyID, memberID, kind, activityDate.In(h.loc).Format("2006-01-02"))
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "uncompleted"})
