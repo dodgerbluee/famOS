@@ -121,7 +121,7 @@ export function Home() {
         <div className="fixed-horizon-stream fixed-horizon-family">
           <SafeSection>
             <p className="dashboard-eyebrow">Family progress · today</p>
-            <FamilyProgressWidget members={dashboard.family ?? []} templates={dashboard.choreTemplates ?? []} />
+            <FamilyProgressWidget members={dashboard.family ?? []} templates={dashboard.choreTemplates ?? []} todayKey={todayKey} />
           </SafeSection>
         </div>
 

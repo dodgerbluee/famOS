@@ -45,12 +45,13 @@ func boardRequest(t *testing.T, router http.Handler, cookie *http.Cookie, method
 	return rec
 }
 
-func TestFamilyBoardRequiresAuthAndScopesNotes(t *testing.T) {
+func TestFamilyBoardRequiresAuthAndKeepsNotesPrivate(t *testing.T) {
 	router, database := buildTestRouter(t)
 	familyA, familyB := uuid.NewString(), uuid.NewString()
 	database.Exec(`INSERT INTO families(id, name) VALUES (?, 'A'), (?, 'B')`, familyA, familyB)
 	a := boardSession(t, database, familyA, "parent")
 	b := boardSession(t, database, familyB, "parent")
+	sameFamily := boardSession(t, database, familyA, "parent")
 
 	if got := boardRequest(t, router, nil, http.MethodGet, "/api/notes", nil).Code; got != http.StatusUnauthorized {
 		t.Fatalf("anonymous notes status = %d, want 401", got)
@@ -74,23 +75,22 @@ func TestFamilyBoardRequiresAuthAndScopesNotes(t *testing.T) {
 		t.Fatalf("populated list = %#v, err=%v", ownerNotes, err)
 	}
 
-	otherList := boardRequest(t, router, b, http.MethodGet, "/api/notes", nil)
-	if otherList.Code != http.StatusOK {
-		t.Fatal(otherList.Code)
-	}
-	var notes []FamilyNote
-	if err := json.Unmarshal(otherList.Body.Bytes(), &notes); err != nil {
-		t.Fatal(err)
-	}
-	if len(notes) != 0 {
-		t.Fatalf("other family saw %d notes", len(notes))
-	}
-
-	update := boardRequest(t, router, b, http.MethodPut, "/api/notes/"+note.ID, map[string]any{
-		"title": "stolen", "drawing": "[]",
-	})
-	if update.Code != http.StatusNotFound {
-		t.Fatalf("cross-family update = %d, want 404", update.Code)
+	for _, viewer := range []*http.Cookie{b, sameFamily} {
+		list := boardRequest(t, router, viewer, http.MethodGet, "/api/notes", nil)
+		var notes []FamilyNote
+		if list.Code != http.StatusOK || json.Unmarshal(list.Body.Bytes(), &notes) != nil || len(notes) != 0 {
+			t.Fatalf("non-owner list = %d %s", list.Code, list.Body.String())
+		}
+		update := boardRequest(t, router, viewer, http.MethodPut, "/api/notes/"+note.ID, map[string]any{
+			"title": "stolen", "content": "[]",
+		})
+		if update.Code != http.StatusNotFound {
+			t.Fatalf("non-owner update = %d, want 404", update.Code)
+		}
+		remove := boardRequest(t, router, viewer, http.MethodDelete, "/api/notes/"+note.ID, nil)
+		if remove.Code != http.StatusNotFound {
+			t.Fatalf("non-owner delete = %d, want 404", remove.Code)
+		}
 	}
 }
 
@@ -228,5 +228,32 @@ func TestCalendarMilestonesFollowCalendarChanges(t *testing.T) {
 	updated := list()
 	if item := updated["Wedding 11th Anniversary!"]; len(updated) != 2 || item.Category != "anniversary" || updated["Mia's Birthday"].Category != "birthday" {
 		t.Fatalf("updated milestones = %+v", updated)
+	}
+}
+
+func TestFederalHolidayObservedDates(t *testing.T) {
+	cases := []struct{ holiday, now, want string }{
+		{"new-year", "2027-12-30", "2027-12-31"},
+		{"new-year", "2027-12-31", "2027-12-31"},
+		{"july-fourth", "2027-07-03", "2027-07-05"},
+		{"juneteenth", "2027-06-13", "2027-06-18"},
+		{"memorial-day", "2027-05-01", "2027-05-31"},
+		{"mlk-day", "2027-01-01", "2027-01-18"},
+		{"presidents-day", "2027-01-01", "2027-02-15"},
+		{"labor-day", "2027-01-01", "2027-09-06"},
+		{"columbus-day", "2027-01-01", "2027-10-11"},
+		{"veterans-day", "2027-01-01", "2027-11-11"},
+		{"thanksgiving", "2027-01-01", "2027-11-25"},
+		{"halloween", "2027-01-01", "2027-10-31"},
+		{"christmas", "2027-12-01", "2027-12-24"},
+	}
+	for _, test := range cases {
+		now, err := dateOnly(test.now, time.UTC)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result, ok := holidayCountdown(test.holiday, now, time.UTC); !ok || result.EventDate != test.want {
+			t.Errorf("%s after %s = %s, want %s", test.holiday, test.now, result.EventDate, test.want)
+		}
 	}
 }

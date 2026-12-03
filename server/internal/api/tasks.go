@@ -77,6 +77,7 @@ func (h *TasksHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Title    string `json:"title"`
 		DueDate  string `json:"dueDate"`
+		Repeat   string `json:"repeat"`
 		MemberID string `json:"memberId"`
 	}
 	if err := readJSON(r, &req); err != nil {
@@ -97,11 +98,23 @@ func (h *TasksHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	taskID, err := h.vikunja.CreateTask(r.Context(), service.CreateTaskParams{
-		ProjectID: projectID,
-		Title:     req.Title,
-		DueDate:   req.DueDate,
-	})
+	params := service.CreateTaskParams{ProjectID: projectID, Title: req.Title, DueDate: req.DueDate}
+	switch req.Repeat {
+	case "", "none":
+	case "daily":
+		params.RepeatAfter = 86400
+	case "weekly":
+		params.RepeatAfter = 7 * 86400
+	case "monthly":
+		params.RepeatMode = service.VikunjaMonthlyRepeatMode
+	default:
+		writeError(w, http.StatusBadRequest, "invalid repeat schedule")
+		return
+	}
+	if due, err := dateOnly(req.DueDate, h.loc); err == nil {
+		params.DueDate = time.Date(due.Year(), due.Month(), due.Day(), 23, 59, 59, 0, h.loc).Format(time.RFC3339)
+	}
+	taskID, err := h.vikunja.CreateTask(r.Context(), params)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create task: "+err.Error())
 		return

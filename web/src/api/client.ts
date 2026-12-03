@@ -133,6 +133,7 @@ export interface Countdown {
 export interface CountdownPayload {
   countdowns: Countdown[];
   enabledHolidays: string[];
+  holidayOptions?: { id: string; label: string; icon: string; federal: boolean }[];
 }
 
 export interface FamilyTimer {

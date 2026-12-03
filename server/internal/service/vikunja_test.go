@@ -214,12 +214,22 @@ func TestProjectTasksExposeRecurrence(t *testing.T) {
 		if r.URL.Path != "/api/v1/projects/42/tasks" {
 			t.Errorf("unexpected project path: %s", r.URL.Path)
 		}
-		w.Write([]byte(`[
-			{"id":1,"title":"One-time task"},
-			{"id":2,"title":"Daily task","repeat_after":86400},
-			{"id":3,"title":"Monthly task","repeat_mode":1},
-			{"id":4,"title":"Repeat from completion","repeat_after":604800,"repeat_mode":2}
-		]`))
+		w.Header().Set("X-Pagination-Total-Pages", "2")
+		switch r.URL.Query().Get("page") {
+		case "1":
+			w.Write([]byte(`[
+				{"id":1,"title":"One-time task"},
+				{"id":2,"title":"Daily task","repeat_after":86400}
+			]`))
+		case "2":
+			w.Write([]byte(`[
+				{"id":3,"title":"Monthly task","repeat_mode":1},
+				{"id":4,"title":"Repeat from completion","repeat_after":604800,"repeat_mode":2}
+			]`))
+		default:
+			t.Errorf("unexpected page: %s", r.URL)
+			http.NotFound(w, r)
+		}
 	})
 	svc, _ := setupVikunjaTest(t, handler)
 	tasks, err := svc.GetTasksForProject(context.Background(), 42)

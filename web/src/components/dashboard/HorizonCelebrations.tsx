@@ -10,6 +10,13 @@ type IconName = ComponentProps<typeof HorizonIcon>['name'];
 const holidays: Record<string, { theme: string; icon: IconName }> = {
   'holiday:new-year': { theme: 'new-year', icon: 'newYear' },
   'holiday:july-fourth': { theme: 'july-fourth', icon: 'fireworks' },
+  'holiday:mlk-day': { theme: 'mlk-day', icon: 'milestone' },
+  'holiday:presidents-day': { theme: 'presidents-day', icon: 'calendar' },
+  'holiday:memorial-day': { theme: 'memorial-day', icon: 'harvest' },
+  'holiday:juneteenth': { theme: 'juneteenth', icon: 'sun' },
+  'holiday:labor-day': { theme: 'labor-day', icon: 'timer' },
+  'holiday:columbus-day': { theme: 'columbus-day', icon: 'partlyCloudy' },
+  'holiday:veterans-day': { theme: 'veterans-day', icon: 'milestone' },
   'holiday:halloween': { theme: 'halloween', icon: 'pumpkin' },
   'holiday:thanksgiving': { theme: 'thanksgiving', icon: 'harvest' },
   'holiday:christmas': { theme: 'christmas', icon: 'tree' },
