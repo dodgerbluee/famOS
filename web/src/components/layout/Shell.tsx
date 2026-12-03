@@ -6,7 +6,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { ShellStateProvider, type ShellContext } from '../../contexts/ShellContext';
 import { api, type FamilyMember } from '../../api/client';
 import { useQuery } from '../../lib/query';
-import { appVersion, reloadLatestApp } from '../../lib/appVersion';
+import { appVersion, GITHUB_REPO, reloadLatestApp } from '../../lib/appVersion';
 import { HomelabSignal } from '../integrations/HomelabSignal';
 
 export type { ShellContext };
@@ -42,17 +42,9 @@ export function Shell() {
     <div className="app-canvas flex h-[100dvh] w-full flex-col" data-home={isHome}>
       {user && (
         <header className="horizon-topbar safe-top z-50 flex h-[calc(var(--topbar-height)+env(safe-area-inset-top))] shrink-0 items-center justify-between gap-3 px-[var(--page-gutter)]">
-            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-              <Link to="/" aria-label="Horizon home" className="horizon-wordmark flex h-11 shrink-0 items-center text-[1.6rem]/none font-bold">
-                Horizon
-              </Link>
-              {isHome && (
-                <>
-                  <a href={appVersion.url} target="_blank" rel="noopener noreferrer" aria-label={appVersion.description} title={appVersion.description} className="rounded-sm text-[11px] font-medium tracking-wide text-ink-faint hover:text-brand-soft">{appVersion.label}</a>
-                  {hasPermission('dashboard.view') && <HomelabSignal />}
-                </>
-              )}
-            </div>
+            <Link to="/" aria-label="Horizon home" className="horizon-wordmark flex h-11 shrink-0 items-center text-[1.6rem]/none font-bold">
+              Horizon
+            </Link>
 
             <div className="flex min-w-0 items-center gap-2">
             <div ref={menuRef} className="relative flex min-w-0 items-center">
@@ -130,7 +122,15 @@ export function Shell() {
             )}
           </ShellStateProvider>
       </main>
-      <NavBar />
+      <div className="horizon-bottom">
+        <NavBar />
+        {isHome && hasPermission('dashboard.view') && <HomelabSignal />}
+        <footer className="horizon-version text-xs text-ink-muted">
+          <span>Horizon</span>
+          <a href={GITHUB_REPO} target="_blank" rel="noopener noreferrer" className="hover:text-brand-soft">GitHub</a>
+          <a href={appVersion.url} target="_blank" rel="noopener noreferrer" title={appVersion.description} className="font-mono hover:text-brand-soft">{appVersion.label}</a>
+        </footer>
+      </div>
     </div>
   );
 }
