@@ -42,18 +42,19 @@ export function HorizonDay({ date, events }: { date: Date; events: CalendarEvent
   );
 }
 
-export function HorizonWeek({ startDate, events }: { startDate: Date; events: CalendarEvent[] }) {
+export function HorizonWeek({ startDate, todayKey, events }: { startDate: Date; todayKey: string; events: CalendarEvent[] }) {
   const timezone = useTimezone();
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addDaysInTimezone(startDate, index, timezone)), [startDate, timezone]);
   return (
     <div className="horizon-week-grid">
       {days.map((day, index) => {
+        const dayKey = getDateKey(day, timezone);
         const dayEvents = events
-          .filter((event) => eventSpansDate(event, getDateKey(day, timezone), timezone))
+          .filter((event) => eventSpansDate(event, dayKey, timezone))
           .sort((a, b) => a.startAt.localeCompare(b.startAt));
         const color = dayEvents[0]?.sourceColor || ['#59d8ff', '#62e2ac', '#ffd166', '#ff72b9', '#9a7dff', '#ff956e', '#72d7c5'][index];
         return (
-          <div key={getDateKey(day, timezone)} className="horizon-week-day" style={{ '--event-color': color } as CSSProperties}>
+          <div key={dayKey} className="horizon-week-day" data-past={dayKey < todayKey} aria-current={dayKey === todayKey ? 'date' : undefined} style={{ '--event-color': color } as CSSProperties}>
             <header><b>{formatDate(day, timezone, { weekday: 'short' })}</b><strong>{dayEvents.length || '—'}</strong></header>
             {dayEvents.slice(0, 2).map((event) => <p key={event.id}><span>{event.title}</span><time>{event.allDay ? 'All day' : formatTime(event.startAt, timezone)}</time></p>)}
             {dayEvents.length > 2 && <small>+{dayEvents.length - 2} more</small>}
@@ -154,7 +155,7 @@ export function HorizonCountdowns({ items }: { items: Countdown[] }) {
     <button onClick={() => navigate('/countdowns')} className="horizon-countdowns">
       {items.slice(0, 3).map((item) => (
         <span key={item.id}>
-          <HorizonIcon name={item.category === 'birthday' || item.category === 'anniversary' || item.category === 'calendar' ? item.category : 'milestone'} />
+          <i className="horizon-emoji" aria-hidden="true">{item.icon || '✨'}</i>
           <strong>{item.daysAway}</strong>
           <small title={item.title}>{item.title}</small>
         </span>
