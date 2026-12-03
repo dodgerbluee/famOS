@@ -1,7 +1,6 @@
 package api
 
 import (
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -40,12 +39,11 @@ type FamilyNote struct {
 }
 
 type noteRequest struct {
-	Title       string   `json:"title"`
-	Content     string   `json:"content"`
-	Drawing     string   `json:"drawing"`
-	Pinned      bool     `json:"pinned"`
-	Archived    bool     `json:"archived"`
-	AssigneeIDs []string `json:"assigneeIds"`
+	Title    string `json:"title"`
+	Content  string `json:"content"`
+	Drawing  string `json:"drawing"`
+	Pinned   bool   `json:"pinned"`
+	Archived bool   `json:"archived"`
 }
 
 func (h *FamilyBoardHandler) ListNotes(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +51,7 @@ func (h *FamilyBoardHandler) ListNotes(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.db.Query(`SELECT n.id, n.title, n.content, n.drawing, n.created_by,
 		COALESCE(m.name, ''), n.pinned, n.archived, n.created_at, n.updated_at
 		FROM family_notes n LEFT JOIN family_members m ON m.id = n.created_by
-		WHERE n.family_id = ? ORDER BY n.pinned DESC, n.updated_at DESC`, user.FamilyID)
+		WHERE n.family_id = ? AND n.created_by = ? ORDER BY n.pinned DESC, n.updated_at DESC`, user.FamilyID, user.MemberID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list notes")
 		return
@@ -66,48 +64,31 @@ func (h *FamilyBoardHandler) ListNotes(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "failed to read notes")
 			return
 		}
+		note.AssigneeIDs = []string{}
 		notes = append(notes, note)
 	}
-	rows.Close()
-	// DB uses one SQLite connection. Close the list cursor before querying
-	// assignees or a populated notes response will wait on itself forever.
-	for i := range notes {
-		notes[i].AssigneeIDs = h.noteAssignees(notes[i].ID)
+	if err := rows.Err(); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to read notes")
+		return
 	}
 	writeJSON(w, http.StatusOK, notes)
 }
 
-func (h *FamilyBoardHandler) noteAssignees(noteID string) []string {
-	rows, err := h.db.Query(`SELECT member_id FROM family_note_assignees WHERE note_id = ? ORDER BY member_id`, noteID)
-	if err != nil {
-		return []string{}
-	}
-	defer rows.Close()
-	result := []string{}
-	for rows.Next() {
-		var id string
-		if rows.Scan(&id) == nil {
-			result = append(result, id)
-		}
-	}
-	return result
-}
-
-func validateNote(req noteRequest) error {
+func validNote(req noteRequest) bool {
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Title == "" || len(req.Title) > 160 || len(req.Content) > 20000 || len(req.Drawing) > maxDrawingBytes {
-		return sql.ErrNoRows
+		return false
 	}
 	if req.Drawing != "" && !json.Valid([]byte(req.Drawing)) {
-		return sql.ErrNoRows
+		return false
 	}
-	return nil
+	return true
 }
 
 func (h *FamilyBoardHandler) CreateNote(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
 	var req noteRequest
-	if json.NewDecoder(r.Body).Decode(&req) != nil || validateNote(req) != nil {
+	if json.NewDecoder(r.Body).Decode(&req) != nil || !validNote(req) {
 		writeError(w, http.StatusBadRequest, "invalid note")
 		return
 	}
@@ -118,22 +99,21 @@ func (h *FamilyBoardHandler) CreateNote(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "failed to create note")
 		return
 	}
-	h.replaceAssignees(id, user.FamilyID, req.AssigneeIDs)
 	h.hub.Broadcast("notes_updated", map[string]string{"familyId": user.FamilyID})
 	w.Header().Set("Location", "/api/notes/"+id)
-	h.writeNote(w, id, user.FamilyID, http.StatusCreated)
+	h.writeNote(w, id, user.FamilyID, user.MemberID, http.StatusCreated)
 }
 
 func (h *FamilyBoardHandler) UpdateNote(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
 	id := chi.URLParam(r, "id")
 	var req noteRequest
-	if json.NewDecoder(r.Body).Decode(&req) != nil || validateNote(req) != nil {
+	if json.NewDecoder(r.Body).Decode(&req) != nil || !validNote(req) {
 		writeError(w, http.StatusBadRequest, "invalid note")
 		return
 	}
 	result, err := h.db.Exec(`UPDATE family_notes SET title = ?, content = ?, drawing = ?, pinned = ?, archived = ?, updated_at = CURRENT_TIMESTAMP
-		WHERE id = ? AND family_id = ?`, strings.TrimSpace(req.Title), req.Content, req.Drawing, req.Pinned, req.Archived, id, user.FamilyID)
+		WHERE id = ? AND family_id = ? AND created_by = ?`, strings.TrimSpace(req.Title), req.Content, req.Drawing, req.Pinned, req.Archived, id, user.FamilyID, user.MemberID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update note")
 		return
@@ -142,14 +122,13 @@ func (h *FamilyBoardHandler) UpdateNote(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusNotFound, "note not found")
 		return
 	}
-	h.replaceAssignees(id, user.FamilyID, req.AssigneeIDs)
 	h.hub.Broadcast("notes_updated", map[string]string{"familyId": user.FamilyID})
-	h.writeNote(w, id, user.FamilyID, http.StatusOK)
+	h.writeNote(w, id, user.FamilyID, user.MemberID, http.StatusOK)
 }
 
 func (h *FamilyBoardHandler) DeleteNote(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
-	result, err := h.db.Exec(`DELETE FROM family_notes WHERE id = ? AND family_id = ?`, chi.URLParam(r, "id"), user.FamilyID)
+	result, err := h.db.Exec(`DELETE FROM family_notes WHERE id = ? AND family_id = ? AND created_by = ?`, chi.URLParam(r, "id"), user.FamilyID, user.MemberID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete note")
 		return
@@ -162,32 +141,19 @@ func (h *FamilyBoardHandler) DeleteNote(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
-func (h *FamilyBoardHandler) replaceAssignees(noteID, familyID string, ids []string) {
-	h.db.Exec(`DELETE FROM family_note_assignees WHERE note_id = ?`, noteID)
-	seen := map[string]bool{}
-	for _, id := range ids {
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		h.db.Exec(`INSERT OR IGNORE INTO family_note_assignees(note_id, member_id)
-			SELECT ?, id FROM family_members WHERE id = ? AND family_id = ? AND role != 'kiosk'`, noteID, id, familyID)
-	}
-}
-
-func (h *FamilyBoardHandler) writeNote(w http.ResponseWriter, id, familyID string, status int) {
+func (h *FamilyBoardHandler) writeNote(w http.ResponseWriter, id, familyID, memberID string, status int) {
 	var note FamilyNote
 	err := h.db.QueryRow(`SELECT n.id, n.title, n.content, n.drawing, n.created_by,
 		COALESCE(m.name, ''), n.pinned, n.archived, n.created_at, n.updated_at
 		FROM family_notes n LEFT JOIN family_members m ON m.id = n.created_by
-		WHERE n.id = ? AND n.family_id = ?`, id, familyID).Scan(
+		WHERE n.id = ? AND n.family_id = ? AND n.created_by = ?`, id, familyID, memberID).Scan(
 		&note.ID, &note.Title, &note.Content, &note.Drawing, &note.CreatedBy, &note.CreatedByName,
 		&note.Pinned, &note.Archived, &note.CreatedAt, &note.UpdatedAt)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "note not found")
 		return
 	}
-	note.AssigneeIDs = h.noteAssignees(id)
+	note.AssigneeIDs = []string{}
 	writeJSON(w, status, note)
 }
 
@@ -212,8 +178,9 @@ type countdownRequest struct {
 }
 
 type countdownResponse struct {
-	Countdowns     []Countdown `json:"countdowns"`
-	EnabledHoliday []string    `json:"enabledHolidays"`
+	Countdowns     []Countdown     `json:"countdowns"`
+	EnabledHoliday []string        `json:"enabledHolidays"`
+	HolidayOptions []holidayOption `json:"holidayOptions"`
 }
 
 func dateOnly(value string, loc *time.Location) (time.Time, error) {
@@ -304,7 +271,7 @@ func (h *FamilyBoardHandler) ListCountdowns(w http.ResponseWriter, r *http.Reque
 		return result[i].EventDate < result[j].EventDate
 	})
 	h.attachCountdownAvatars(user.FamilyID, result)
-	writeJSON(w, http.StatusOK, countdownResponse{Countdowns: result, EnabledHoliday: enabled})
+	writeJSON(w, http.StatusOK, countdownResponse{Countdowns: result, EnabledHoliday: enabled, HolidayOptions: holidayOptions()})
 }
 
 var (
@@ -413,40 +380,6 @@ func itoa(value int) string {
 	return string(buf[i:])
 }
 
-func holidayCountdown(key string, now time.Time, loc *time.Location) (Countdown, bool) {
-	year := now.Year()
-	var month time.Month
-	var day int
-	var title, icon string
-	switch key {
-	case "new-year":
-		month, day, title, icon = time.January, 1, "New Year's Day", "🎉"
-	case "july-fourth":
-		month, day, title, icon = time.July, 4, "Independence Day", "🎆"
-	case "halloween":
-		month, day, title, icon = time.October, 31, "Halloween", "🎃"
-	case "christmas":
-		month, day, title, icon = time.December, 25, "Christmas", "🎄"
-	case "thanksgiving":
-		month, title, icon = time.November, "Thanksgiving", "🦃"
-		first := time.Date(year, month, 1, 0, 0, 0, 0, loc)
-		day = 1 + (int(time.Thursday)-int(first.Weekday())+7)%7 + 21
-	default:
-		return Countdown{}, false
-	}
-	date := time.Date(year, month, day, 0, 0, 0, 0, loc)
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-	if date.Before(today) {
-		year++
-		if key == "thanksgiving" {
-			first := time.Date(year, month, 1, 0, 0, 0, 0, loc)
-			day = 1 + (int(time.Thursday)-int(first.Weekday())+7)%7 + 21
-		}
-		date = time.Date(year, month, day, 0, 0, 0, 0, loc)
-	}
-	return Countdown{ID: "holiday:" + key, Title: title, EventDate: date.Format("2006-01-02"), Category: "holiday", Icon: icon, DaysAway: daysBetween(now, date), Automatic: true}, true
-}
-
 func (h *FamilyBoardHandler) enabledHolidays(familyID string) []string {
 	var raw string
 	if h.db.QueryRow(`SELECT enabled_holidays FROM countdown_preferences WHERE family_id = ?`, familyID).Scan(&raw) != nil {
@@ -536,11 +469,10 @@ func (h *FamilyBoardHandler) UpdateHolidayPreferences(w http.ResponseWriter, r *
 		writeError(w, http.StatusBadRequest, "invalid preferences")
 		return
 	}
-	allowed := map[string]bool{"new-year": true, "july-fourth": true, "halloween": true, "thanksgiving": true, "christmas": true}
 	clean := []string{}
 	seen := map[string]bool{}
 	for _, key := range req.Enabled {
-		if allowed[key] && !seen[key] {
+		if _, exists := holidayDefinitionFor(key); exists && !seen[key] {
 			clean = append(clean, key)
 			seen[key] = true
 		}

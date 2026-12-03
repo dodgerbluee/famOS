@@ -739,6 +739,14 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   --celebration-end: #3e2033;
 }
 
+.horizon-celebration[data-theme='mlk-day'] { --celebration-accent: #e0c9ff; --celebration-start: #42345c; --celebration-end: #203348; }
+.horizon-celebration[data-theme='presidents-day'] { --celebration-accent: #d2d9fc; --celebration-start: #273a64; --celebration-end: #592b36; }
+.horizon-celebration[data-theme='memorial-day'] { --celebration-accent: #ffc2c4; --celebration-start: #543345; --celebration-end: #22333a; }
+.horizon-celebration[data-theme='juneteenth'] { --celebration-accent: #ffe087; --celebration-start: #703d35; --celebration-end: #23304b; }
+.horizon-celebration[data-theme='labor-day'] { --celebration-accent: #ffcf9a; --celebration-start: #514a2b; --celebration-end: #2a3543; }
+.horizon-celebration[data-theme='columbus-day'] { --celebration-accent: #9ce3e4; --celebration-start: #24565a; --celebration-end: #22314e; }
+.horizon-celebration[data-theme='veterans-day'] { --celebration-accent: #e9dfb8; --celebration-start: #404c34; --celebration-end: #3e3449; }
+
 .horizon-celebration-symbol {
   display: grid;
   width: 2.45rem;
@@ -820,4 +828,16 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 
 @media (prefers-reduced-motion: reduce) {
   .horizon-confetti { display: none; }
+}
+
+.note-color-wheel {
+  --wheel-lightness: 50%;
+  background:
+    radial-gradient(circle closest-side, hsl(0 0% var(--wheel-lightness)), transparent 100%),
+    conic-gradient(
+      hsl(0 100% var(--wheel-lightness)), hsl(60 100% var(--wheel-lightness)),
+      hsl(120 100% var(--wheel-lightness)), hsl(180 100% var(--wheel-lightness)),
+      hsl(240 100% var(--wheel-lightness)), hsl(300 100% var(--wheel-lightness)),
+      hsl(360 100% var(--wheel-lightness))
+    );
 }

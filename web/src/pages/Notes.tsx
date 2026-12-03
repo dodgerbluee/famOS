@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type FamilyMember, type FamilyNote } from '../api/client';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { api, type FamilyNote } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
-import { invalidateQuery, useQuery } from '../lib/query';
+import { getQueryData, setQueryData, useQuery } from '../lib/query';
 
 type Point = { x: number; y: number };
 type Stroke = { points: Point[]; color: string; width: number; erase?: boolean };
-type Filter = 'all' | 'pinned' | 'mine' | 'archived';
+type Filter = 'all' | 'pinned' | 'archived';
 
-const colors = ['#565be5', '#e45c72', '#20242c', '#15996b'];
+const colors = ['#20242c', '#565be5', '#1876c8', '#088c96', '#15996b', '#68952e', '#c18d00', '#d76925', '#e45c72', '#8c3eb1'];
 
 function parseStrokes(raw: string): Stroke[] {
   if (!raw) return [];
@@ -19,12 +19,55 @@ function parseStrokes(raw: string): Stroke[] {
   }
 }
 
+function PenColorWheel({ onColor, onClose }: { onColor: (color: string) => void; onClose: () => void }) {
+  const [hue, setHue] = useState(0);
+  const [saturation, setSaturation] = useState(100);
+  const [lightness, setLightness] = useState(50);
+
+  function update(h: number, s: number, l: number) {
+    setHue(h);
+    setSaturation(s);
+    setLightness(l);
+    onColor(`hsl(${h} ${s}% ${l}%)`);
+  }
+
+  const choose = (event: PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = (event.clientX - rect.left - rect.width / 2) / (rect.width / 2);
+    const y = (event.clientY - rect.top - rect.height / 2) / (rect.height / 2);
+    const angle = (Math.atan2(x, -y) * 180 / Math.PI + 360) % 360;
+    update(Math.round(angle) % 360, Math.round(Math.min(1, Math.hypot(x, y)) * 100), lightness);
+  };
+
+  const angle = hue * Math.PI / 180;
+  return (
+    <div role="group" aria-label="Custom pen color" className="absolute left-16 top-2 z-20 w-44 space-y-2 rounded-control border border-border bg-panel p-2.5 shadow-xl">
+      <div className="flex items-center justify-between gap-2">
+        <b className="text-xs text-ink">Pen color</b>
+        <button type="button" onClick={onClose} aria-label="Close color picker" className="grid size-8 place-items-center rounded-control text-ink-muted hover:bg-panel-hover">×</button>
+      </div>
+      <div aria-hidden="true" className="note-color-wheel relative mx-auto size-28 touch-none rounded-full" style={{ '--wheel-lightness': `${lightness}%` } as CSSProperties}
+        onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); choose(event); }}
+        onPointerMove={(event) => { if (event.buttons === 1) choose(event); }}>
+        <i className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_black]" style={{
+          left: `${50 + Math.sin(angle) * saturation * 0.48}%`, top: `${50 - Math.cos(angle) * saturation * 0.48}%`,
+        }} />
+      </div>
+      <label className="block text-[11px] text-ink-muted">Hue<input className="block w-full accent-brand" type="range" min="0" max="359" value={hue} onChange={(event) => update(Number(event.target.value), saturation, lightness)} /></label>
+      <label className="block text-[11px] text-ink-muted">Saturation<input className="block w-full accent-brand" type="range" min="0" max="100" value={saturation} onChange={(event) => update(hue, Number(event.target.value), lightness)} /></label>
+      <label className="block text-[11px] text-ink-muted">Lightness<input className="block w-full accent-brand" type="range" min="0" max="100" value={lightness} onChange={(event) => update(hue, saturation, Number(event.target.value))} /></label>
+    </div>
+  );
+}
+
 function DrawingCanvas({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [strokes, setStrokes] = useState<Stroke[]>(() => parseStrokes(value));
   const [color, setColor] = useState(colors[0]);
   const [eraser, setEraser] = useState(false);
   const [eraserSize, setEraserSize] = useState(28);
+  const [penSize, setPenSize] = useState(4);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const active = useRef<Stroke | null>(null);
 
@@ -79,21 +122,25 @@ function DrawingCanvas({ value, onChange }: { value: string; onChange: (value: s
   };
 
   return (
-    <div className="flex min-h-0 flex-1 gap-2.5 p-3">
-      <div className="flex w-16 shrink-0 flex-col items-center gap-2 rounded-card border border-border-subtle bg-canvas/70 p-1.5">
-        <button onClick={() => setEraser(false)} aria-label="Pen" className={`flex h-11 w-11 items-center justify-center rounded-control text-xl ${!eraser ? 'bg-brand/20 text-brand-soft' : 'text-ink-muted'}`}>✎</button>
-        <button onClick={() => setEraser(true)} aria-label="Eraser" className={`flex h-11 w-11 items-center justify-center rounded-control ${eraser ? 'bg-brand/20 text-brand-soft' : 'text-ink-muted'}`}>
+    <div className="relative flex min-h-0 min-w-0 flex-1 gap-2 p-2">
+      <div className="flex w-13 shrink-0 flex-col items-center gap-1 overflow-y-auto rounded-control border border-border-subtle bg-canvas/70 p-1">
+        <button onClick={() => { setEraser(false); setPickerOpen(false); }} aria-label="Pen" aria-pressed={!eraser} className={`flex size-9 shrink-0 items-center justify-center rounded-control text-xl ${!eraser ? 'bg-brand/20 text-brand-soft' : 'text-ink-muted'}`}>✎</button>
+        <button onClick={() => { setEraser(true); setPickerOpen(false); }} aria-label="Eraser" aria-pressed={eraser} className={`flex size-9 shrink-0 items-center justify-center rounded-control ${eraser ? 'bg-brand/20 text-brand-soft' : 'text-ink-muted'}`}>
           <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m7 21-4-4a2 2 0 0 1 0-2.8L13.2 4a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8L9.8 21Z" /><path d="m6.5 10.5 7 7M7 21h10" /></svg>
         </button>
-        <button onClick={() => { const next = strokes.slice(0, -1); setStrokes(next); onChange(JSON.stringify(next)); }} aria-label="Undo" className="flex h-11 w-11 items-center justify-center rounded-control text-xl text-ink-muted">↶</button>
-        <div className={`flex w-full flex-col items-center gap-1 transition-opacity ${eraser ? 'opacity-100' : 'pointer-events-none opacity-30'}`} title={`Eraser size: ${eraserSize}px`}>
-          <span className="text-[9px] font-bold uppercase tracking-wide text-ink-faint">Size</span>
-          <input aria-label="Eraser size" type="range" min="8" max="64" step="2" value={eraserSize} onChange={(event) => setEraserSize(Number(event.target.value))} className="h-20 w-5 cursor-pointer accent-brand" style={{ writingMode: 'vertical-lr', direction: 'rtl' }} />
-          <span className="text-[10px] font-semibold text-ink-muted">{eraserSize}</span>
+        <button onClick={() => { const next = strokes.slice(0, -1); setStrokes(next); onChange(JSON.stringify(next)); }} aria-label="Undo" className="flex size-9 shrink-0 items-center justify-center rounded-control text-xl text-ink-muted">↶</button>
+        <div className="flex shrink-0 flex-col items-center gap-1 py-1">
+          <span className="text-[10px] text-ink-muted">{eraser ? 'Eraser' : 'Pen'} size</span>
+          <input key={eraser ? 'eraser-size' : 'pen-size'} aria-label={eraser ? 'Eraser size' : 'Pen size'} type="range" min={eraser ? 8 : 1} max={eraser ? 64 : 24} value={eraser ? eraserSize : penSize} onChange={(event) => (eraser ? setEraserSize : setPenSize)(Number(event.target.value))} className="h-14 w-5 cursor-pointer accent-brand" style={{ writingMode: 'vertical-lr', direction: 'rtl' }} />
+          <span className="text-[10px] text-ink-muted">{eraser ? eraserSize : penSize}</span>
         </div>
-        {colors.map((swatch) => <button key={swatch} onClick={() => { setColor(swatch); setEraser(false); }} aria-label={`Use ${swatch}`} className={`h-7 w-7 rounded-full border-[3px] ${color === swatch && !eraser ? 'border-white/70' : 'border-white/10'}`} style={{ background: swatch }} />)}
+        <div className="grid shrink-0 grid-cols-2 gap-1">
+          {colors.map((swatch) => <button key={swatch} type="button" onClick={() => { setColor(swatch); setEraser(false); setPickerOpen(false); }} aria-label={`Use ${swatch}`} aria-pressed={color === swatch && !eraser} className={`size-4.5 rounded-full border-2 ${color === swatch && !eraser ? 'border-white' : 'border-white/15'}`} style={{ background: swatch }} />)}
+        </div>
+        <button type="button" aria-label="Open custom color wheel" aria-expanded={pickerOpen} onClick={() => { setEraser(false); setPickerOpen(!pickerOpen); }} className="note-color-wheel my-1 size-7 shrink-0 rounded-full border border-white/20" />
       </div>
-      <div className="relative min-h-[320px] min-w-0 flex-1 overflow-hidden rounded-card bg-[#f7f1df] shadow-2xl" style={{ backgroundImage: 'linear-gradient(rgba(76,111,160,.15) 1px, transparent 1px)', backgroundSize: '100% 34px' }}>
+      {pickerOpen && <PenColorWheel onColor={setColor} onClose={() => setPickerOpen(false)} />}
+      <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-card bg-[#f7f1df] shadow-2xl" style={{ backgroundImage: 'linear-gradient(rgba(76,111,160,.15) 1px, transparent 1px)', backgroundSize: '100% 34px' }}>
         <span className="absolute bottom-0 left-14 top-0 w-px bg-rose-400/35" />
         {eraser && cursor && <span className="pointer-events-none absolute z-10 rounded-full border-2 border-slate-700/70 bg-white/20 shadow-sm" style={{ width: eraserSize, height: eraserSize, left: cursor.x - eraserSize / 2, top: cursor.y - eraserSize / 2 }} />}
         <canvas
@@ -103,7 +150,7 @@ function DrawingCanvas({ value, onChange }: { value: string; onChange: (value: s
             event.currentTarget.setPointerCapture(event.pointerId);
             const rect = event.currentTarget.getBoundingClientRect();
             setCursor({ x: event.clientX - rect.left, y: event.clientY - rect.top });
-            active.current = { points: [pointFor(event)], color, width: eraser ? eraserSize : 4, erase: eraser };
+            active.current = { points: [pointFor(event)], color, width: eraser ? eraserSize : penSize, erase: eraser };
           }}
           onPointerMove={(event) => {
             const rect = event.currentTarget.getBoundingClientRect();
@@ -141,101 +188,134 @@ function emptyNote(userId: string): FamilyNote {
 
 export function Notes() {
   const { user, hasPermission } = useAuth();
-  const { data: notes = [], error } = useQuery<FamilyNote[]>('/api/notes', () => api.get('/api/notes'), { staleTime: 10_000 });
-  const { data: members = [] } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'), { staleTime: 60_000 });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<FamilyNote | null>(null);
+  const memberId = user?.memberId ?? '';
+  const notesKey = memberId ? `/api/notes:${memberId}` : null;
+  const { data: notes = [], error, loading } = useQuery<FamilyNote[]>(notesKey, () => api.get('/api/notes'), { staleTime: 10_000 });
+  const [draft, setDraft] = useState(() => emptyNote(memberId));
   const [filter, setFilter] = useState<Filter>('all');
+  const [editorRevision, setEditorRevision] = useState(0);
   const [mode, setMode] = useState<'draw' | 'type'>('draw');
   const [saving, setSaving] = useState(false);
-  const [editorOpen, setEditorOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(true);
+  const [notice, setNotice] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const canEdit = hasPermission('notes.edit');
+  const canSave = Boolean(draft.id || draft.title.trim() || draft.content.trim() || (draft.drawing && draft.drawing !== '[]'));
+  const visible = notes.filter((note) => filter === 'archived' ? note.archived : !note.archived && (filter !== 'pinned' || note.pinned));
 
-  const visible = useMemo(() => notes.filter((note) => {
-    if (filter === 'archived') return note.archived;
-    if (note.archived) return false;
-    if (filter === 'pinned') return note.pinned;
-    if (filter === 'mine') return note.createdBy === user?.memberId || note.assigneeIds.includes(user?.memberId ?? '');
-    return true;
-  }), [notes, filter, user?.memberId]);
+  function resetMessages() {
+    setNotice('');
+    setSaveError('');
+  }
 
-  const select = (note: FamilyNote) => {
-    setSelectedId(note.id);
-    setDraft({ ...note, assigneeIds: [...note.assigneeIds] });
-    setMode(note.drawing ? 'draw' : 'type');
+  function select(note: FamilyNote) {
+    setDraft(note);
+    setMode(note.drawing && note.drawing !== '[]' ? 'draw' : 'type');
     setEditorOpen(true);
-  };
+    resetMessages();
+  }
 
-  const create = () => {
-    if (!user) return;
-    setSelectedId(null);
-    setDraft(emptyNote(user.memberId));
+  function create() {
+    setDraft(emptyNote(memberId));
+    setEditorRevision((revision) => revision + 1);
     setMode('draw');
     setEditorOpen(true);
-  };
+    resetMessages();
+  }
 
-  const save = async () => {
-    if (!draft || !draft.title.trim()) return;
+  function updateDraft(changes: Partial<FamilyNote>) {
+    setDraft((current) => ({ ...current, ...changes }));
+    resetMessages();
+  }
+
+  async function save(current: FamilyNote = draft) {
+    if (!canEdit || saving || !canSave || !notesKey) return;
     setSaving(true);
+    resetMessages();
     try {
-      const body = { title: draft.title, content: draft.content, drawing: draft.drawing, pinned: draft.pinned, archived: draft.archived, assigneeIds: draft.assigneeIds };
-      const saved = draft.id ? await api.put<FamilyNote>(`/api/notes/${draft.id}`, body) : await api.post<FamilyNote>('/api/notes', body);
-      setSelectedId(saved.id);
+      const title = current.title.trim() || current.content.trim().split('\n', 1)[0].slice(0, 100) || 'Untitled note';
+      const body = { title, content: current.content, drawing: current.drawing, pinned: current.pinned, archived: current.archived };
+      const saved = current.id ? await api.put<FamilyNote>(`/api/notes/${current.id}`, body) : await api.post<FamilyNote>('/api/notes', body);
+      const cached = getQueryData<FamilyNote[]>(notesKey) ?? [];
+      const updated = [saved, ...cached.filter((note) => note.id !== saved.id)];
+      updated.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
+      setQueryData(notesKey, updated);
       setDraft(saved);
-      invalidateQuery('/api/notes');
+      setFilter(saved.archived ? 'archived' : filter === 'pinned' && saved.pinned ? 'pinned' : 'all');
+      setNotice(saved.archived ? 'Saved to Archive' : 'Saved');
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Could not save note.');
     } finally {
       setSaving(false);
     }
-  };
+  }
 
-  const remove = async () => {
-    if (!draft?.id || !window.confirm(`Delete “${draft.title}”?`)) return;
-    await api.delete(`/api/notes/${draft.id}`);
-    setDraft(null);
-    setSelectedId(null);
-    setEditorOpen(false);
-    invalidateQuery('/api/notes');
-  };
-
-  const canEdit = hasPermission('notes.edit');
+  async function remove() {
+    if (!notesKey || !draft.id || !window.confirm(`Delete “${draft.title}”?`)) return;
+    setSaving(true);
+    resetMessages();
+    try {
+      await api.delete(`/api/notes/${draft.id}`);
+      const cached = getQueryData<FamilyNote[]>(notesKey) ?? [];
+      setQueryData(notesKey, cached.filter((note) => note.id !== draft.id));
+      create();
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Could not delete note.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
-    <div className="flex h-full min-h-[640px] flex-col p-[var(--page-gutter)]">
-      <header className="horizon-page-header mb-3 flex shrink-0 items-center justify-between gap-3">
-        <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-ink-faint">Shared with the family</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-ink">Notes</h1></div>
-        {canEdit && <button onClick={create} className="min-h-11 rounded-control bg-brand px-4 font-semibold text-white">＋ New note</button>}
+    <div className="flex h-full min-h-[24rem] flex-col gap-2 p-2 sm:px-[var(--page-gutter)]">
+      <header className="horizon-page-header flex shrink-0 items-center justify-between gap-2 pb-2">
+        <h1 className="text-xl font-bold text-ink">Notes</h1>
+        {canEdit && <button type="button" disabled={saving} onClick={create} className="min-h-10 rounded-control bg-brand-strong px-3 text-sm font-semibold text-white">+ New note</button>}
       </header>
-      <div className="grid min-h-0 flex-1 gap-[var(--dashboard-gap)] md:grid-cols-[minmax(260px,330px)_minmax(0,1fr)]">
-        <aside className={`${editorOpen ? 'hidden md:flex' : 'flex'} min-h-0 flex-col rounded-card border border-border-subtle bg-panel p-3`}>
-          <div className="mb-2 flex flex-wrap gap-1">
-            {(['all', 'pinned', 'mine', 'archived'] as Filter[]).map((item) => <button key={item} onClick={() => setFilter(item)} className={`min-h-9 rounded-full px-3 text-xs font-semibold capitalize ${filter === item ? 'bg-brand/15 text-brand-soft' : 'text-ink-muted'}`}>{item === 'mine' ? 'For me' : item}</button>)}
+      <div className="grid min-h-0 flex-1 gap-2 md:grid-cols-[clamp(10rem,18vw,14rem)_minmax(0,1fr)]">
+        <aside className={`${editorOpen ? 'hidden md:flex' : 'flex'} min-h-0 flex-col rounded-control border border-border-subtle bg-panel p-2`}>
+          <div className="mb-2 flex flex-wrap gap-1" role="group" aria-label="Notes filter">
+            {(['all', 'pinned', 'archived'] as const).map((item) => <button type="button" key={item} aria-pressed={filter === item} onClick={() => setFilter(item)} className={`min-h-8 rounded-lg px-2 text-xs font-semibold capitalize ${filter === item ? 'bg-brand/15 text-brand-soft' : 'text-ink-muted'}`}>{item}</button>)}
           </div>
-          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
-            {error && <p className="p-4 text-negative">Could not load notes.</p>}
-            {!error && visible.length === 0 && <div className="grid flex-1 place-items-center p-6 text-center text-sm text-ink-muted">No notes here yet.</div>}
+          <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
+            {error && <p className="p-2 text-sm text-negative">Could not load notes.</p>}
+            {!error && !loading && visible.length === 0 && <p className="p-2 text-sm text-ink-muted">No notes here yet.</p>}
             {visible.map((note) => (
-              <button key={note.id} onClick={() => select(note)} className={`rounded-card border p-3 text-left transition-colors ${selectedId === note.id ? 'border-brand/60 bg-brand/10' : 'border-border-subtle bg-canvas/30 hover:bg-panel-hover'}`}>
-                <div className="mb-2 flex items-center justify-between gap-2"><span className="text-[10px] font-bold uppercase tracking-[.12em] text-ink-faint">{note.assigneeIds.length ? `${note.assigneeIds.length} assigned` : 'Everyone'}</span>{note.pinned && <span className="text-warning">◆</span>}</div>
-                <h2 className="font-semibold text-ink">{note.title}</h2>
-                <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">{note.content || (note.drawing ? 'Drawing note' : 'Empty note')}</p>
-                <p className="mt-2 text-[10px] text-ink-faint">{note.createdByName}</p>
+              <button type="button" key={note.id} disabled={saving} onClick={() => select(note)} className={`rounded-control border px-2 py-2 text-left transition-colors ${draft.id === note.id ? 'border-brand/60 bg-brand/10' : 'border-border-subtle bg-canvas/30 hover:bg-panel-hover'}`}>
+                <span className="block truncate text-sm font-semibold text-ink">{note.pinned && <span aria-label="Pinned" className="mr-1 text-warning">◆</span>}{note.title}</span>
+                {(note.content || note.drawing) && <span className="block truncate text-xs text-ink-muted">{note.content || 'Drawing'}</span>}
               </button>
             ))}
           </div>
         </aside>
-
-        <section className={`${editorOpen ? 'flex' : 'hidden md:flex'} min-h-0 flex-col overflow-hidden rounded-card border border-border-subtle bg-panel`}>
-          {!draft ? <div className="grid flex-1 place-items-center p-8 text-center text-ink-muted"><div><div className="mb-3 text-4xl">✎</div><p>Select a note or create something new.</p></div></div> : <>
-            <div className="flex min-h-16 shrink-0 items-center gap-2 border-b border-border-subtle p-2.5">
-              <button onClick={() => setEditorOpen(false)} className="flex h-11 w-11 items-center justify-center rounded-control text-xl text-ink-muted md:hidden">←</button>
-              <input value={draft.title} disabled={!canEdit} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="Note title" className="min-w-0 flex-1 bg-transparent px-2 text-lg font-semibold text-ink outline-none placeholder:text-ink-faint" />
-              <div className="flex rounded-control bg-panel-hover p-1"><button onClick={() => setMode('draw')} className={`min-h-9 rounded-lg px-3 text-xs font-semibold ${mode === 'draw' ? 'bg-panel-raised text-ink' : 'text-ink-muted'}`}>Draw</button><button onClick={() => setMode('type')} className={`min-h-9 rounded-lg px-3 text-xs font-semibold ${mode === 'type' ? 'bg-panel-raised text-ink' : 'text-ink-muted'}`}>Type</button></div>
+        <section className={`${editorOpen ? 'flex' : 'hidden md:flex'} min-h-0 flex-col overflow-hidden rounded-control border border-border-subtle bg-panel`} aria-label="Note editor">
+          <div className="flex shrink-0 items-center gap-1 border-b border-border-subtle p-1.5 sm:gap-2">
+            <button type="button" onClick={() => setEditorOpen(false)} aria-label="Show notes list" className="grid size-10 shrink-0 place-items-center rounded-control text-xl text-ink-muted md:hidden">←</button>
+            <input value={draft.title} aria-label="Note title" disabled={!canEdit || saving} onChange={(event) => updateDraft({ title: event.target.value })} placeholder="Untitled note" className="min-w-0 flex-1 bg-transparent px-1 text-base font-semibold text-ink outline-none placeholder:text-ink-faint" />
+            <div className="flex rounded-control bg-panel-hover p-0.5">
+              {(['draw', 'type'] as const).map((item) => <button type="button" key={item} aria-pressed={mode === item} onClick={() => setMode(item)} className={`min-h-8 rounded-lg px-2 text-xs font-semibold capitalize ${mode === item ? 'bg-panel-raised text-ink' : 'text-ink-muted'}`}>{item}</button>)}
             </div>
-            {mode === 'draw' ? <DrawingCanvas key={`${draft.id}:${draft.updatedAt}`} value={draft.drawing} onChange={(drawing) => setDraft((current) => current ? { ...current, drawing } : current)} /> : <div className="min-h-0 flex-1 p-3"><textarea value={draft.content} disabled={!canEdit} onChange={(event) => setDraft({ ...draft, content: event.target.value })} placeholder="Write a note for your family…" className="h-full min-h-[320px] w-full resize-none rounded-card border border-border-subtle bg-canvas/45 p-4 text-base leading-7 text-ink outline-none focus:border-brand/60" /></div>}
-            <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border-subtle p-3">
-              <div className="flex flex-wrap items-center gap-2"><span className="text-[10px] font-bold uppercase tracking-[.12em] text-ink-faint">Share with</span>{members.map((member) => { const on = draft.assigneeIds.includes(member.id); return <button key={member.id} disabled={!canEdit} title={member.name} onClick={() => setDraft({ ...draft, assigneeIds: on ? draft.assigneeIds.filter((id) => id !== member.id) : [...draft.assigneeIds, member.id] })} className={`flex h-9 min-w-9 items-center justify-center rounded-full border px-2 text-xs font-bold ${on ? 'border-brand bg-brand/20 text-brand-soft' : 'border-border text-ink-muted'}`}>{member.name.slice(0, 2)}</button>; })}<button disabled={!canEdit} onClick={() => setDraft({ ...draft, pinned: !draft.pinned })} className={`min-h-9 rounded-full border px-3 text-xs font-semibold ${draft.pinned ? 'border-warning/40 bg-warning/10 text-warning' : 'border-border text-ink-muted'}`}>◆ Pinned to Home</button></div>
-              {canEdit && <div className="flex items-center gap-2">{draft.id && <button onClick={remove} className="min-h-11 rounded-control px-3 text-sm font-semibold text-negative">Delete</button>}<button onClick={() => setDraft({ ...draft, archived: !draft.archived })} className="min-h-11 rounded-control border border-border px-3 text-sm font-semibold text-ink-muted">{draft.archived ? 'Restore' : 'Archive'}</button><button disabled={saving || !draft.title.trim()} onClick={save} className="min-h-11 rounded-control bg-brand px-4 text-sm font-semibold text-white disabled:opacity-40">{saving ? 'Saving…' : 'Save note'}</button></div>}
+          </div>
+          {mode === 'draw' ? (
+            <div className={`flex min-h-0 flex-1 ${!canEdit || saving ? 'pointer-events-none' : ''}`} inert={!canEdit || saving}>
+              <DrawingCanvas key={`${draft.id}:${editorRevision}`} value={draft.drawing} onChange={(drawing) => updateDraft({ drawing })} />
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 p-2">
+              <textarea aria-label="Note content" value={draft.content} disabled={!canEdit || saving} onChange={(event) => updateDraft({ content: event.target.value })} placeholder="Write a private note…" className="h-full w-full resize-none rounded-control border border-border-subtle bg-canvas/45 p-3 text-base text-ink outline-none focus:border-brand/60" />
+            </div>
+          )}
+          {(saveError || notice) && <p role={saveError ? 'alert' : 'status'} className={`px-2 pb-1 text-sm ${saveError ? 'text-negative' : 'text-positive'}`}>{saveError || notice}</p>}
+          {canEdit && (
+            <footer className="flex shrink-0 flex-wrap justify-between gap-1 border-t border-border-subtle p-1.5 sm:gap-2">
+              <button type="button" disabled={saving} aria-pressed={draft.pinned} onClick={() => updateDraft({ pinned: !draft.pinned })} className={`min-h-9 rounded-control px-2 text-xs font-semibold ${draft.pinned ? 'bg-warning/15 text-warning' : 'text-ink-muted'}`}>Pin in Notes</button>
+              <div className="flex flex-wrap items-center gap-1">
+                {draft.id && <button type="button" disabled={saving} onClick={remove} className="min-h-9 px-2 text-xs font-semibold text-negative">Delete</button>}
+                {draft.id && <button type="button" disabled={saving} onClick={() => void save({ ...draft, archived: !draft.archived })} className="min-h-9 px-2 text-xs font-semibold text-ink-muted">{draft.archived ? 'Restore' : 'Archive'}</button>}
+                <button type="button" disabled={saving || !canSave} onClick={() => void save()} className="min-h-9 rounded-control bg-brand-strong px-3 text-xs font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save note'}</button>
+              </div>
             </footer>
-          </>}
+          )}
         </section>
       </div>
     </div>

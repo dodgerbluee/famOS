@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -237,7 +238,7 @@ type vikunjaAPITask struct {
 	RepeatMode  int    `json:"repeat_mode"`
 }
 
-const vikunjaMonthlyRepeatMode = 1
+const VikunjaMonthlyRepeatMode = 1
 
 func apiTaskToTask(t vikunjaAPITaskWithLabels) VikunjaTask {
 	task := VikunjaTask{
@@ -245,7 +246,7 @@ func apiTaskToTask(t vikunjaAPITaskWithLabels) VikunjaTask {
 		Title:       t.Title,
 		Description: t.Description,
 		Done:        t.Done,
-		Recurring:   t.RepeatAfter > 0 || t.RepeatMode == vikunjaMonthlyRepeatMode,
+		Recurring:   t.RepeatAfter > 0 || t.RepeatMode == VikunjaMonthlyRepeatMode,
 		Priority:    t.Priority,
 		ProjectID:   t.ProjectID,
 		BucketID:    t.BucketID,
@@ -407,6 +408,7 @@ type CreateTaskParams struct {
 	Title       string
 	DueDate     string
 	RepeatAfter int64
+	RepeatMode  int
 	Labels      []string
 }
 
@@ -423,6 +425,9 @@ func (s *VikunjaService) CreateTask(ctx context.Context, params CreateTaskParams
 	}
 	if params.DueDate != "" {
 		body["due_date"] = params.DueDate
+	}
+	if params.RepeatMode != 0 {
+		body["repeat_mode"] = params.RepeatMode
 	}
 
 	resp, err := s.doRequest(ctx, http.MethodPut, fmt.Sprintf("/api/v1/projects/%d/tasks", params.ProjectID), body)
@@ -548,27 +553,39 @@ type vikunjaAPITaskWithLabels struct {
 }
 
 func (s *VikunjaService) GetTasksForProject(ctx context.Context, projectID int64) ([]VikunjaTask, error) {
-	resp, err := s.doRequest(ctx, http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/tasks?per_page=200", projectID), nil)
+	tasks := []VikunjaTask{}
+	for page := 1; ; page++ {
+		batch, totalPages, err := s.getProjectTaskPage(ctx, projectID, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, task := range batch {
+			tasks = append(tasks, apiTaskToTask(task))
+		}
+		if page >= totalPages || len(batch) == 0 {
+			return tasks, nil
+		}
+	}
+}
+
+func (s *VikunjaService) getProjectTaskPage(ctx context.Context, projectID int64, page int) ([]vikunjaAPITaskWithLabels, int, error) {
+	path := fmt.Sprintf("/api/v1/projects/%d/tasks?per_page=200&page=%d", projectID, page)
+	resp, err := s.doRequest(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return nil, fmt.Errorf("vikunja fetch project tasks failed: %w", err)
+		return nil, 0, fmt.Errorf("vikunja fetch project tasks failed: %w", err)
 	}
 	defer resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("vikunja project tasks returned %d: %s", resp.StatusCode, string(respBody))
+		body, _ := io.ReadAll(resp.Body)
+		return nil, 0, fmt.Errorf("vikunja project tasks returned %d: %s", resp.StatusCode, string(body))
 	}
 
-	var apiTasks []vikunjaAPITaskWithLabels
-	if err := json.NewDecoder(resp.Body).Decode(&apiTasks); err != nil {
-		return nil, fmt.Errorf("decode vikunja project tasks: %w", err)
+	var tasks []vikunjaAPITaskWithLabels
+	if err := json.NewDecoder(resp.Body).Decode(&tasks); err != nil {
+		return nil, 0, fmt.Errorf("decode vikunja project tasks: %w", err)
 	}
-
-	tasks := make([]VikunjaTask, 0, len(apiTasks))
-	for _, t := range apiTasks {
-		tasks = append(tasks, apiTaskToTask(t))
-	}
-	return tasks, nil
+	totalPages, _ := strconv.Atoi(resp.Header.Get("X-Pagination-Total-Pages"))
+	return tasks, totalPages, nil
 }
 
 func (s *VikunjaService) GetTaskLabels(ctx context.Context, projectID int64) (map[int64][]string, error) {

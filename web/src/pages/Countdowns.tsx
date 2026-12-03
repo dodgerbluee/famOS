@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { api, type CalendarEvent, type Countdown, type CountdownPayload, type DashboardPayload } from '../api/client';
 import { CountdownAvatars } from '../components/dashboard/CountdownAvatars';
 import { useAuth } from '../contexts/AuthContext';
-import { invalidateQuery, useQuery } from '../lib/query';
+import { invalidateQuery, setQueryData, useQuery } from '../lib/query';
 import { getDateKey, useTimezone } from '../lib/timezone';
 
 const filters = [
@@ -27,13 +27,6 @@ function countdownGroup(category: Countdown['category']): CountdownGroup {
   return category;
 }
 
-const holidayOptions = [
-  { id: 'new-year', label: "New Year's Day", icon: '🎉' },
-  { id: 'july-fourth', label: 'Independence Day', icon: '🎆' },
-  { id: 'halloween', label: 'Halloween', icon: '🎃' },
-  { id: 'thanksgiving', label: 'Thanksgiving', icon: '🦃' },
-  { id: 'christmas', label: 'Christmas', icon: '🎄' },
-];
 const EMPTY_COUNTDOWNS: Countdown[] = [];
 
 function displayDate(date: string) {
@@ -72,6 +65,8 @@ export function Countdowns() {
   const [search, setSearch] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [holidayOpen, setHolidayOpen] = useState(false);
+  const [savingHolidays, setSavingHolidays] = useState(false);
+  const [holidayError, setHolidayError] = useState('');
   const [draft, setDraft] = useState<CountdownDraft>(emptyDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -141,10 +136,20 @@ export function Countdowns() {
   };
 
   const toggleHoliday = async (id: string) => {
-    const enabled = data?.enabledHolidays ?? [];
+    if (!data || savingHolidays) return;
+    const enabled = data.enabledHolidays;
     const next = enabled.includes(id) ? enabled.filter((key) => key !== id) : [...enabled, id];
-    await api.put('/api/countdowns/preferences/holidays', { enabled: next });
-    invalidateQuery('/api/countdowns');
+    setSavingHolidays(true);
+    setHolidayError('');
+    try {
+      const saved = await api.put<{ enabled: string[] }>('/api/countdowns/preferences/holidays', { enabled: next });
+      setQueryData('/api/countdowns', { ...data, enabledHolidays: saved.enabled });
+      invalidateQuery('/api/countdowns');
+    } catch (error) {
+      setHolidayError(error instanceof Error ? error.message : 'Could not save holidays.');
+    } finally {
+      setSavingHolidays(false);
+    }
   };
 
   return (
@@ -206,7 +211,25 @@ export function Countdowns() {
         <div className="mt-5 flex justify-between gap-2"><div>{editingId && <button onClick={remove} className="min-h-11 rounded-control px-3 font-semibold text-negative">Delete</button>}</div><div className="flex gap-2"><button onClick={() => setDialogOpen(false)} className="min-h-11 rounded-control border border-border px-4 font-semibold text-ink-muted">Cancel</button><button disabled={saving || !draft.title.trim() || !draft.eventDate} onClick={save} className="min-h-11 rounded-control bg-brand px-4 font-semibold text-white disabled:opacity-40">{saving ? 'Saving…' : editingId ? 'Save' : 'Create countdown'}</button></div></div>
       </div></div>}
 
-      {holidayOpen && <div className="fixed inset-0 z-[120] grid place-items-center bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setHolidayOpen(false); }}><div role="dialog" aria-modal="true" className="w-full max-w-md rounded-dialog border border-border bg-panel-raised p-5 shadow-2xl"><div className="mb-4 flex items-center justify-between"><div><h2 className="text-xl font-semibold">Holidays</h2><p className="mt-1 text-sm text-ink-muted">Choose which holidays appear automatically.</p></div><button onClick={() => setHolidayOpen(false)} className="flex h-11 w-11 items-center justify-center rounded-control text-2xl text-ink-muted">×</button></div><div className="flex flex-col gap-2">{holidayOptions.map((holiday) => { const enabled = data?.enabledHolidays.includes(holiday.id); return <button key={holiday.id} onClick={() => toggleHoliday(holiday.id)} className="flex min-h-14 items-center justify-between rounded-control border border-border-subtle bg-panel px-3 text-left"><span className="flex items-center gap-3"><span className="text-xl">{holiday.icon}</span><b>{holiday.label}</b></span><span className={`h-7 w-12 rounded-full p-1 transition-colors ${enabled ? 'bg-brand' : 'bg-panel-hover'}`}><i className={`block h-5 w-5 rounded-full bg-white transition-transform ${enabled ? 'translate-x-5' : ''}`} /></span></button>; })}</div></div></div>}
+      {holidayOpen && (
+        <div className="fixed inset-0 z-[120] grid place-items-center bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setHolidayOpen(false); }}>
+          <div role="dialog" aria-modal="true" aria-label="Holidays" className="max-h-full w-full max-w-xl overflow-y-auto rounded-dialog border border-border bg-panel-raised p-4 shadow-2xl sm:p-5">
+            <div className="mb-3 flex justify-between gap-3">
+              <div><h2 className="text-xl font-semibold">Holidays</h2><p className="mt-1 text-sm text-ink-muted">Choose the holidays you want to count down to. U.S. federal holidays use observed workdays.</p></div>
+              <button type="button" aria-label="Close holidays" onClick={() => setHolidayOpen(false)} className="size-10 shrink-0 rounded-control text-2xl text-ink-muted">×</button>
+            </div>
+            {holidayError && <p role="alert" className="mb-3 text-sm text-negative">{holidayError}</p>}
+            <div className="grid gap-1.5 sm:grid-cols-2">
+              {(data?.holidayOptions ?? []).map((holiday) => (
+                <label key={holiday.id} className="flex min-h-11 items-center gap-3 rounded-control border border-border-subtle bg-panel px-3 py-2 text-sm">
+                  <input type="checkbox" aria-label={holiday.label} disabled={savingHolidays} checked={data?.enabledHolidays.includes(holiday.id) ?? false} onChange={() => void toggleHoliday(holiday.id)} className="size-4 accent-brand" />
+                  <span aria-hidden="true">{holiday.icon}</span>{holiday.label}
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

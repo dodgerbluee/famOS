@@ -3,15 +3,21 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, memberTasksPath, type FamilyMember, type VikunjaTaskSimple } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { useQuery } from '../lib/query';
+import { formatDate, getDateKey, useTimezone } from '../lib/timezone';
+
+const taskViews = [{ value: 'one-time', label: 'One-time' }, { value: 'recurring', label: 'Recurring' }] as const;
 
 export function Tasks() {
   const { user, hasPermission } = useAuth();
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedMemberId = searchParams.get('memberId');
+  const view = searchParams.get('view') === 'recurring' ? 'recurring' : 'one-time';
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [repeat, setRepeat] = useState('none');
+  const [actionError, setActionError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const adults = members.filter((m) => m.role === 'admin' || m.role === 'parent');
@@ -29,22 +35,28 @@ export function Tasks() {
   const handleSubmit = async () => {
     if (!title.trim() || !effectiveMemberId) return;
     setSaving(true);
+    setActionError('');
     try {
       await api.post('/api/tasks', {
         title: title.trim(),
         dueDate: dueDate || undefined,
+        repeat,
         memberId: effectiveMemberId,
       });
       setTitle('');
       setDueDate('');
       setShowForm(false);
+      setSearchParams((params) => { params.set('view', repeat === 'none' ? 'one-time' : 'recurring'); return params; }, { replace: true });
       load();
-    } catch {
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not create task.');
+    } finally {
       setSaving(false);
     }
   };
 
   const handleToggle = async (taskId: number, done: boolean) => {
+    setActionError('');
     try {
       if (done) {
         await api.post(`/api/tasks/${taskId}/uncomplete`, {});
@@ -52,11 +64,12 @@ export function Tasks() {
         await api.post(`/api/tasks/${taskId}/complete`, {});
       }
       load();
-    } catch { /* ignore */ }
+    } catch (err) { setActionError(err instanceof Error ? err.message : 'Could not update task.'); }
   };
 
-  const pending = tasks.filter((t) => !t.done);
-  const completed = tasks.filter((t) => t.done);
+  const shownTasks = tasks.filter((task) => Boolean(task.recurring) === (view === 'recurring'));
+  const pending = shownTasks.filter((task) => !task.done);
+  const completed = shownTasks.filter((task) => task.done);
 
   return (
     <div className="space-y-6 p-[var(--page-gutter)]">
@@ -71,7 +84,7 @@ export function Tasks() {
           </Link>
         {canManage && (
           <button
-            onClick={() => setShowForm(!showForm)}
+            onClick={() => { setShowForm(!showForm); setRepeat(view === 'recurring' ? 'weekly' : 'none'); }}
             className="bg-primary-light text-surface px-4 py-2 rounded-xl text-sm font-medium active:scale-95 transition-transform min-h-[44px] shrink-0"
           >
             {showForm ? 'Cancel' : '+ Add Task'}
@@ -85,7 +98,7 @@ export function Tasks() {
           {adults.map((member) => (
             <button
               key={member.id}
-              onClick={() => setSearchParams({ memberId: member.id }, { replace: true })}
+              onClick={() => setSearchParams((params) => { params.set('memberId', member.id); return params; }, { replace: true })}
               className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors min-h-[44px] ${
                 effectiveMemberId === member.id ? '' : 'bg-surface-light text-text-dim'
               }`}
@@ -100,6 +113,13 @@ export function Tasks() {
           ))}
         </div>
       )}
+
+      <div role="group" aria-label="Task type" className="inline-flex gap-1 rounded-control border border-border-subtle bg-panel p-1">
+        {taskViews.map(({ value, label }) => (
+          <button key={value} type="button" aria-pressed={view === value} onClick={() => setSearchParams((params) => { params.set('view', value); return params; }, { replace: true })} className={`min-h-10 rounded-lg px-3 text-sm font-semibold ${view === value ? 'bg-brand/15 text-brand-soft' : 'text-ink-muted'}`}>{label}</button>
+        ))}
+      </div>
+      {actionError && <p role="alert" className="text-sm text-negative">{actionError}</p>}
 
       {showForm && canManage && (
         <div className="bg-surface rounded-xl p-5 space-y-4">
@@ -122,6 +142,12 @@ export function Tasks() {
               className="w-full bg-surface-light text-text-bright rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary-light"
             />
           </div>
+          <label className="block text-sm text-ink-muted">
+            Repeats
+            <select value={repeat} onChange={(event) => setRepeat(event.target.value)} className="mt-1 block w-full rounded-control border border-border-subtle bg-panel-raised px-3 py-2 text-ink">
+              <option value="none">Never</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
+            </select>
+          </label>
           <div className="flex items-center gap-3 pt-2">
             <button
               onClick={handleSubmit}
@@ -156,9 +182,9 @@ export function Tasks() {
       </div>
 
       {error && <p className="text-center text-negative">Could not load tasks.</p>}
-      {!error && !loading && tasks.length === 0 && !showForm && (
+      {!error && !loading && shownTasks.length === 0 && !showForm && (
         <p className="text-text-dim text-center py-8">
-          {canManage ? 'No tasks yet. Tap "+ Add Task" to get started.' : 'No tasks for this family member.'}
+          {view === 'recurring' ? 'No recurring tasks for this family member.' : 'No one-time tasks for this family member.'}
         </p>
       )}
     </div>
@@ -166,16 +192,11 @@ export function Tasks() {
 }
 
 function TaskRow({ task, onToggle }: { task: VikunjaTaskSimple; onToggle: (id: number, done: boolean) => void }) {
-  const formatDue = (dateStr?: string) => {
-    if (!dateStr) return null;
-    const d = new Date(dateStr);
-    const now = new Date();
-    const isOverdue = d < now && !task.done;
-    const formatted = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    return { text: formatted, overdue: isOverdue };
-  };
-
-  const due = formatDue(task.dueDate);
+  const timezone = useTimezone();
+  const date = task.dueDate ? new Date(task.dueDate) : null;
+  const due = date && Number.isFinite(date.getTime())
+    ? { text: formatDate(date, timezone, { month: 'short', day: 'numeric' }), overdue: !task.done && getDateKey(date, timezone) < getDateKey(new Date(), timezone) }
+    : null;
 
   return (
     <div className={`bg-surface rounded-xl p-4 transition-colors ${task.done ? 'opacity-60' : ''}`}>
