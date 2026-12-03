@@ -375,8 +375,13 @@ export interface ChoreTemplate {
   tasks?: { memberId: string; vikunjaTaskId: number; done: boolean }[];
 }
 
+export function memberTasksPath(memberId: string) {
+  return `/api/tasks?memberId=${encodeURIComponent(memberId)}`;
+}
+
 export interface VikunjaTaskSimple {
   id: number;
+  recurring?: boolean;
   title: string;
   description?: string;
   done: boolean;

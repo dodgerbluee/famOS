@@ -208,3 +208,25 @@ func TestGetCompletedTasks(t *testing.T) {
 		t.Errorf("expected label 'template:abc123', got %v", tasks[0].Labels)
 	}
 }
+
+func TestProjectTasksExposeRecurrence(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/projects/42/tasks" {
+			t.Errorf("unexpected project path: %s", r.URL.Path)
+		}
+		w.Write([]byte(`[
+			{"id":1,"title":"One-time task"},
+			{"id":2,"title":"Daily task","repeat_after":86400},
+			{"id":3,"title":"Monthly task","repeat_mode":1},
+			{"id":4,"title":"Repeat from completion","repeat_after":604800,"repeat_mode":2}
+		]`))
+	})
+	svc, _ := setupVikunjaTest(t, handler)
+	tasks, err := svc.GetTasksForProject(context.Background(), 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 4 || tasks[0].Recurring || !tasks[1].Recurring || !tasks[2].Recurring || !tasks[3].Recurring {
+		t.Fatalf("unexpected task recurrence: %+v", tasks)
+	}
+}
