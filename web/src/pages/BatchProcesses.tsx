@@ -62,7 +62,7 @@ export function BatchProcesses() {
 
   return (
     <div className="space-y-4 p-[var(--page-gutter)]">
-      <header className="flex items-center justify-between pt-2">
+      <header className="horizon-page-header flex items-center justify-between pt-2">
         <div>
           <h1 className="text-3xl font-bold text-text-bright">Batch Processes</h1>
           <p className="text-text-dim text-sm">Automated background jobs</p>

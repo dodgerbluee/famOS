@@ -200,7 +200,7 @@ export function Notes() {
 
   return (
     <div className="flex h-full min-h-[640px] flex-col p-[var(--page-gutter)]">
-      <header className="mb-3 flex shrink-0 items-center justify-between gap-3">
+      <header className="horizon-page-header mb-3 flex shrink-0 items-center justify-between gap-3">
         <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-ink-faint">Shared with the family</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-ink">Notes</h1></div>
         {canEdit && <button onClick={create} className="min-h-11 rounded-control bg-brand px-4 font-semibold text-white">＋ New note</button>}
       </header>

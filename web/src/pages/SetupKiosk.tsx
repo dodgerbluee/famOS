@@ -73,7 +73,7 @@ export function SetupKiosk() {
   const approveUrl = token ? `${window.location.origin}/kiosk/approve/${token}` : '';
 
   return (
-    <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+    <div className="horizon-entry flex items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6 text-center">
         <div>
           <h1 className="text-2xl font-bold text-text-bright">Set up this kiosk</h1>

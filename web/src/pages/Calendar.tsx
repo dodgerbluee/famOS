@@ -118,9 +118,8 @@ export function Calendar() {
 
   return (
     <div ref={containerRef} className="relative flex h-full min-h-0 flex-col overflow-hidden p-[var(--page-gutter)]">
-      <div className="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-full bg-primary/10 blur-3xl" />
       {/* Header bar */}
-      <div className={`relative mb-3 shrink-0 gap-3 ${stackedToolbar ? 'flex flex-col' : 'flex items-end justify-between'}`}>
+      <div className={`horizon-page-header relative mb-3 shrink-0 gap-3 ${stackedToolbar ? 'flex flex-col' : 'flex items-end justify-between'}`}>
         {/* Left: nav arrows + heading + today */}
         <div className="min-w-0">
           <div className="mb-1 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-text-dim">

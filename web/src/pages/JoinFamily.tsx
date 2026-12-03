@@ -50,7 +50,7 @@ export function JoinFamily() {
 
   if (inviteError) {
     return (
-      <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+      <div className="horizon-entry flex items-center justify-center p-4">
         <div className="text-center space-y-4">
           <p className="text-accent-red text-lg">{inviteError}</p>
           <button onClick={() => navigate('/login')} className="text-primary underline">Go to Login</button>
@@ -61,14 +61,14 @@ export function JoinFamily() {
 
   if (!invite) {
     return (
-      <div className="min-h-screen bg-bg flex items-center justify-center">
+      <div className="horizon-entry flex items-center justify-center">
         <p className="text-text-dim">Checking invite...</p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+    <div className="horizon-entry flex items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
           <h1 className="text-3xl font-bold text-text-bright">Join {invite.familyName}</h1>

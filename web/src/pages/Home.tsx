@@ -73,8 +73,8 @@ export function Home() {
       <section className="fixed-horizon-schedule">
         <div className="fixed-horizon-band fixed-horizon-day-band">
           <BandLabel
-            eyebrow={dayOffset === 0 ? 'Today' : formatDate(viewDay, timezone, { month: 'short', day: 'numeric' })}
-            title={formatDate(viewDay, timezone, { weekday: 'long' })}
+            eyebrow="Flow of the day"
+            title={dayOffset === 0 ? 'Today' : formatDate(viewDay, timezone, { weekday: 'short', month: 'short', day: 'numeric' })}
             subtitle={`${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}`}
             onPrevious={() => setDayOffset((value) => value - 1)}
             onNext={() => setDayOffset((value) => value + 1)}

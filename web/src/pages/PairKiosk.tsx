@@ -33,7 +33,7 @@ export function PairKiosk() {
 
   if (needsConfirm && !confirmed && !error) {
     return (
-      <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+      <div className="horizon-entry flex items-center justify-center p-4">
         <div className="w-full max-w-sm text-center space-y-4">
           <h1 className="text-2xl font-bold text-text-bright">Use this device as a kiosk?</h1>
           <p className="text-text-dim">You are signed in as {user.name}. Pairing will turn this device into a shared kiosk until an adult logs it out in Settings.</p>
@@ -45,7 +45,7 @@ export function PairKiosk() {
   }
 
   return (
-    <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+    <div className="horizon-entry flex items-center justify-center p-4">
       <div className="w-full max-w-sm text-center space-y-4">
         <h1 className="text-2xl font-bold text-text-bright">Kiosk pairing</h1>
         {error ? (

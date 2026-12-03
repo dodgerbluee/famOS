@@ -28,7 +28,7 @@ export function MotionAlertTray({ alerts, onDismiss, onDismissAll, onViewCamera,
   if (alerts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-24 right-4 z-[10001] max-w-[calc(100vw-2rem)] animate-[fadein_180ms_ease]">
+    <div className="fixed bottom-[var(--dock-clearance)] right-4 z-[10001] max-w-[calc(100vw-2rem)] animate-[fadein_180ms_ease]">
       {alerts.length > 1 && (
         <div className="flex items-center justify-between mb-2 px-1">
           <span className="text-xs font-semibold text-accent-yellow">

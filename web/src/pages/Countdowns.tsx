@@ -115,7 +115,7 @@ export function Countdowns() {
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-[1500px] flex-col p-[var(--page-gutter)] pb-8">
-      <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <header className="horizon-page-header mb-3 flex flex-wrap items-center justify-between gap-3">
         <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-ink-faint">Things worth looking forward to</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-ink">Countdowns</h1></div>
         <div className="flex items-center gap-2">{canManage && <button onClick={() => setHolidayOpen(true)} className="min-h-11 rounded-control border border-border bg-panel-raised px-3 text-sm font-semibold text-ink-muted">Holidays</button>}{canManage && <button onClick={openNew} className="min-h-11 rounded-control bg-brand px-4 font-semibold text-white">＋ Countdown</button>}</div>
       </header>

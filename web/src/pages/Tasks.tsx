@@ -68,7 +68,7 @@ export function Tasks() {
 
   return (
     <div className="space-y-6 p-[var(--page-gutter)]">
-      <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+      <div className="horizon-page-header flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold text-text-bright">Tasks</h1>
           <p className="text-text-dim text-sm mt-0.5">Each adult has their own list. Kids' to-dos live on Chores.</p>
