@@ -88,24 +88,26 @@ export function Home() {
       <section className="fixed-horizon-schedule">
         <div className="fixed-horizon-band fixed-horizon-day-band">
           <BandLabel
+            period="day"
             eyebrow="Flow of the day"
             title={dayOffset === 0 ? 'Today' : formatDate(viewDay, timezone, { weekday: 'short', month: 'short', day: 'numeric' })}
             subtitle={`${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}`}
             onPrevious={() => setDayOffset((value) => value - 1)}
             onNext={() => setDayOffset((value) => value + 1)}
+            onReset={dayOffset === 0 ? undefined : () => setDayOffset(0)}
           />
           <SafeSection><HorizonDay date={viewDay} events={dayEvents} /></SafeSection>
         </div>
 
         <div className="fixed-horizon-band fixed-horizon-week-band">
           <BandLabel
-            eyebrow="Next 7 days"
+            period="week"
             title={weekOffset === 0 ? 'This Week' : formatWeekLabel(viewWeekStart, timezone)}
-            subtitle={`${events.length} scheduled`}
             onPrevious={() => setWeekOffset((value) => value - 1)}
             onNext={() => setWeekOffset((value) => value + 1)}
+            onReset={weekOffset === 0 ? undefined : () => setWeekOffset(0)}
           />
-          <SafeSection><HorizonWeek startDate={viewWeekStart} events={events} /></SafeSection>
+          <SafeSection><HorizonWeek startDate={viewWeekStart} todayKey={todayKey} events={events} /></SafeSection>
         </div>
       </section>
 
@@ -163,18 +165,27 @@ function BriefingCard({ now }: { now: Date }) {
   );
 }
 
-function BandLabel({ eyebrow, title, subtitle, onPrevious, onNext }: {
-  eyebrow: string;
+function BandLabel({ period, eyebrow, title, subtitle, onPrevious, onNext, onReset }: {
+  period: 'day' | 'week';
+  eyebrow?: string;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   onPrevious: () => void;
   onNext: () => void;
+  onReset?: () => void;
 }) {
   return (
     <div className="fixed-horizon-band-label">
-      <p className="dashboard-eyebrow">{eyebrow}</p>
-      <div><button onClick={onPrevious} aria-label="Previous"><HorizonIcon name="previous" /></button><h2>{title}</h2><button onClick={onNext} aria-label="Next"><HorizonIcon name="next" /></button></div>
-      <span>{subtitle}</span>
+      <div>
+        {eyebrow && <p className="dashboard-eyebrow">{eyebrow}</p>}
+        <h2 aria-live="polite">{title}</h2>
+        {subtitle && <p className="fixed-horizon-band-count">{subtitle}</p>}
+      </div>
+      <div className="horizon-period-nav" role="group" aria-label={`${period === 'day' ? 'Day' : 'Week'} navigation`}>
+        <button type="button" onClick={onPrevious} aria-label={`Previous ${period}`}><HorizonIcon name="previous" /></button>
+        {onReset && <button type="button" onClick={onReset} aria-label={period === 'day' ? 'Back to today' : 'Back to this week'}>Now</button>}
+        <button type="button" onClick={onNext} aria-label={`Next ${period}`}><HorizonIcon name="next" /></button>
+      </div>
     </div>
   );
 }
