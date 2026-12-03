@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -35,6 +36,27 @@ func TestBriefingSurvivesClientCancelAndSharesGeneration(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
 		case "/v1/chat/completions":
 			completions.Add(1)
+			var request struct {
+				Messages []struct {
+					Role    string `json:"role"`
+					Content string `json:"content"`
+				} `json:"messages"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Errorf("decode briefing request: %v", err)
+			}
+			var prompt string
+			for _, message := range request.Messages {
+				if message.Role == "user" {
+					prompt = message.Content
+					break
+				}
+			}
+			for _, instruction := range []string{"Current local time:", "under 35 words", "Happy anniversary, Aída and Javier!", "overnight or tomorrow morning", "Skip completed activities"} {
+				if !strings.Contains(prompt, instruction) {
+					t.Errorf("briefing prompt is missing %q", instruction)
+				}
+			}
 			time.Sleep(50 * time.Millisecond) // let concurrent requests pile up
 			content := `{"date":"2026-10-19","summary":"A calm day ahead.","highlights":["School","Dinner at 6"]}`
 			json.NewEncoder(w).Encode(map[string]any{
