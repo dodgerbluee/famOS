@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { useShell } from '../contexts/ShellContext';
 import { getCalendarEventDateKey } from '../lib/calendar';
 import { api, type CalendarEvent, type CalendarSource } from '../api/client';
 import { useWebSocket } from '../hooks/useWebSocket';
@@ -20,7 +19,6 @@ const EMPTY_EVENTS: CalendarEvent[] = [];
 
 interface SyncResult {
   sourceName: string;
-  eventCount: number;
   error?: string;
 }
 
@@ -46,12 +44,11 @@ function viewRange(currentDate: Date, viewMode: ViewMode, timezone: string) {
 export function Calendar() {
   const { hasPermission } = useAuth();
   const canEdit = hasPermission('calendar.edit');
-  const { duskTheme, setDuskTheme } = useShell();
   const [hiddenSources, setHiddenSources] = useState<string[]>([]);
   const [manualView, setManualView] = useState<ViewMode | null>(null);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [syncing, setSyncing] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<{ results: SyncResult[]; show: boolean } | null>(null);
+  const [syncError, setSyncError] = useState('');
   const [adding, setAdding] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
   const timezone = useTimezone();
@@ -82,22 +79,23 @@ export function Calendar() {
       const payload = msg.payload as { results?: SyncResult[] } | undefined;
       if (payload?.results) {
         setSyncing(false);
-        const results = payload.results;
-        setSyncStatus({ results, show: true });
-        setTimeout(() => setSyncStatus(null), 6000);
+        const errors = payload.results.filter(result => result.error)
+          .map(result => `${result.sourceName}: ${result.error}`).join(' · ');
+        setSyncError(errors);
+        if (errors) setTimeout(() => setSyncError(''), 6000);
       }
     }
   });
 
   const handleSync = async () => {
     setSyncing(true);
-    setSyncStatus(null);
+    setSyncError('');
     try {
       await api.post('/api/calendar/sync', {});
     } catch {
       setSyncing(false);
-      setSyncStatus({ results: [{ sourceName: 'All', eventCount: 0, error: 'Failed to start sync' }], show: true });
-      setTimeout(() => setSyncStatus(null), 6000);
+      setSyncError('Failed to start calendar sync');
+      setTimeout(() => setSyncError(''), 6000);
     }
   };
 
@@ -124,11 +122,10 @@ export function Calendar() {
   return (
     <div ref={containerRef} className="relative flex h-full min-h-0 flex-col overflow-hidden px-2 pt-1 sm:px-3">
       <div className={`relative mb-1.5 flex shrink-0 gap-1.5 ${stackedToolbar ? 'flex-col' : 'items-center justify-between'}`}>
-        <div className="flex min-w-0 items-center gap-2">
-          <div className="min-w-0">
-            <h1 className="text-lg leading-tight font-bold tracking-tight text-text-bright sm:text-2xl">{heading}</h1>
-            <p className="text-xs text-text-dim">{events.length} {events.length === 1 ? 'event' : 'events'}</p>
-          </div>
+        <div className="flex min-w-0 items-center gap-3">
+          <h1 className={`min-w-0 text-lg leading-tight font-bold tracking-tight text-text-bright sm:text-2xl ${viewMode === 'month' ? 'w-40 shrink-0 sm:w-52' : ''}`}>
+            {heading}
+          </h1>
           <div className="flex shrink-0 items-center rounded-xl border border-border-subtle bg-surface-light/70">
             <button type="button" onClick={() => navigate(-1)} aria-label={`Previous ${viewMode}`} className="grid size-8 place-items-center text-lg text-text-dim hover:text-text-bright">‹</button>
             <button type="button" onClick={() => setCurrentDate(todayInTimezone(timezone))} className="px-1.5 text-xs text-primary-light hover:text-text-bright">Today</button>
@@ -179,17 +176,6 @@ export function Calendar() {
             </details>
           )}
 
-          <button
-            type="button"
-            onClick={() => setDuskTheme(!duskTheme)}
-            aria-label="Preview darker theme"
-            aria-pressed={duskTheme}
-            title="Switch between original and darker palettes"
-            className="h-9 rounded-xl border border-border-subtle bg-surface-light/70 px-2 text-xs text-text-bright"
-          >
-            {duskTheme ? 'Darker' : 'Original'}
-          </button>
-
           {canEdit && (
             <>
               <button
@@ -217,11 +203,7 @@ export function Calendar() {
         </div>
       </div>
 
-      {syncStatus?.show && (
-        <p role="status" className="mb-1 shrink-0 text-xs text-text-dim">
-          {syncStatus.results.filter(result => result.error).map(result => `${result.sourceName}: ${result.error}`).join(' · ') || 'Calendars synced'}
-        </p>
-      )}
+      {syncError && <p role="status" className="mb-1 shrink-0 text-xs text-text-dim">{syncError}</p>}
 
       {/* Add event form */}
       {adding && (
