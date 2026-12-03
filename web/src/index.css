@@ -689,3 +689,161 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 .fixed-horizon-money .horizon-countdowns .horizon-icon { color: var(--color-highlight); }
 .fixed-horizon-timer-stream .horizon-timer b .horizon-icon { margin-right: 0.2em; }
 .fixed-horizon-timer-stream .horizon-timer > div { min-width: 0; }
+
+/* Same-day announcements add a row only while there is something to celebrate. */
+.fixed-horizon-home[data-celebrating='true'] {
+  grid-template-rows: var(--home-hero-height) auto minmax(17rem, 36%) minmax(15rem, 1fr);
+}
+
+.horizon-celebrations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 0.55rem;
+}
+
+.horizon-celebration {
+  --celebration-accent: #9bdfff;
+  --celebration-start: #203e57;
+  --celebration-end: #102237;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.8rem;
+  overflow: hidden;
+  padding: 0.58rem 0.85rem;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-left: 3px solid var(--celebration-accent);
+  border-radius: var(--radius-card);
+  background: linear-gradient(108deg, var(--celebration-start), var(--celebration-end));
+}
+
+.horizon-celebration[data-theme='birthday'] {
+  --celebration-accent: #ffb9e4;
+  --celebration-start: #543060;
+  --celebration-end: #25284c;
+}
+
+.horizon-celebration[data-theme='anniversary'] {
+  --celebration-accent: #f9d29a;
+  --celebration-start: #503441;
+  --celebration-end: #292037;
+}
+
+.horizon-celebration[data-theme='new-year'] {
+  --celebration-accent: #ffdb91;
+  --celebration-start: #3d385d;
+  --celebration-end: #171a32;
+}
+
+.horizon-celebration[data-theme='july-fourth'] {
+  --celebration-accent: #c3dcff;
+  --celebration-start: #1f436c;
+  --celebration-end: #5a2940;
+}
+
+.horizon-celebration[data-theme='halloween'] {
+  --celebration-accent: #ffc475;
+  --celebration-start: #522e1f;
+  --celebration-end: #2f1f3d;
+}
+
+.horizon-celebration[data-theme='thanksgiving'] {
+  --celebration-accent: #ffcd9b;
+  --celebration-start: #583e28;
+  --celebration-end: #352023;
+}
+
+.horizon-celebration[data-theme='christmas'] {
+  --celebration-accent: #abf0c5;
+  --celebration-start: #214d42;
+  --celebration-end: #3e2033;
+}
+
+.horizon-celebration-symbol {
+  display: grid;
+  width: 2.45rem;
+  height: 2.45rem;
+  flex: none;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: 0.75rem;
+  background: rgb(5 10 20 / 0.22);
+  color: var(--celebration-accent);
+}
+
+.fixed-horizon-home .horizon-celebration-symbol .horizon-icon {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.horizon-celebration-copy { min-width: 0; }
+.horizon-celebration-copy small {
+  display: block;
+  color: var(--celebration-accent);
+  font-size: 0.78rem;
+  font-weight: 750;
+}
+
+.horizon-celebration-copy strong {
+  display: block;
+  font-size: clamp(1rem, 1.6vw, 1.55rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.horizon-celebration-art {
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  right: 0.9rem;
+  color: var(--celebration-accent);
+  opacity: 0.24;
+  transform: translateY(-50%) rotate(12deg);
+  pointer-events: none;
+}
+
+.fixed-horizon-home .horizon-celebration-art .horizon-icon {
+  width: 4.5rem;
+  height: 4.5rem;
+  stroke-width: 0.9;
+}
+
+.horizon-confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.horizon-confetti i {
+  position: absolute;
+  top: 55%;
+  left: var(--confetti-x);
+  width: 0.32rem;
+  height: 0.65rem;
+  border-radius: 0.12rem;
+  background: #ff9ad5;
+  opacity: 0;
+  animation: horizon-birthday-confetti 1.35s var(--confetti-delay) ease-out both;
+}
+
+.horizon-confetti i:nth-child(3n) { background: #7ee8ff; }
+.horizon-confetti i:nth-child(3n + 1) { background: #ffd37e; }
+.horizon-confetti i:nth-child(4n) { border-radius: 50%; }
+
+@keyframes horizon-birthday-confetti {
+  0% { opacity: 0; transform: translateY(0); }
+  15% { opacity: 0.95; }
+  42% { transform: translate(calc(var(--confetti-drift) * 0.55), -2rem) rotate(calc(var(--confetti-turn) * 0.55)); }
+  100% { opacity: 0; transform: translate(var(--confetti-drift), 3rem) rotate(var(--confetti-turn)); }
+}
+
+@media (max-width: 74.999rem) {
+  .horizon-celebrations { margin-bottom: 0.75rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .horizon-confetti { display: none; }
+}

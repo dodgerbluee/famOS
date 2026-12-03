@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, type AccountWithMember, type CalendarEvent, type CountdownPayload, type DashboardPayload } from '../api/client';
+import { HorizonCelebrations } from '../components/dashboard/HorizonCelebrations';
 import { HorizonIcon } from '../components/dashboard/HorizonIcon';
 import { DailyBriefingCard } from '../components/ai/DailyBriefing';
 import { FamilyProgressWidget, HorizonCountdowns, HorizonDay, HorizonTimers, HorizonWeather, HorizonWeek } from '../components/dashboard/HorizonWidgets';
@@ -20,7 +21,7 @@ export function Home() {
     () => api.get<DashboardPayload>('/api/dashboard'),
     { staleTime: 10_000 },
   );
-  const { data: countdownData } = useQuery<CountdownPayload>(
+  const { data: countdownData, refetch: refreshCountdowns } = useQuery<CountdownPayload>(
     '/api/countdowns',
     () => api.get('/api/countdowns'),
     { staleTime: 10_000, refetchInterval: 300_000 },
@@ -47,7 +48,18 @@ export function Home() {
     if (message.type === 'sanders_cash_accounts') setLiveAccounts(message.payload as AccountWithMember[]);
   });
 
-  const today = useMemo(() => fromDateKey(getDateKey(now, timezone), timezone), [now, timezone]);
+  const todayKey = getDateKey(now, timezone);
+  const previousDay = useRef(todayKey);
+  useEffect(() => {
+    if (previousDay.current === todayKey) return;
+    previousDay.current = todayKey;
+    refreshCountdowns();
+  }, [todayKey, refreshCountdowns]);
+
+  const today = useMemo(() => fromDateKey(todayKey, timezone), [todayKey, timezone]);
+  const countdowns = countdownData?.countdowns ?? [];
+  const happeningToday = countdowns.filter((item) => item.eventDate === todayKey);
+  const upcoming = countdowns.filter((item) => item.eventDate > todayKey);
   const viewDay = useMemo(() => addDaysInTimezone(today, dayOffset, timezone), [today, dayOffset, timezone]);
   const viewWeekStart = useMemo(
     () => addDaysInTimezone(startOfWeekInTimezone(today, timezone), weekOffset * 7, timezone),
@@ -65,11 +77,13 @@ export function Home() {
   }
 
   return (
-    <div className="fixed-horizon-home">
+    <div className="fixed-horizon-home" data-celebrating={happeningToday.length > 0}>
       <section className="fixed-horizon-top">
         <SafeSection><BriefingCard now={now} /></SafeSection>
         <SafeSection><HorizonWeather weather={dashboard.weather} /></SafeSection>
       </section>
+
+      {happeningToday.length > 0 && <HorizonCelebrations items={happeningToday} />}
 
       <section className="fixed-horizon-schedule">
         <div className="fixed-horizon-band fixed-horizon-day-band">
@@ -112,7 +126,7 @@ export function Home() {
             </div>
             <div>
               <div className="fixed-horizon-heading"><h2>Coming up</h2><button onClick={() => navigate('/countdowns')}>View all</button></div>
-              <HorizonCountdowns items={countdownData?.countdowns ?? []} />
+              <HorizonCountdowns items={upcoming} />
             </div>
           </div>
         </div>

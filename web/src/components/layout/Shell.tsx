@@ -54,7 +54,7 @@ export function Shell() {
       {user && (
         <header className="horizon-topbar safe-top z-50 flex h-[calc(var(--topbar-height)+env(safe-area-inset-top))] shrink-0 items-center justify-between gap-3 px-[var(--page-gutter)]">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="horizon-wordmark text-base font-bold">famOS</span>
+              <span className="horizon-wordmark text-base font-bold">Horizon</span>
             </div>
 
             <div className="flex min-w-0 items-center gap-2">

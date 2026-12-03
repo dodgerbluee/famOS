@@ -12,5 +12,5 @@ export const appVersion = {
     : isRelease
       ? `${GITHUB_REPO}/releases/tag/v${cleanVersion}`
       : GITHUB_REPO,
-  description: isCommit ? `famOS commit ${cleanVersion.slice(0, 7)}` : `famOS ${isRelease ? `v${cleanVersion}` : cleanVersion}`,
+  description: isCommit ? `Horizon commit ${cleanVersion.slice(0, 7)}` : `Horizon ${isRelease ? `v${cleanVersion}` : cleanVersion}`,
 };
