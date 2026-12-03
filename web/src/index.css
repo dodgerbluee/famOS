@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Horizon Emoji";
+  src: url("/fonts/horizon-emoji.woff2") format("woff2") tech(color-COLRv1);
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
 @theme {
   --color-canvas: #061019;
   --color-panel: #0e1d30;
@@ -46,7 +54,7 @@
   --breakpoint-xs: 37.5rem;
   --breakpoint-rail: 56.25rem;
   --breakpoint-wide: 75rem;
-  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple Color Emoji", "Segoe UI Emoji", "Horizon Emoji", sans-serif;
   --default-transition-duration: 120ms;
 }
 
@@ -529,29 +537,31 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 .fixed-horizon-home {
   position: relative;
   isolation: isolate;
-  display: grid;
+  display: flex;
   width: 100%;
   height: 100%;
   min-height: 0;
-  grid-template-rows: var(--home-hero-height) max-content minmax(15rem, 1fr);
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.5rem;
   --home-hero-height: clamp(9.75rem, 19.5dvh, 13rem);
   --home-top-padding: 0.2rem;
-  --home-horizon: calc(var(--home-hero-height) + var(--home-top-padding));
   padding: var(--home-top-padding) var(--page-gutter) 1rem;
   overflow: hidden auto;
   color: #f7fbff;
   background: linear-gradient(
-    var(--horizon-sky) 0 var(--home-horizon),
-    var(--horizon-mid) var(--home-horizon),
+    var(--horizon-sky) 0 calc(var(--home-hero-height) + var(--home-top-padding)),
+    var(--horizon-mid) calc(var(--home-hero-height) + var(--home-top-padding)),
     var(--color-canvas) 78%
   ) local;
 }
-.fixed-horizon-home::before {
+.fixed-horizon-home > section { flex: none; }
+.fixed-horizon-top::after {
   content: '';
   position: absolute;
-  z-index: -1;
-  top: var(--home-horizon);
-  inset-inline: 0;
+  top: 100%;
+  inset-inline: calc(-1 * var(--page-gutter));
+  pointer-events: none;
   height: 2px;
   background: var(--horizon-glow);
   box-shadow: 0 0 30px #748fff;
@@ -564,8 +574,9 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   text-transform: uppercase;
 }
 .fixed-horizon-top {
+  position: relative;
   display: grid;
-  min-height: 0;
+  min-height: var(--home-hero-height);
   grid-template-columns: minmax(0, 1fr) minmax(18rem, 22%);
   align-items: center;
   gap: clamp(1rem, 2vw, 3rem);
@@ -603,7 +614,6 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 .fixed-horizon-top .horizon-weather-now > strong { font-size: clamp(2.3rem, 3vw, 2.8rem); font-weight: 900; }
 .fixed-horizon-top .horizon-hourly { gap: clamp(0.3rem, 0.75vw, 0.95rem); }
 
-.fixed-horizon-schedule { display: grid; gap: 0.4rem; min-height: 0; padding-top: 0.5rem; }
 .fixed-horizon-band { display: grid; min-width: 0; grid-template-columns: 8.45rem minmax(0, 1fr); }
 .fixed-horizon-day-band { min-height: 7.3rem; }
 .fixed-horizon-band-label { min-width: 0; padding: 0.22rem 0.5rem 0.22rem 0; }
@@ -630,7 +640,7 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.6fr) minmax(0, 0.85fr);
   align-items: start;
   gap: var(--home-stream-gap);
-  padding-top: clamp(1.15rem, 1.55vw, 1.6rem);
+  padding-top: 0.65rem;
 }
 .fixed-horizon-stream { position: relative; min-width: 0; min-height: 0; }
 .fixed-horizon-stream + .fixed-horizon-stream { padding-inline-start: var(--home-stream-gap); border-inline-start: 1px solid rgb(174 195 225 / 0.16); }
@@ -662,10 +672,9 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 .fixed-horizon-skeleton i:nth-child(3) { grid-column: 1 / -1; }
 
 @media (max-width: 74.999rem) {
-  .fixed-horizon-home { display: block; height: 100%; padding: 0.65rem var(--page-gutter) var(--page-gutter); overflow-y: auto; background: linear-gradient(180deg, var(--horizon-sky), var(--horizon-mid) 34rem, var(--color-canvas) 60rem) local; }
-  .fixed-horizon-home::before { display: none; }
-  .fixed-horizon-schedule { border-top: 2px solid transparent; border-image: var(--horizon-glow) 1; }
-  .fixed-horizon-top { padding-block: 0 0.8rem; grid-template-columns: minmax(0, 1fr) minmax(15rem, 34%); }
+  .fixed-horizon-home { padding: 0.65rem var(--page-gutter) var(--page-gutter); background: linear-gradient(180deg, var(--horizon-sky), var(--horizon-mid) 34rem, var(--color-canvas) 60rem) local; }
+  .fixed-horizon-top::after { inset-inline: 0; box-shadow: none; }
+  .fixed-horizon-top { min-height: 0; padding-bottom: 0.45rem; grid-template-columns: minmax(0, 1fr) minmax(15rem, 34%); }
   .fixed-horizon-top .briefing-hero { display: block; }
   .fixed-horizon-top .briefing-summary { margin-top: 1rem; padding: 0; }
   .fixed-horizon-week-band .horizon-week-grid { min-width: 0; grid-template-columns: repeat(7, minmax(7.5rem, 1fr)); }
@@ -677,13 +686,14 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   .fixed-horizon-top { display: block; }
   .fixed-horizon-top .briefing-time { letter-spacing: -0.28rem; }
   .fixed-horizon-top .horizon-weather { margin-top: 1.3rem; }
-  .fixed-horizon-schedule { height: auto; }
   .fixed-horizon-band { display: block; min-height: 0; padding-bottom: 0.4rem; }
   .fixed-horizon-band-label { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.35rem; }
   .horizon-period-nav { width: 7.5rem; }
   .fixed-horizon-day-band .horizon-event-stream { display: flex; min-height: 4rem; overflow-x: auto; }
   .fixed-horizon-day-band .horizon-event { min-width: 11rem; }
-  .fixed-horizon-lower { grid-template-columns: minmax(0, 1fr); }
+  .fixed-horizon-lower { display: contents; }
+  .fixed-horizon-lower .fixed-horizon-stream { flex: none; }
+  .fixed-horizon-lower .fixed-horizon-family { padding-top: 0.65rem; }
   .fixed-horizon-lower .fixed-horizon-stream + .fixed-horizon-stream { padding: 0.8rem 0 0; border-inline-start: 0; border-top: 1px solid rgb(174 195 225 / 0.16); }
   .fixed-horizon-money-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 2.25fr); }
 }
@@ -693,27 +703,15 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 .fixed-horizon-home .horizon-empty-icon .horizon-icon { width: 1.25rem; height: 1.25rem; }
 .fixed-horizon-top .horizon-weather-now .horizon-icon { width: 2.1rem; height: 2.1rem; color: var(--color-warning); }
 .fixed-horizon-top .horizon-hourly .horizon-icon { color: var(--color-info); }
-@font-face {
-  font-family: "Horizon Emoji";
-  src: url("/fonts/horizon-emoji.woff2") format("woff2") tech(color-COLRv1);
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
 .horizon-emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Horizon Emoji", sans-serif; font-size: 1.05rem; font-weight: 400; }
 .fixed-horizon-timer-stream .horizon-timer b .horizon-icon { margin-right: 0.2em; }
 .fixed-horizon-timer-stream .horizon-timer > div { min-width: 0; }
-
-/* Same-day announcements add a row only while there is something to celebrate. */
-.fixed-horizon-home[data-celebrating='true'] {
-  grid-template-rows: var(--home-hero-height) auto max-content minmax(15rem, 1fr);
-}
 
 .horizon-celebrations {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
   gap: 0.55rem;
-  margin-top: 0.75rem;
+  margin-top: 0.25rem;
 }
 
 .horizon-celebration {
@@ -853,10 +851,6 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   15% { opacity: 0.95; }
   42% { transform: translate(calc(var(--confetti-drift) * 0.55), -2rem) rotate(calc(var(--confetti-turn) * 0.55)); }
   100% { opacity: 0; transform: translate(var(--confetti-drift), 3rem) rotate(var(--confetti-turn)); }
-}
-
-@media (max-width: 74.999rem) {
-  .horizon-celebrations { margin-bottom: 0.75rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

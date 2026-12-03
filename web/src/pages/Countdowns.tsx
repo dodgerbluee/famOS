@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { api, type CalendarEvent, type Countdown, type CountdownPayload, type DashboardPayload } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { invalidateQuery, useQuery } from '../lib/query';
+import { getDateKey, useTimezone } from '../lib/timezone';
 
 const filters = [
   { value: 'all', label: 'All' },
@@ -11,6 +12,19 @@ const filters = [
   { value: 'event', label: 'Events' },
 ] as const;
 type Filter = typeof filters[number]['value'];
+type CountdownGroup = Exclude<Filter, 'all'>;
+
+const nextCategories = [
+  { group: 'holiday', label: 'Next holiday' },
+  { group: 'birthday', label: 'Next birthday' },
+  { group: 'anniversary', label: 'Next anniversary' },
+  { group: 'event', label: 'Next event' },
+] as const satisfies ReadonlyArray<{ group: CountdownGroup; label: string }>;
+
+function countdownGroup(category: Countdown['category']): CountdownGroup {
+  if (category === 'calendar' || category === 'custom') return 'event';
+  return category;
+}
 
 const holidayOptions = [
   { id: 'new-year', label: "New Year's Day", icon: '🎉' },
@@ -50,6 +64,7 @@ const emptyDraft = (): CountdownDraft => ({ title: '', eventDate: '', category: 
 
 export function Countdowns() {
   const { hasPermission } = useAuth();
+  const timezone = useTimezone();
   const { data, error } = useQuery<CountdownPayload>('/api/countdowns', () => api.get('/api/countdowns'), { staleTime: 10_000, refetchInterval: 300_000 });
   const { data: dashboard } = useQuery<DashboardPayload>('/api/dashboard', () => api.get('/api/dashboard'), { staleTime: 30_000 });
   const [filter, setFilter] = useState<Filter>('all');
@@ -62,14 +77,22 @@ export function Countdowns() {
   const canManage = hasPermission('countdowns.manage');
   const countdowns = data?.countdowns ?? EMPTY_COUNTDOWNS;
 
-  const visible = useMemo(() => countdowns.filter((countdown) => {
-    if (!countdown.title.toLowerCase().includes(search.trim().toLowerCase())) return false;
-    if (filter === 'all') return true;
-    if (filter === 'event') return ['event', 'calendar', 'custom'].includes(countdown.category);
-    return countdown.category === filter;
-  }), [countdowns, filter, search]);
-  const featured = visible[0];
-  const rest = visible.slice(1);
+  const today = getDateKey(new Date(), timezone);
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return countdowns.filter((countdown) =>
+      countdown.daysAway > 0 &&
+      countdown.eventDate > today &&
+      (filter === 'all' || countdownGroup(countdown.category) === filter) &&
+      countdown.title.toLowerCase().includes(term),
+    ).sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+  }, [countdowns, filter, search, today]);
+  const next = nextCategories.flatMap(({ group, label }) => {
+    const countdown = visible.find((item) => countdownGroup(item.category) === group);
+    return countdown ? [{ countdown, label }] : [];
+  });
+  const featuredIds = new Set(next.map(({ countdown }) => countdown.id));
+  const rest = visible.filter((countdown) => !featuredIds.has(countdown.id));
   const events = useMemo(() => (dashboard?.events ?? []).filter((event) => new Date(event.startAt).getTime() > Date.now()), [dashboard?.events]);
 
   const openNew = () => {
@@ -141,29 +164,37 @@ export function Countdowns() {
       <p className="mb-3 text-xs text-ink-muted">Calendar birthdays and anniversaries sync automatically. Include a starting year in parentheses, like Gregory’s Birthday (2001), to show the milestone number.</p>
 
       {error && <div className="rounded-card border border-negative/30 bg-negative/10 p-5 text-negative">Could not load countdowns.</div>}
-      {!error && data && !featured && <div className="grid min-h-[360px] place-items-center rounded-card border border-dashed border-border bg-panel/50 p-8 text-center"><div><div className="mb-3 text-5xl">✨</div><h2 className="text-xl font-semibold">Nothing in this view yet</h2><p className="mt-2 text-ink-muted">Upcoming calendar events with Birthday or Anniversary in the title appear here after sync.</p></div></div>}
-      {featured && <div className="grid min-h-0 flex-1 gap-[var(--dashboard-gap)] xl:grid-cols-[minmax(0,1fr)_330px]">
-        <div className="flex min-h-0 flex-col gap-[var(--dashboard-gap)]">
-          <button onClick={() => canManage && openEdit(featured)} className="relative min-h-[230px] overflow-hidden rounded-card border border-border-subtle bg-gradient-to-br from-[#222641] to-[#171a28] p-6 text-left shadow-xl">
-            <span className="absolute -bottom-20 -right-10 h-64 w-64 rounded-full border-[34px] border-white/[.035]" />
-            <div className="relative flex h-full flex-col justify-between gap-8">
-              <div><span className="inline-flex rounded-full bg-white/[.07] px-3 py-1.5 text-xs font-semibold text-ink-muted">{featured.icon || defaultIcon(featured.category)} Next up · {categoryLabel(featured.category)}</span><h2 className="mt-3 text-3xl font-bold tracking-tight text-ink">{featured.title}</h2><p className="mt-1 text-ink-muted">{displayDate(featured.eventDate)}</p></div>
-              <div><div className="text-6xl font-black tracking-[-.06em] text-[#f4c8ed]">{featured.daysAway} <span className="text-base font-semibold tracking-normal text-ink-muted">{featured.daysAway === 1 ? 'day' : 'days'} to go</span></div><div className="mt-3 h-2 overflow-hidden rounded-full bg-white/[.07]"><i className="block h-full w-3/4 rounded-full bg-gradient-to-r from-brand to-highlight" /></div></div>
-            </div>
-          </button>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {rest.map((countdown) => <button key={countdown.id} onClick={() => canManage && openEdit(countdown)} className="flex min-h-[180px] flex-col justify-between rounded-card border border-border-subtle bg-panel-raised p-4 text-left transition-colors hover:bg-panel-hover">
-              <div className="flex items-start justify-between gap-2"><span className="grid h-11 w-11 place-items-center rounded-xl bg-brand/10 text-xl">{countdown.icon || defaultIcon(countdown.category)}</span><span className="rounded-full bg-panel-hover px-2.5 py-1 text-[10px] font-bold text-ink-muted">{categoryLabel(countdown.category)}</span></div>
-              <div><h3 className="font-semibold text-ink">{countdown.title}</h3><div className="mt-1 text-3xl font-extrabold tracking-tight text-ink">{countdown.daysAway} <span className="text-xs font-semibold text-ink-muted">days</span></div><p className="mt-1 text-[11px] text-ink-faint">{displayDate(countdown.eventDate)}</p></div>
-            </button>)}
-            {canManage && <button onClick={openNew} className="flex min-h-[180px] flex-col justify-between rounded-card border border-dashed border-border bg-panel/50 p-4 text-left text-ink-muted hover:bg-panel-hover"><span className="grid h-11 w-11 place-items-center rounded-xl bg-brand/10 text-xl">＋</span><div><h3 className="font-semibold text-ink">Add something exciting</h3><p className="mt-1 text-xs">Vacation, concert, visit, or celebration</p></div></button>}
-          </div>
+      {!error && data && !visible.length && (
+        <div className="grid min-h-[220px] place-items-center rounded-card border border-dashed border-border bg-panel/50 p-8 text-center">
+          <h2 className="text-xl font-semibold">No upcoming countdowns in this view</h2>
         </div>
-        <aside className="hidden flex-col gap-3 rounded-card border border-border-subtle bg-panel p-4 xl:flex">
-          <div><p className="text-[10px] font-bold uppercase tracking-[.14em] text-ink-faint">Home dashboard</p><h2 className="mt-1 font-semibold">Countdown card preview</h2></div>
-          <div className="flex min-h-[250px] flex-col gap-3 rounded-card border border-border bg-canvas p-3"><div className="flex justify-between text-[10px] font-bold uppercase tracking-wide text-ink-faint"><span>Coming up</span><span>View all →</span></div><div className="flex flex-1 flex-col justify-between rounded-card border border-brand/20 bg-gradient-to-br from-brand/10 to-highlight/5 p-4"><div><span className="text-xs text-ink-muted">{featured.icon} {categoryLabel(featured.category)}</span><h3 className="mt-3 font-semibold">{featured.title}</h3></div><p><strong className="text-3xl">{featured.daysAway}</strong> <span className="text-ink-muted">days</span></p></div>{rest.slice(0, 2).map((item) => <div key={item.id} className="flex justify-between border-b border-border-subtle pb-2 text-xs"><span>{item.icon} {item.title}</span><b>{item.daysAway}d</b></div>)}</div>
-        </aside>
-      </div>}
+      )}
+      {next.length > 0 && (
+        <section aria-label="Next countdowns" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
+          {next.map(({ countdown, label }) => (
+            <CountdownCard
+              key={countdown.id}
+              countdown={countdown}
+              nextLabel={label}
+              onEdit={canManage && !countdown.automatic ? () => openEdit(countdown) : undefined}
+            />
+          ))}
+        </section>
+      )}
+      {rest.length > 0 && (
+        <section aria-labelledby="more-countdowns" className="mt-6">
+          <h2 id="more-countdowns" className="mb-3 text-lg font-semibold text-ink">More upcoming countdowns</h2>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3">
+            {rest.map((countdown) => (
+              <CountdownCard
+                key={countdown.id}
+                countdown={countdown}
+                onEdit={canManage && !countdown.automatic ? () => openEdit(countdown) : undefined}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       {dialogOpen && <div className="fixed inset-0 z-[120] grid place-items-center bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialogOpen(false); }}><div role="dialog" aria-modal="true" className="w-full max-w-lg rounded-dialog border border-border bg-panel-raised p-5 shadow-2xl">
         <div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-semibold">{editingId ? 'Edit countdown' : 'New countdown'}</h2><button onClick={() => setDialogOpen(false)} className="flex h-11 w-11 items-center justify-center rounded-control text-2xl text-ink-muted">×</button></div>
@@ -177,4 +208,30 @@ export function Countdowns() {
       {holidayOpen && <div className="fixed inset-0 z-[120] grid place-items-center bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setHolidayOpen(false); }}><div role="dialog" aria-modal="true" className="w-full max-w-md rounded-dialog border border-border bg-panel-raised p-5 shadow-2xl"><div className="mb-4 flex items-center justify-between"><div><h2 className="text-xl font-semibold">Holidays</h2><p className="mt-1 text-sm text-ink-muted">Choose which holidays appear automatically.</p></div><button onClick={() => setHolidayOpen(false)} className="flex h-11 w-11 items-center justify-center rounded-control text-2xl text-ink-muted">×</button></div><div className="flex flex-col gap-2">{holidayOptions.map((holiday) => { const enabled = data?.enabledHolidays.includes(holiday.id); return <button key={holiday.id} onClick={() => toggleHoliday(holiday.id)} className="flex min-h-14 items-center justify-between rounded-control border border-border-subtle bg-panel px-3 text-left"><span className="flex items-center gap-3"><span className="text-xl">{holiday.icon}</span><b>{holiday.label}</b></span><span className={`h-7 w-12 rounded-full p-1 transition-colors ${enabled ? 'bg-brand' : 'bg-panel-hover'}`}><i className={`block h-5 w-5 rounded-full bg-white transition-transform ${enabled ? 'translate-x-5' : ''}`} /></span></button>; })}</div></div></div>}
     </div>
   );
+}
+
+
+function CountdownCard({ countdown, nextLabel, onEdit }: { countdown: Countdown; nextLabel?: string; onEdit?: () => void }) {
+  const className = `flex min-h-40 min-w-0 flex-col gap-4 rounded-card border border-border-subtle p-4 text-left ${nextLabel
+    ? 'bg-gradient-to-br from-panel-hover to-panel'
+    : 'bg-panel-raised'}`;
+  const content = (
+    <>
+      <span className="flex items-center gap-2 text-xs font-semibold text-ink-muted">
+        <span className="text-xl" aria-hidden="true">{countdown.icon || defaultIcon(countdown.category)}</span>
+        {nextLabel ?? categoryLabel(countdown.category)}
+      </span>
+      <span className="flex-1">
+        <span className="block break-words text-lg font-bold text-ink">{countdown.title}</span>
+        <time dateTime={countdown.eventDate} className="text-sm text-ink-muted">{displayDate(countdown.eventDate)}</time>
+      </span>
+      <span className="text-sm font-medium text-ink-muted">
+        <strong className="text-3xl font-extrabold tabular-nums text-brand-soft">{countdown.daysAway}</strong>
+        {' '}{countdown.daysAway === 1 ? 'day' : 'days'} to go
+      </span>
+    </>
+  );
+  return onEdit
+    ? <button type="button" onClick={onEdit} className={`${className} hover:border-brand/40`}>{content}</button>
+    : <article className={className}>{content}</article>;
 }

@@ -77,7 +77,7 @@ export function Home() {
   }
 
   return (
-    <div className="fixed-horizon-home" data-celebrating={happeningToday.length > 0}>
+    <div className="fixed-horizon-home">
       <section className="fixed-horizon-top">
         <SafeSection><BriefingCard now={now} /></SafeSection>
         <SafeSection><HorizonWeather weather={dashboard.weather} /></SafeSection>
@@ -85,29 +85,27 @@ export function Home() {
 
       {happeningToday.length > 0 && <HorizonCelebrations items={happeningToday} />}
 
-      <section className="fixed-horizon-schedule">
-        <div className="fixed-horizon-band fixed-horizon-day-band">
-          <BandLabel
-            period="day"
-            eyebrow="Flow of the day"
-            title={dayOffset === 0 ? 'Today' : formatDate(viewDay, timezone, { weekday: 'short', month: 'short', day: 'numeric' })}
-            onPrevious={() => setDayOffset((value) => value - 1)}
-            onNext={() => setDayOffset((value) => value + 1)}
-            onReset={dayOffset === 0 ? undefined : () => setDayOffset(0)}
-          />
-          <SafeSection><HorizonDay date={viewDay} events={dayEvents} /></SafeSection>
-        </div>
+      <section className="fixed-horizon-band fixed-horizon-day-band">
+        <BandLabel
+          period="day"
+          eyebrow="Flow of the day"
+          title={dayOffset === 0 ? 'Today' : formatDate(viewDay, timezone, { weekday: 'short', month: 'short', day: 'numeric' })}
+          onPrevious={() => setDayOffset((value) => value - 1)}
+          onNext={() => setDayOffset((value) => value + 1)}
+          onReset={dayOffset === 0 ? undefined : () => setDayOffset(0)}
+        />
+        <SafeSection><HorizonDay date={viewDay} events={dayEvents} /></SafeSection>
+      </section>
 
-        <div className="fixed-horizon-band fixed-horizon-week-band">
-          <BandLabel
-            period="week"
-            title={weekOffset === 0 ? 'This Week' : formatWeekLabel(viewWeekStart, timezone)}
-            onPrevious={() => setWeekOffset((value) => value - 1)}
-            onNext={() => setWeekOffset((value) => value + 1)}
-            onReset={weekOffset === 0 ? undefined : () => setWeekOffset(0)}
-          />
-          <SafeSection><HorizonWeek startDate={viewWeekStart} todayKey={todayKey} events={events} /></SafeSection>
-        </div>
+      <section className="fixed-horizon-band fixed-horizon-week-band">
+        <BandLabel
+          period="week"
+          title={weekOffset === 0 ? 'This Week' : formatWeekLabel(viewWeekStart, timezone)}
+          onPrevious={() => setWeekOffset((value) => value - 1)}
+          onNext={() => setWeekOffset((value) => value + 1)}
+          onReset={weekOffset === 0 ? undefined : () => setWeekOffset(0)}
+        />
+        <SafeSection><HorizonWeek startDate={viewWeekStart} todayKey={todayKey} events={events} /></SafeSection>
       </section>
 
       <section className="fixed-horizon-lower">
