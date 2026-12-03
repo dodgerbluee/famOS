@@ -173,10 +173,16 @@ func (c *CalDAVClient) CreateCalDAVEvent(ctx context.Context, endpoint, username
 	}
 	if allDay {
 		event.Props.SetDate(ical.PropDateTimeStart, startAt)
-		event.Props.SetDate(ical.PropDateTimeEnd, endAt)
+		// Horizon sends the selected final date with an inclusive end time.
+		// CalDAV DATE values use an exclusive DTEND.
+		exclusiveEnd := endAt
+		if hour, minute, second := endAt.Clock(); hour != 0 || minute != 0 || second != 0 || endAt.Nanosecond() != 0 {
+			exclusiveEnd = endAt.AddDate(0, 0, 1)
+		}
+		event.Props.SetDate(ical.PropDateTimeEnd, exclusiveEnd)
 	} else {
-		event.Props.SetDateTime(ical.PropDateTimeStart, startAt)
-		event.Props.SetDateTime(ical.PropDateTimeEnd, endAt)
+		event.Props.SetDateTime(ical.PropDateTimeStart, startAt.UTC())
+		event.Props.SetDateTime(ical.PropDateTimeEnd, endAt.UTC())
 	}
 	calendar.Children = append(calendar.Children, event.Component)
 

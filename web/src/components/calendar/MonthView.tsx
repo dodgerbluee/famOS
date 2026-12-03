@@ -11,7 +11,7 @@ interface MonthViewProps {
   showHeader?: boolean;
 }
 
-const MAX_VISIBLE_SINGLE = 2;
+const MAX_VISIBLE_SINGLE = 5;
 
 interface EventSegment {
   event: CalendarEvent;
@@ -48,9 +48,8 @@ export function MonthView({ date, events, onDateChange, onDaySelect, onEventSele
   const { year, month } = getDateParts(date, timezone);
   const monthIndex = month - 1;
 
-  const firstDay = fromDateKey(`${year}-${String(month).padStart(2, '0')}-01`, timezone);
   const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0, 12));
-  const startOffset = firstDay.getDay();
+  const startOffset = new Date(Date.UTC(year, monthIndex, 1)).getUTCDay();
   const today = getDateKey(new Date(), timezone);
 
   const days: (Date | null)[] = [];
@@ -122,7 +121,7 @@ export function MonthView({ date, events, onDateChange, onDaySelect, onEventSele
             ))}
           </div>
 
-          <div className="grid min-h-[420px] flex-1 gap-1 pb-1" style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(76px, 1fr))` }}>
+          <div className="grid flex-1 gap-1 pb-1" style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(max-content, 1fr))` }}>
             {weeks.map((week, weekIdx) => {
             const segments = getWeekSegments(week);
             const laneCount = segments.length > 0 ? Math.max(...segments.map((s) => s.lane)) + 1 : 0;
@@ -174,22 +173,26 @@ export function MonthView({ date, events, onDateChange, onDaySelect, onEventSele
                         }`}
                       >
                         <span className={`grid h-6 w-6 place-items-center rounded-full text-xs font-semibold ${isToday ? 'bg-primary text-white shadow-md shadow-primary/30' : 'text-text-dim group-hover:text-text-bright'}`}>
-                          {day.getDate()}
+                          {dayStr.slice(-2).replace(/^0/, '')}
                         </span>
-                        <div className="flex-1 mt-0.5 space-y-px overflow-hidden">
+                        <div className="mt-0.5 flex-1">
                           {visible.map((ev) => (
                             <button
                               key={ev.id}
                               onClick={(e) => { e.stopPropagation(); onEventSelect?.(ev); }}
-                              className="flex w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-white/5"
+                              className="flex w-full items-center gap-1.5 rounded-md px-1 py-px text-left transition-colors hover:bg-white/5"
                             >
                               <div className="h-1.5 w-1.5 flex-shrink-0 rounded-full shadow-[0_0_8px_currentColor]" style={{ backgroundColor: ev.sourceColor || '#6366f1', color: ev.sourceColor || '#6366f1' }} />
-                              <span className="text-[10px] sm:text-xs text-text-bright truncate leading-tight">
+                              <span className="text-[11px] text-text-bright truncate leading-[14px]">
                                 {ev.allDay ? ev.title : `${formatTime(ev.startAt, timezone)} ${ev.title}`}
                               </span>
                             </button>
                           ))}
-                          {overflow > 0 && <p className="px-1 text-[10px] font-semibold text-primary-light">+{overflow} more</p>}
+                          {overflow > 0 && (
+                            <button type="button" onClick={(event) => { event.stopPropagation(); onDaySelect?.(day); }} className="px-1 text-[10px] font-semibold text-primary-light hover:text-text-bright">
+                              +{overflow} more
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
