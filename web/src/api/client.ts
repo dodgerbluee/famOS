@@ -120,6 +120,15 @@ export interface CountdownPayload {
   enabledHolidays: string[];
 }
 
+export interface FamilyTimer {
+  id: string;
+  title: string;
+  icon: string;
+  endsAt: string;
+  remainingSeconds: number;
+  status: 'running' | 'paused' | 'complete';
+}
+
 export interface Kiosk {
   id: string;
   name: string;

@@ -56,6 +56,7 @@ export const CARD_MIN_SIZES: Record<string, { minCol: number; minRow: number }> 
   weather: { minCol: 1, minRow: 1 },
   notes: { minCol: 2, minRow: 2 },
   countdowns: { minCol: 2, minRow: 2 },
+  timers: { minCol: 2, minRow: 2 },
 };
 
 export const SIMPLE_KIOSK_LAYOUT: DashboardLayout = {
@@ -73,21 +74,21 @@ export const SIMPLE_KIOSK_LAYOUT: DashboardLayout = {
 
 export const DEFAULT_GRID_LAYOUT: DashboardLayout = {
   mode: 'fill',
-  totalRows: 28,
+  totalRows: 29,
   version: GRID_GRANULARITY,
   cards: [
-    { id: 'briefing', col: 1, row: 1, colSpan: 24, rowSpan: 4 },
-    { id: 'day-calendar', col: 1, row: 5, colSpan: 8, rowSpan: 8 },
-    { id: 'week-calendar', col: 9, row: 5, colSpan: 8, rowSpan: 8 },
-    { id: 'month-calendar', col: 17, row: 5, colSpan: 8, rowSpan: 8 },
-    { id: 'chores', col: 1, row: 13, colSpan: 8, rowSpan: 8 },
-    { id: 'tasks', col: 9, row: 13, colSpan: 8, rowSpan: 4 },
-    { id: 'sanders-cash', col: 17, row: 13, colSpan: 8, rowSpan: 8 },
-    { id: 'services', col: 9, row: 17, colSpan: 4, rowSpan: 4 },
-    { id: 'media', col: 13, row: 17, colSpan: 4, rowSpan: 4 },
-    { id: 'weather', col: 1, row: 21, colSpan: 24, rowSpan: 4 },
-    { id: 'notes', col: 1, row: 25, colSpan: 12, rowSpan: 4 },
-    { id: 'countdowns', col: 13, row: 25, colSpan: 12, rowSpan: 4 },
+    { id: 'briefing', col: 1, row: 1, colSpan: 18, rowSpan: 5 },
+    { id: 'weather', col: 19, row: 1, colSpan: 6, rowSpan: 5 },
+    { id: 'day-calendar', col: 1, row: 6, colSpan: 24, rowSpan: 4 },
+    { id: 'week-calendar', col: 1, row: 10, colSpan: 24, rowSpan: 4 },
+    { id: 'chores', col: 1, row: 14, colSpan: 9, rowSpan: 8 },
+    { id: 'sanders-cash', col: 10, row: 14, colSpan: 5, rowSpan: 8 },
+    { id: 'countdowns', col: 15, row: 14, colSpan: 5, rowSpan: 4 },
+    { id: 'timers', col: 20, row: 14, colSpan: 5, rowSpan: 4 },
+    { id: 'notes', col: 15, row: 18, colSpan: 10, rowSpan: 4 },
+    { id: 'month-calendar', col: 1, row: 22, colSpan: 12, rowSpan: 8 },
+    { id: 'services', col: 13, row: 22, colSpan: 6, rowSpan: 8 },
+    { id: 'media', col: 19, row: 22, colSpan: 6, rowSpan: 8 },
   ],
 };
 

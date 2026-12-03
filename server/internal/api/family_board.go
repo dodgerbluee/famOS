@@ -455,3 +455,137 @@ func (h *FamilyBoardHandler) UpdateHolidayPreferences(w http.ResponseWriter, r *
 	h.hub.Broadcast("countdowns_updated", map[string]string{"familyId": user.FamilyID})
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": clean})
 }
+
+type FamilyTimer struct {
+	ID               string `json:"id"`
+	Title            string `json:"title"`
+	Icon             string `json:"icon"`
+	EndsAt           string `json:"endsAt"`
+	RemainingSeconds int    `json:"remainingSeconds"`
+	Status           string `json:"status"`
+}
+
+type timerRequest struct {
+	Title           string `json:"title"`
+	Icon            string `json:"icon"`
+	DurationSeconds int    `json:"durationSeconds"`
+	Action          string `json:"action"`
+}
+
+func (h *FamilyBoardHandler) ListTimers(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	rows, err := h.db.Query(`SELECT id, title, icon, ends_at, paused_remaining, status
+		FROM family_timers WHERE family_id = ? ORDER BY updated_at DESC`, user.FamilyID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list timers")
+		return
+	}
+	defer rows.Close()
+	now := time.Now().UTC()
+	result := []FamilyTimer{}
+	for rows.Next() {
+		var timer FamilyTimer
+		var paused int
+		if rows.Scan(&timer.ID, &timer.Title, &timer.Icon, &timer.EndsAt, &paused, &timer.Status) != nil {
+			writeError(w, http.StatusInternalServerError, "failed to read timers")
+			return
+		}
+		if timer.Status == "paused" {
+			timer.RemainingSeconds = paused
+		} else if endsAt, parseErr := time.Parse(time.RFC3339Nano, timer.EndsAt); parseErr == nil {
+			timer.RemainingSeconds = max(0, int(endsAt.Sub(now).Seconds()))
+		}
+		if timer.RemainingSeconds == 0 && timer.Status == "running" {
+			timer.Status = "complete"
+		}
+		result = append(result, timer)
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *FamilyBoardHandler) CreateTimer(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	var req timerRequest
+	if json.NewDecoder(r.Body).Decode(&req) != nil || strings.TrimSpace(req.Title) == "" || len(req.Title) > 80 || req.DurationSeconds < 1 || req.DurationSeconds > 7*24*60*60 {
+		writeError(w, http.StatusBadRequest, "invalid timer")
+		return
+	}
+	if strings.TrimSpace(req.Icon) == "" {
+		req.Icon = "⏱️"
+	}
+	id := uuid.NewString()
+	endsAt := time.Now().UTC().Add(time.Duration(req.DurationSeconds) * time.Second).Format(time.RFC3339Nano)
+	_, err := h.db.Exec(`INSERT INTO family_timers(id, family_id, title, icon, ends_at, created_by)
+		VALUES (?, ?, ?, ?, ?, ?)`, id, user.FamilyID, strings.TrimSpace(req.Title), req.Icon, endsAt, user.MemberID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create timer")
+		return
+	}
+	h.hub.Broadcast("timers_updated", map[string]string{"familyId": user.FamilyID})
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
+}
+
+func (h *FamilyBoardHandler) UpdateTimer(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	id := chi.URLParam(r, "id")
+	var req timerRequest
+	if json.NewDecoder(r.Body).Decode(&req) != nil || (req.Action != "pause" && req.Action != "resume" && req.Action != "restart") {
+		writeError(w, http.StatusBadRequest, "invalid timer action")
+		return
+	}
+	var endsRaw, status string
+	var paused int
+	if err := h.db.QueryRow(`SELECT ends_at, paused_remaining, status FROM family_timers WHERE id = ? AND family_id = ?`, id, user.FamilyID).Scan(&endsRaw, &paused, &status); err != nil {
+		writeError(w, http.StatusNotFound, "timer not found")
+		return
+	}
+	now := time.Now().UTC()
+	switch req.Action {
+	case "pause":
+		if status == "running" {
+			if endsAt, err := time.Parse(time.RFC3339Nano, endsRaw); err == nil {
+				paused = max(0, int(endsAt.Sub(now).Seconds()))
+			}
+		}
+		status = "paused"
+	case "resume":
+		if status != "paused" || paused < 1 {
+			writeError(w, http.StatusBadRequest, "timer cannot be resumed")
+			return
+		}
+		endsRaw = now.Add(time.Duration(paused) * time.Second).Format(time.RFC3339Nano)
+		paused = 0
+		status = "running"
+	case "restart":
+		if req.DurationSeconds < 1 || req.DurationSeconds > 7*24*60*60 {
+			writeError(w, http.StatusBadRequest, "invalid timer duration")
+			return
+		}
+		endsRaw = now.Add(time.Duration(req.DurationSeconds) * time.Second).Format(time.RFC3339Nano)
+		paused = 0
+		status = "running"
+	}
+	_, err := h.db.Exec(`UPDATE family_timers SET ends_at = ?, paused_remaining = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+		WHERE id = ? AND family_id = ?`, endsRaw, paused, status, id, user.FamilyID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update timer")
+		return
+	}
+	h.hub.Broadcast("timers_updated", map[string]string{"familyId": user.FamilyID})
+	writeJSON(w, http.StatusOK, map[string]bool{"updated": true})
+}
+
+func (h *FamilyBoardHandler) DeleteTimer(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	result, err := h.db.Exec(`DELETE FROM family_timers WHERE id = ? AND family_id = ?`, chi.URLParam(r, "id"), user.FamilyID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete timer")
+		return
+	}
+	if count, _ := result.RowsAffected(); count == 0 {
+		writeError(w, http.StatusNotFound, "timer not found")
+		return
+	}
+	h.hub.Broadcast("timers_updated", map[string]string{"familyId": user.FamilyID})
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}

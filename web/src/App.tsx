@@ -71,6 +71,7 @@ function QuerySync() {
       }
       if (msg.type === 'notes_updated') invalidateQueriesWithPrefix('/api/notes');
       if (msg.type === 'countdowns_updated') invalidateQueriesWithPrefix('/api/countdowns');
+      if (msg.type === 'timers_updated') invalidateQueriesWithPrefix('/api/timers');
     }, [])
   );
   return null;
