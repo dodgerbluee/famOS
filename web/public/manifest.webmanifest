@@ -1,9 +1,9 @@
 {
-  "name": "famOS",
-  "short_name": "famOS",
+  "name": "Horizon",
+  "short_name": "Horizon",
   "display": "standalone",
-  "background_color": "#0a0a0a",
-  "theme_color": "#0a0a0a",
+  "background_color": "#061019",
+  "theme_color": "#061019",
   "start_url": "/",
   "icons": [
     {

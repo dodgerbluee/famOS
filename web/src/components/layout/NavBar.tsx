@@ -123,7 +123,7 @@ export function NavBar() {
             </div>
             <div className="flex flex-wrap justify-end gap-x-4 gap-y-2 px-4 pt-4 text-xs text-ink-muted">
               <a href={GITHUB_REPO} target="_blank" rel="noopener noreferrer" className="hover:text-brand-soft">GitHub</a>
-              <a href={appVersion.url} target="_blank" rel="noopener noreferrer" title={appVersion.description} className="hover:text-brand-soft">famOS {appVersion.label}</a>
+              <a href={appVersion.url} target="_blank" rel="noopener noreferrer" title={appVersion.description} className="hover:text-brand-soft">Horizon {appVersion.label}</a>
             </div>
           </div>
         </div>
