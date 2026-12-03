@@ -4,6 +4,7 @@ import { useQuery } from '../../lib/query';
 
 interface GatusWidgetProps {
   compact?: boolean;
+  initiallyExpanded?: boolean;
 }
 
 const STATUS_COLOR = {
@@ -18,12 +19,13 @@ const DOT_COLOR = {
   failing: 'bg-accent-red',
 } as const;
 
-export function GatusWidget({ compact }: GatusWidgetProps) {
+export function GatusWidget({ compact, initiallyExpanded = false }: GatusWidgetProps) {
   const { data: status, error: queryError } = useQuery<GatusStatus>(
     '/api/gatus/status',
     () => api.get<GatusStatus>('/api/gatus/status'),
+    { refetchInterval: 60_000 },
   );
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const error = queryError?.message ?? null;
 
   if (error) {
@@ -85,7 +87,7 @@ export function GatusWidget({ compact }: GatusWidgetProps) {
     <div className="space-y-3">
       <h2 className="text-lg font-semibold text-text-bright">Services</h2>
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <StatusPill count={status.healthy} total={status.total} kind="healthy" />
         <StatusPill count={status.unstable} total={status.total} kind="unstable" />
         <StatusPill count={status.failing} total={status.total} kind="failing" />

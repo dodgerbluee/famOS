@@ -9,6 +9,7 @@ export function SeerrWidget({ compact }: SeerrWidgetProps) {
   const { data: status, error: queryError } = useQuery<SeerrStatus>(
     '/api/seerr/requests',
     () => api.get<SeerrStatus>('/api/seerr/requests'),
+    { refetchInterval: 60_000 },
   );
   const error = queryError?.message ?? null;
 
@@ -31,7 +32,7 @@ export function SeerrWidget({ compact }: SeerrWidgetProps) {
   }
 
   const pills = (size: 'xs' | 'sm') => (
-    <div className={`flex ${size === 'xs' ? 'flex-col items-start gap-1.5' : 'items-center gap-3'}`}>
+    <div className={`flex ${size === 'xs' ? 'flex-col items-start gap-1.5' : 'flex-wrap items-center gap-3'}`}>
       <span className={`text-${size} font-semibold px-2.5 py-1 rounded-full ${status.pending > 0 ? 'bg-accent-pink/20 text-accent-pink' : 'bg-surface-lighter text-text-dim'}`}>
         {status.pending} Pending
       </span>
@@ -71,6 +72,7 @@ export function SeerrWidget({ compact }: SeerrWidgetProps) {
   return (
     <div className="space-y-3">
       <h2 className="text-lg font-semibold text-text-bright">Media Requests</h2>
+      {status.total !== undefined && <p className="text-sm text-ink-muted"><strong className="text-2xl font-bold text-ink">{status.total}</strong> total requests</p>}
       {pills('sm')}
       {pendingList}
     </div>

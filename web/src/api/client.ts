@@ -450,6 +450,7 @@ export interface GatusStatus {
 }
 
 export interface SeerrStatus {
+  total?: number;
   pending: number;
   approved: number;
   pendingItems: { title: string; mediaType: string; requestedBy: string }[];

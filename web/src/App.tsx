@@ -18,6 +18,7 @@ const SandersCash = lazy(() => import('./pages/SandersCash').then((m) => ({ defa
 const SandersCashKid = lazy(() => import('./pages/SandersCashKid').then((m) => ({ default: m.SandersCashKid })));
 const RewardStore = lazy(() => import('./pages/RewardStore').then((m) => ({ default: m.RewardStore })));
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
+const Homelab = lazy(() => import('./pages/Homelab').then((m) => ({ default: m.Homelab })));
 const Weather = lazy(() => import('./pages/Weather').then((m) => ({ default: m.Weather })));
 const BatchProcesses = lazy(() => import('./pages/BatchProcesses').then((m) => ({ default: m.BatchProcesses })));
 const Chores = lazy(() => import('./pages/Chores').then((m) => ({ default: m.Chores })));
@@ -173,6 +174,7 @@ export default function App() {
                 <Route path="/sanders-cash/store" element={<RewardStore />} />
                 <Route path="/sanders-cash/:memberId" element={<SandersCashKid />} />
                 <Route path="/weather" element={<Weather />} />
+                <Route path="/homelab" element={<Homelab />} />
                 <Route path="/chores" element={<Chores />} />
                 <Route path="/tasks" element={<Tasks />} />
                 <Route path="/activity" element={<Activity />} />

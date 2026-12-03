@@ -4,7 +4,10 @@ import { NavBar } from './NavBar';
 import { KeepAlivePages } from './KeepAlivePages';
 import { useAuth } from '../../contexts/AuthContext';
 import { ShellStateProvider, type ShellContext } from '../../contexts/ShellContext';
-import { refreshVisibleQueries } from '../../lib/query';
+import { api, type FamilyMember } from '../../api/client';
+import { useQuery } from '../../lib/query';
+import { appVersion, reloadLatestApp } from '../../lib/appVersion';
+import { HomelabSignal } from '../integrations/HomelabSignal';
 
 export type { ShellContext };
 
@@ -18,10 +21,11 @@ export function Shell() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [routeEpoch, setRouteEpoch] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
   const isHome = location.pathname === '/';
   const keepAlive = isKeepAlivePath(location.pathname);
+  const { data: family } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'), { enabled: Boolean(user && user.role !== 'kiosk'), staleTime: 60_000 });
+  const photo = family?.find((member) => member.id === user?.memberId)?.avatarUrl;
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -38,19 +42,29 @@ export function Shell() {
     <div className="app-canvas flex h-[100dvh] w-full flex-col" data-home={isHome}>
       {user && (
         <header className="horizon-topbar safe-top z-50 flex h-[calc(var(--topbar-height)+env(safe-area-inset-top))] shrink-0 items-center justify-between gap-3 px-[var(--page-gutter)]">
-            <Link to="/" aria-label="Horizon home" className="horizon-wordmark flex h-11 shrink-0 items-center text-[1.6rem]/none font-bold">
-              Horizon
-            </Link>
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+              <Link to="/" aria-label="Horizon home" className="horizon-wordmark flex h-11 shrink-0 items-center text-[1.6rem]/none font-bold">
+                Horizon
+              </Link>
+              {isHome && (
+                <>
+                  <a href={appVersion.url} target="_blank" rel="noopener noreferrer" aria-label={appVersion.description} title={appVersion.description} className="rounded-sm text-[11px] font-medium tracking-wide text-ink-faint hover:text-brand-soft">{appVersion.label}</a>
+                  {hasPermission('dashboard.view') && <HomelabSignal />}
+                </>
+              )}
+            </div>
 
             <div className="flex min-w-0 items-center gap-2">
             <div ref={menuRef} className="relative flex min-w-0 items-center">
               <button
                 onClick={() => setMenuOpen(!menuOpen)}
                 className="flex min-w-0 items-center gap-2 rounded-control px-2 py-1.5 hover:bg-panel-hover transition-colors"
+                aria-label={`Account menu for ${user.name}`}
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
               >
-                <span className="max-w-32 truncate text-sm font-medium text-ink sm:max-w-52">{user.name}</span>
+                <ProfileAvatar key={photo || user.memberId} name={user.name} photo={photo} />
+                <span className="hidden max-w-32 truncate text-sm font-medium text-ink xs:inline sm:max-w-52">{user.name}</span>
                 {user.role === 'kiosk' && (
                   <span className="hidden rounded-md bg-panel-hover px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-ink-muted sm:inline">Kiosk</span>
                 )}
@@ -66,11 +80,7 @@ export function Shell() {
               {menuOpen && (
                 <div role="menu" className="absolute right-0 top-full z-50 mt-2 min-w-[11rem] overflow-hidden rounded-dialog border border-border bg-panel-raised py-1 shadow-2xl">
                   <button
-                    onClick={() => {
-                      setMenuOpen(false);
-                      refreshVisibleQueries();
-                      setRouteEpoch((n) => n + 1);
-                    }}
+                    onClick={reloadLatestApp}
                     className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-ink hover:bg-panel-hover transition-colors"
                   >
                     <svg className="w-4 h-4 text-text-dim" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -78,7 +88,7 @@ export function Shell() {
                       <polyline points="1 20 1 14 7 14" />
                       <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
                     </svg>
-                    Update
+                    Reload latest app
                   </button>
                   {hasPermission('settings.view') && (
                     <button
@@ -116,11 +126,21 @@ export function Shell() {
           <ShellStateProvider value={{ editing, setEditing }}>
             <KeepAlivePages />
             {!keepAlive && (
-              <Outlet key={routeEpoch} context={{ editing, setEditing } satisfies ShellContext} />
+              <Outlet context={{ editing, setEditing } satisfies ShellContext} />
             )}
           </ShellStateProvider>
       </main>
       <NavBar />
     </div>
+  );
+}
+
+function ProfileAvatar({ name, photo }: { name: string; photo?: string }) {
+  const [failed, setFailed] = useState(false);
+  const initials = name.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join('').toUpperCase();
+  return (
+    <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full border border-brand/35 bg-panel-hover text-xs font-bold text-brand-soft">
+      {photo && !failed ? <img src={photo} alt="" className="size-full object-cover" onError={() => setFailed(true)} /> : initials}
+    </span>
   );
 }

@@ -71,21 +71,6 @@ export function invalidateAllQueries() {
   }
 }
 
-const refreshListeners = new Set<() => void>();
-
-export function subscribeQueryRefresh(listener: () => void) {
-  refreshListeners.add(listener);
-  return () => {
-    refreshListeners.delete(listener);
-  };
-}
-
-/** Stale every cached query and ping non-query pages so the current view refetches in place. */
-export function refreshVisibleQueries() {
-  invalidateAllQueries();
-  refreshListeners.forEach((listener) => listener());
-}
-
 export function useQuery<T>(
   key: string | null,
   fetcher: () => Promise<T>,
