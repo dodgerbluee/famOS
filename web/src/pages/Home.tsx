@@ -91,7 +91,6 @@ export function Home() {
             period="day"
             eyebrow="Flow of the day"
             title={dayOffset === 0 ? 'Today' : formatDate(viewDay, timezone, { weekday: 'short', month: 'short', day: 'numeric' })}
-            subtitle={`${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}`}
             onPrevious={() => setDayOffset((value) => value - 1)}
             onNext={() => setDayOffset((value) => value + 1)}
             onReset={dayOffset === 0 ? undefined : () => setDayOffset(0)}
@@ -165,11 +164,10 @@ function BriefingCard({ now }: { now: Date }) {
   );
 }
 
-function BandLabel({ period, eyebrow, title, subtitle, onPrevious, onNext, onReset }: {
+function BandLabel({ period, eyebrow, title, onPrevious, onNext, onReset }: {
   period: 'day' | 'week';
   eyebrow?: string;
   title: string;
-  subtitle?: string;
   onPrevious: () => void;
   onNext: () => void;
   onReset?: () => void;
@@ -178,8 +176,7 @@ function BandLabel({ period, eyebrow, title, subtitle, onPrevious, onNext, onRes
     <div className="fixed-horizon-band-label">
       <div>
         {eyebrow && <p className="dashboard-eyebrow">{eyebrow}</p>}
-        <h2 aria-live="polite">{title}</h2>
-        {subtitle && <p className="fixed-horizon-band-count">{subtitle}</p>}
+        <h2 aria-live="polite" data-date-range={period === 'week' && Boolean(onReset)}>{title}</h2>
       </div>
       <div className="horizon-period-nav" role="group" aria-label={`${period === 'day' ? 'Day' : 'Week'} navigation`}>
         <button type="button" onClick={onPrevious} aria-label={`Previous ${period}`}><HorizonIcon name="previous" /></button>
