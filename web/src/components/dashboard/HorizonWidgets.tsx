@@ -164,7 +164,7 @@ export function HorizonCountdowns({ items }: { items: Countdown[] }) {
     <button onClick={() => navigate('/countdowns')} className="horizon-countdowns">
       {items.slice(0, 3).map((item) => (
         <span key={item.id}>
-          {item.avatars?.length
+          {item.category !== 'holiday' && item.avatars?.length
             ? <CountdownAvatars avatars={item.avatars} size="small" />
             : <i className="horizon-emoji" aria-hidden="true">{item.icon || '✨'}</i>}
           <strong>{item.daysAway}</strong>

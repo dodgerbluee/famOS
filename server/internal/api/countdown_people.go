@@ -29,6 +29,8 @@ type countdownPerson struct {
 }
 
 var countdownPhotoPath = regexp.MustCompile(`^/api/uploads/[0-9a-f-]{36}\.(jpg|jpeg|png|gif|webp)$`)
+var countdownOrdinalAlias = regexp.MustCompile(`^[0-9]+(?:st|nd|rd|th)$`)
+var countdownPossessiveOrdinal = regexp.MustCompile(`\b([0-9]+(?:st|nd|rd|th))['’]s\b`)
 
 func (h *FamilyBoardHandler) countdownPeople(familyID string) ([]countdownPerson, error) {
 	rows, err := h.db.Query(`SELECT p.id, p.name, p.nicknames, COALESCE(m.id, ''), p.photo_url,
@@ -227,6 +229,10 @@ func (h *FamilyBoardHandler) attachCountdownAvatars(familyID string, countdowns 
 
 	for i := range countdowns {
 		item := &countdowns[i]
+		if item.Category == "holiday" {
+			item.Avatars = nil
+			continue
+		}
 		seen := make(map[int]bool)
 		add := func(index int) {
 			if index < 0 || seen[index] {
@@ -249,10 +255,19 @@ func (h *FamilyBoardHandler) attachCountdownAvatars(familyID string, countdowns 
 			continue
 		}
 		words := nameWords(item.Title)
+		possessiveOrdinals := make(map[string]bool)
+		for _, match := range countdownPossessiveOrdinal.FindAllStringSubmatch(strings.ToLower(item.Title), -1) {
+			possessiveOrdinals[match[1]] = true
+		}
 		// Prefer a full name to an overlapping first name or nickname.
 		for start := 0; start < len(words) && len(item.Avatars) < 2; start++ {
 			for end := min(start+maxWords, len(words)); end > start; end-- {
-				if index, exists := owners[strings.Join(words[start:end], " ")]; exists {
+				key := strings.Join(words[start:end], " ")
+				// An age such as "3rd Birthday" is not an alias. An explicit "3rd's Birthday" is.
+				if countdownOrdinalAlias.MatchString(key) && !possessiveOrdinals[key] {
+					continue
+				}
+				if index, exists := owners[key]; exists {
 					add(index)
 					start = end - 1
 					break

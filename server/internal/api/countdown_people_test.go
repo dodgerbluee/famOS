@@ -104,3 +104,40 @@ func TestCountdownPeopleScopeAndRecurringAvatars(t *testing.T) {
 		t.Fatalf("recurring countdown did not update after removal: %+v", avatars)
 	}
 }
+
+func TestCountdownAvatarsIgnoreHolidaysAndStandaloneOrdinals(t *testing.T) {
+	_, database := buildTestRouter(t)
+	familyID := uuid.NewString()
+	if _, err := database.Exec(`INSERT INTO families(id, name) VALUES (?, 'Family')`, familyID); err != nil {
+		t.Fatal(err)
+	}
+	for _, person := range []struct{ name, nicknames, photo string }{
+		{"Gregory", `["3rd","Greg"]`, "/gregory.jpg"},
+		{"Paloma", `[]`, "/paloma.jpg"},
+		{"Martin Luther King", `["King"]`, "/king.jpg"},
+	} {
+		if _, err := database.Exec(`INSERT INTO countdown_people(id, family_id, name, nicknames, photo_url)
+			VALUES (?, ?, ?, ?, ?)`, uuid.NewString(), familyID, person.name, person.nicknames, person.photo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items := []Countdown{
+		{Title: "Paloma's 3rd Birthday!", Category: "birthday"},
+		{Title: "Greg's birthday", Category: "birthday"},
+		{Title: "Martin Luther King Jr. Day", Category: "holiday"},
+		{Title: "3rd’s Birthday", Category: "birthday"},
+	}
+	(&FamilyBoardHandler{db: database}).attachCountdownAvatars(familyID, items)
+	if got := items[0].Avatars; len(got) != 1 || got[0].Name != "Paloma" {
+		t.Fatalf("Paloma's birthday matched the wrong people: %+v", got)
+	}
+	if got := items[1].Avatars; len(got) != 1 || got[0].Name != "Gregory" {
+		t.Fatalf("expected Gregory's regular nickname to match: %+v", got)
+	}
+	if len(items[2].Avatars) != 0 {
+		t.Fatal("a holiday matched a person")
+	}
+	if got := items[3].Avatars; len(got) != 1 || got[0].Name != "Gregory" {
+		t.Fatalf("expected Gregory's explicit possessive nickname to match: %+v", got)
+	}
+}

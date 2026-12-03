@@ -148,6 +148,11 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   letter-spacing: -0.035em;
 }
 
+.horizon-page .calendar-month-heading { width: 10rem; }
+@media (min-width: 40rem) {
+  .horizon-page .calendar-month-heading { width: 13rem; }
+}
+
 .horizon-page-header {
   border-bottom: 1px solid transparent;
   border-image: var(--horizon-glow) 1;
