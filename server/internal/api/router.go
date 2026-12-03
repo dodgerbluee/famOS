@@ -97,7 +97,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	choreTemplatesHandler := NewChoreTemplatesHandler(svc.ChoreTemplates, hub)
 	tasksHandler := NewTasksHandler(svc.Vikunja, svc.Activity, database, loc)
 	activityHandler := &ActivityHandler{svc: svc.Activity}
-	familyBoardHandler := &FamilyBoardHandler{db: database, hub: hub, loc: loc}
+	familyBoardHandler := &FamilyBoardHandler{db: database, hub: hub, loc: loc, calendar: svc.Calendar}
 	uploadsHandler := NewUploadsHandler(filepath.Dir(cfg.DatabasePath))
 	immichHandler := NewImmichHandler(service.NewImmichService(database))
 	oauthReg := oauth.NewRegistry(database, cfg)

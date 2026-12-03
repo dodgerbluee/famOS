@@ -63,6 +63,7 @@ function QuerySync() {
       if (msg.type === 'calendar_synced') {
         invalidateQueriesWithPrefix('/api/calendar/events');
         invalidateQueriesWithPrefix('/api/calendar/sources');
+        invalidateQueriesWithPrefix('/api/countdowns');
         invalidateQueriesWithPrefix('/api/dashboard');
       }
       if (msg.type === 'chore_templates_updated') {

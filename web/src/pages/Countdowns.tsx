@@ -3,7 +3,14 @@ import { api, type CalendarEvent, type Countdown, type CountdownPayload, type Da
 import { useAuth } from '../contexts/AuthContext';
 import { invalidateQuery, useQuery } from '../lib/query';
 
-type Filter = 'all' | 'birthday' | 'holiday' | 'event';
+const filters = [
+  { value: 'all', label: 'All' },
+  { value: 'birthday', label: 'Birthdays' },
+  { value: 'anniversary', label: 'Anniversaries' },
+  { value: 'holiday', label: 'Holidays' },
+  { value: 'event', label: 'Events' },
+] as const;
+type Filter = typeof filters[number]['value'];
 
 const holidayOptions = [
   { id: 'new-year', label: "New Year's Day", icon: '🎉' },
@@ -25,6 +32,7 @@ function categoryLabel(category: Countdown['category']) {
 
 function defaultIcon(category: string) {
   if (category === 'birthday') return '🎂';
+  if (category === 'anniversary') return '💍';
   if (category === 'holiday') return '🎉';
   if (category === 'calendar') return '📅';
   return '✨';
@@ -33,7 +41,7 @@ function defaultIcon(category: string) {
 interface CountdownDraft {
   title: string;
   eventDate: string;
-  category: 'event' | 'birthday' | 'holiday' | 'calendar' | 'custom';
+  category: Countdown['category'];
   icon: string;
   calendarEventId: string;
 }
@@ -42,9 +50,10 @@ const emptyDraft = (): CountdownDraft => ({ title: '', eventDate: '', category: 
 
 export function Countdowns() {
   const { hasPermission } = useAuth();
-  const { data, error } = useQuery<CountdownPayload>('/api/countdowns', () => api.get('/api/countdowns'), { staleTime: 10_000 });
+  const { data, error } = useQuery<CountdownPayload>('/api/countdowns', () => api.get('/api/countdowns'), { staleTime: 10_000, refetchInterval: 300_000 });
   const { data: dashboard } = useQuery<DashboardPayload>('/api/dashboard', () => api.get('/api/dashboard'), { staleTime: 30_000 });
   const [filter, setFilter] = useState<Filter>('all');
+  const [search, setSearch] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [holidayOpen, setHolidayOpen] = useState(false);
   const [draft, setDraft] = useState<CountdownDraft>(emptyDraft);
@@ -54,10 +63,11 @@ export function Countdowns() {
   const countdowns = data?.countdowns ?? EMPTY_COUNTDOWNS;
 
   const visible = useMemo(() => countdowns.filter((countdown) => {
+    if (!countdown.title.toLowerCase().includes(search.trim().toLowerCase())) return false;
     if (filter === 'all') return true;
     if (filter === 'event') return ['event', 'calendar', 'custom'].includes(countdown.category);
     return countdown.category === filter;
-  }), [countdowns, filter]);
+  }), [countdowns, filter, search]);
   const featured = visible[0];
   const rest = visible.slice(1);
   const events = useMemo(() => (dashboard?.events ?? []).filter((event) => new Date(event.startAt).getTime() > Date.now()), [dashboard?.events]);
@@ -120,12 +130,18 @@ export function Countdowns() {
         <div className="flex items-center gap-2">{canManage && <button onClick={() => setHolidayOpen(true)} className="min-h-11 rounded-control border border-border bg-panel-raised px-3 text-sm font-semibold text-ink-muted">Holidays</button>}{canManage && <button onClick={openNew} className="min-h-11 rounded-control bg-brand px-4 font-semibold text-white">＋ Countdown</button>}</div>
       </header>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex rounded-control border border-border-subtle bg-panel p-1">{(['all', 'birthday', 'holiday', 'event'] as Filter[]).map((value) => <button key={value} onClick={() => setFilter(value)} className={`min-h-9 rounded-lg px-3 text-xs font-semibold capitalize ${filter === value ? 'bg-panel-hover text-ink' : 'text-ink-muted'}`}>{value === 'event' ? 'Events' : value}</button>)}</div>
-        <div className="flex flex-wrap gap-2 text-xs text-ink-muted"><span className="rounded-full bg-positive/10 px-3 py-1.5 text-positive">● Birthdays sync automatically</span>{(data?.enabledHolidays.length ?? 0) > 0 && <span className="rounded-full bg-info/10 px-3 py-1.5 text-info">● {data?.enabledHolidays.length} holidays enabled</span>}</div>
+        <div className="flex flex-wrap rounded-control border border-border-subtle bg-panel p-1">
+          {filters.map(({ value, label }) => (
+            <button key={value} onClick={() => setFilter(value)} aria-pressed={filter === value} className={`min-h-9 rounded-lg px-2.5 text-xs font-semibold ${filter === value ? 'bg-panel-hover text-ink' : 'text-ink-muted'}`}>{label}</button>
+          ))}
+        </div>
+        <input type="search" aria-label="Search countdowns" placeholder="Search countdowns" value={search} onChange={(event) => setSearch(event.target.value)} className="min-h-10 w-full rounded-control border border-border bg-panel px-3 text-ink sm:w-auto" />
       </div>
 
+      <p className="mb-3 text-xs text-ink-muted">Calendar birthdays and anniversaries sync automatically. Include a starting year in parentheses, like Gregory’s Birthday (2001), to show the milestone number.</p>
+
       {error && <div className="rounded-card border border-negative/30 bg-negative/10 p-5 text-negative">Could not load countdowns.</div>}
-      {!error && data && !featured && <div className="grid min-h-[360px] place-items-center rounded-card border border-dashed border-border bg-panel/50 p-8 text-center"><div><div className="mb-3 text-5xl">✨</div><h2 className="text-xl font-semibold">Nothing in this view yet</h2><p className="mt-2 text-ink-muted">Add a vacation, celebration, visit, or calendar event.</p></div></div>}
+      {!error && data && !featured && <div className="grid min-h-[360px] place-items-center rounded-card border border-dashed border-border bg-panel/50 p-8 text-center"><div><div className="mb-3 text-5xl">✨</div><h2 className="text-xl font-semibold">Nothing in this view yet</h2><p className="mt-2 text-ink-muted">Upcoming calendar events with Birthday or Anniversary in the title appear here after sync.</p></div></div>}
       {featured && <div className="grid min-h-0 flex-1 gap-[var(--dashboard-gap)] xl:grid-cols-[minmax(0,1fr)_330px]">
         <div className="flex min-h-0 flex-col gap-[var(--dashboard-gap)]">
           <button onClick={() => canManage && openEdit(featured)} className="relative min-h-[230px] overflow-hidden rounded-card border border-border-subtle bg-gradient-to-br from-[#222641] to-[#171a28] p-6 text-left shadow-xl">
@@ -146,13 +162,12 @@ export function Countdowns() {
         <aside className="hidden flex-col gap-3 rounded-card border border-border-subtle bg-panel p-4 xl:flex">
           <div><p className="text-[10px] font-bold uppercase tracking-[.14em] text-ink-faint">Home dashboard</p><h2 className="mt-1 font-semibold">Countdown card preview</h2></div>
           <div className="flex min-h-[250px] flex-col gap-3 rounded-card border border-border bg-canvas p-3"><div className="flex justify-between text-[10px] font-bold uppercase tracking-wide text-ink-faint"><span>Coming up</span><span>View all →</span></div><div className="flex flex-1 flex-col justify-between rounded-card border border-brand/20 bg-gradient-to-br from-brand/10 to-highlight/5 p-4"><div><span className="text-xs text-ink-muted">{featured.icon} {categoryLabel(featured.category)}</span><h3 className="mt-3 font-semibold">{featured.title}</h3></div><p><strong className="text-3xl">{featured.daysAway}</strong> <span className="text-ink-muted">days</span></p></div>{rest.slice(0, 2).map((item) => <div key={item.id} className="flex justify-between border-b border-border-subtle pb-2 text-xs"><span>{item.icon} {item.title}</span><b>{item.daysAway}d</b></div>)}</div>
-          <div className="rounded-control border border-info/20 bg-info/10 p-3 text-xs leading-relaxed text-ink-muted"><b className="text-info">Automatic sources</b><br />Birthdays come from family profiles. Holidays are optional. Calendar events only appear after you choose them.</div>
         </aside>
       </div>}
 
       {dialogOpen && <div className="fixed inset-0 z-[120] grid place-items-center bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialogOpen(false); }}><div role="dialog" aria-modal="true" className="w-full max-w-lg rounded-dialog border border-border bg-panel-raised p-5 shadow-2xl">
         <div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-semibold">{editingId ? 'Edit countdown' : 'New countdown'}</h2><button onClick={() => setDialogOpen(false)} className="flex h-11 w-11 items-center justify-center rounded-control text-2xl text-ink-muted">×</button></div>
-        <label className="mb-3 block"><span className="mb-1 block text-[10px] font-bold uppercase tracking-[.14em] text-ink-faint">Category</span><select value={draft.category} onChange={(event) => { const category = event.target.value as CountdownDraft['category']; setDraft({ ...draft, category, icon: defaultIcon(category), calendarEventId: '' }); }} className="min-h-12 w-full rounded-control border border-border bg-panel px-3 text-ink"><option value="event">Event</option><option value="calendar">From calendar</option><option value="birthday">Birthday</option><option value="custom">Custom</option></select></label>
+        <label className="mb-3 block"><span className="mb-1 block text-[10px] font-bold uppercase tracking-[.14em] text-ink-faint">Category</span><select value={draft.category} onChange={(event) => { const category = event.target.value as CountdownDraft['category']; setDraft({ ...draft, category, icon: defaultIcon(category), calendarEventId: '' }); }} className="min-h-12 w-full rounded-control border border-border bg-panel px-3 text-ink"><option value="event">Event</option><option value="calendar">From calendar</option><option value="birthday">Birthday</option><option value="anniversary">Anniversary</option><option value="custom">Custom</option></select></label>
         {draft.category === 'calendar' && <label className="mb-3 block"><span className="mb-1 block text-[10px] font-bold uppercase tracking-[.14em] text-ink-faint">Calendar event</span><select value={draft.calendarEventId} onChange={(event) => selectCalendarEvent(event.target.value)} className="min-h-12 w-full rounded-control border border-border bg-panel px-3 text-ink"><option value="">Choose an upcoming event…</option>{events.map((event: CalendarEvent) => <option key={event.id} value={event.id}>{event.title} · {new Date(event.startAt).toLocaleDateString()}</option>)}</select></label>}
         <label className="mb-3 block"><span className="mb-1 block text-[10px] font-bold uppercase tracking-[.14em] text-ink-faint">What are we counting down to?</span><input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} className="min-h-12 w-full rounded-control border border-border bg-panel px-3 text-ink outline-none focus:border-brand" placeholder="Summer vacation" /></label>
         <div className="grid grid-cols-[1fr_90px] gap-3"><label><span className="mb-1 block text-[10px] font-bold uppercase tracking-[.14em] text-ink-faint">Date</span><input type="date" value={draft.eventDate} onChange={(event) => setDraft({ ...draft, eventDate: event.target.value })} className="min-h-12 w-full rounded-control border border-border bg-panel px-3 text-ink" /></label><label><span className="mb-1 block text-[10px] font-bold uppercase tracking-[.14em] text-ink-faint">Icon</span><input value={draft.icon} onChange={(event) => setDraft({ ...draft, icon: event.target.value })} className="min-h-12 w-full rounded-control border border-border bg-panel px-3 text-center text-xl text-ink" /></label></div>

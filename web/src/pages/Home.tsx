@@ -22,7 +22,7 @@ export function Home() {
   const { data: countdownData } = useQuery<CountdownPayload>(
     '/api/countdowns',
     () => api.get('/api/countdowns'),
-    { staleTime: 10_000 },
+    { staleTime: 10_000, refetchInterval: 300_000 },
   );
   const [liveAccounts, setLiveAccounts] = useState<AccountWithMember[] | null>(null);
   const [now, setNow] = useState(new Date());

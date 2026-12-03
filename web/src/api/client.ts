@@ -108,7 +108,7 @@ export interface Countdown {
   id: string;
   title: string;
   eventDate: string;
-  category: 'event' | 'birthday' | 'holiday' | 'calendar' | 'custom';
+  category: 'event' | 'birthday' | 'anniversary' | 'holiday' | 'calendar' | 'custom';
   icon: string;
   calendarEventId?: string;
   daysAway: number;
