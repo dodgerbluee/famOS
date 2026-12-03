@@ -63,7 +63,7 @@ export function HorizonCelebrations({ items }: { items: Countdown[] }) {
           : item.category === 'holiday' ? 'Holiday today' : 'Happening today';
         return (
           <Link key={item.id} to="/countdowns" className="horizon-celebration" data-theme={theme}>
-            {item.avatars?.length
+            {item.category !== 'holiday' && item.avatars?.length
               ? <CountdownAvatars avatars={item.avatars} />
               : <span className="horizon-celebration-symbol"><HorizonIcon name={icon} /></span>}
             <span className="horizon-celebration-copy">

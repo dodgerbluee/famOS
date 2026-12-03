@@ -123,7 +123,7 @@ export function Calendar() {
     <div ref={containerRef} className="relative flex h-full min-h-0 flex-col overflow-hidden px-2 pt-1 sm:px-3">
       <div className={`relative mb-1.5 flex shrink-0 gap-1.5 ${stackedToolbar ? 'flex-col' : 'items-center justify-between'}`}>
         <div className="flex min-w-0 items-center gap-3">
-          <h1 className={`min-w-0 text-lg leading-tight font-bold tracking-tight text-text-bright sm:text-2xl ${viewMode === 'month' ? 'w-40 shrink-0 sm:w-52' : ''}`}>
+          <h1 className={`min-w-0 text-lg leading-tight font-bold tracking-tight text-text-bright sm:text-2xl ${viewMode === 'month' ? 'calendar-month-heading shrink-0' : ''}`}>
             {heading}
           </h1>
           <div className="flex shrink-0 items-center rounded-xl border border-border-subtle bg-surface-light/70">
