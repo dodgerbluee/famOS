@@ -84,6 +84,15 @@ export function Shell() {
                   </button>
                   {hasPermission('settings.view') && (
                     <button
+                      onClick={() => { setMenuOpen(false); navigate('/batch'); }}
+                      className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-ink hover:bg-panel-hover"
+                    >
+                      <svg aria-hidden="true" className="size-4 text-text-dim" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M4 5h16v4H4zm0 5h16v4H4zm0 5h16v4H4z" /></svg>
+                      Batch Jobs
+                    </button>
+                  )}
+                  {hasPermission('settings.view') && (
+                    <button
                       onClick={() => { setMenuOpen(false); navigate('/settings'); }}
                       className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-ink hover:bg-panel-hover transition-colors"
                     >
@@ -125,10 +134,17 @@ export function Shell() {
       <div className="horizon-bottom">
         <NavBar />
         {isHome && hasPermission('dashboard.view') && <HomelabSignal />}
-        <footer className="horizon-version text-xs text-ink-muted">
-          <span>Horizon</span>
-          <a href={GITHUB_REPO} target="_blank" rel="noopener noreferrer" className="hover:text-brand-soft">GitHub</a>
-          <a href={appVersion.url} target="_blank" rel="noopener noreferrer" title={appVersion.description} className="font-mono hover:text-brand-soft">{appVersion.label}</a>
+        <footer className="horizon-version">
+          <a href={appVersion.url} target="_blank" rel="noopener noreferrer" title={appVersion.description} className="horizon-build-link">
+            <img src="/favicon.svg" width="25" height="25" alt="" />
+            <span className="horizon-build-name">Horizon</span>
+            <code>{appVersion.label}</code>
+          </a>
+          <a href={GITHUB_REPO} target="_blank" rel="noopener noreferrer" title="Horizon on GitHub" aria-label="Horizon on GitHub" className="horizon-repo-link">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M15 22v-4a3.5 3.5 0 0 0-1-2.7c3.3-.4 6.7-1.6 6.7-7.3a5.7 5.7 0 0 0-1.5-4c.1-.4.7-1.8-.2-3.7 0 0-1.3-.4-4.2 1.5a14.6 14.6 0 0 0-7.6 0C4.3-.1 3 .3 3 .3 2.1 2.2 2.7 3.6 2.8 4a5.7 5.7 0 0 0-1.5 4c0 5.7 3.4 6.9 6.7 7.3A3.5 3.5 0 0 0 7 18v4m0-3c-3 .9-4-1.5-5-2" transform="translate(1 1) scale(.92)" />
+            </svg>
+          </a>
         </footer>
       </div>
     </div>

@@ -1,17 +1,28 @@
+import { Select } from '../components/ui/Select';
 import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type ChoreTemplate, type FamilyMember } from '../api/client';
+import { useAuth } from '../contexts/AuthContext';
+import { usePressHold } from '../hooks/usePressHold';
+import { invalidateQueriesWithPrefix } from '../lib/query';
+import { Dialog } from '../components/ui/Dialog';
+import { RecentActivity } from '../components/chores/RecentActivity';
 import { useCurrencyName } from '../hooks/useCurrencyName';
 
 export function Chores() {
+  const { user, hasPermission } = useAuth();
+  const canEdit = user?.role !== 'kiosk' && hasPermission('chores.manage');
   const [templates, setTemplates] = useState<ChoreTemplate[]>([]);
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [showForm, setShowForm] = useState(false);
+  const [onlyUnfinished, setOnlyUnfinished] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
   const currencyName = useCurrencyName();
 
   const kids = members.filter((m) => m.role === 'kid');
+  const editingTemplate = templates.find(template => template.id === editingId);
+  const closeDialog = () => { setShowForm(false); setEditingId(null); };
 
   const load = useCallback(() => {
     api.get<ChoreTemplate[]>('/api/chore-templates').then(setTemplates).catch(() => {});
@@ -22,16 +33,23 @@ export function Chores() {
 
   const handleComplete = (vikunjaTaskId: number) => {
     setActionError('');
-    api.post(`/api/tasks/${vikunjaTaskId}/complete`, {}).then(() => load()).catch((err) => setActionError(err instanceof Error ? err.message : 'Could not complete chore.'));
+    api.post(`/api/tasks/${vikunjaTaskId}/complete`, {}).then(() => { load(); invalidateQueriesWithPrefix('/api/activity'); }).catch((err) => setActionError(err instanceof Error ? err.message : 'Could not complete chore.'));
   };
 
   const handleUncomplete = (vikunjaTaskId: number) => {
     setActionError('');
-    api.post(`/api/tasks/${vikunjaTaskId}/uncomplete`, {}).then(() => load()).catch((err) => setActionError(err instanceof Error ? err.message : 'Could not update chore.'));
+    api.post(`/api/tasks/${vikunjaTaskId}/uncomplete`, {}).then(() => { load(); invalidateQueriesWithPrefix('/api/activity'); }).catch((err) => setActionError(err instanceof Error ? err.message : 'Could not update chore.'));
   };
 
-  const handleDelete = (id: string) => {
-    api.delete(`/api/chore-templates/${id}`).then(() => load()).catch(() => {});
+  const handleDelete = async (id: string) => {
+    if (!window.confirm('Remove this chore?')) return;
+    try {
+      await api.delete(`/api/chore-templates/${id}`);
+      closeDialog();
+      load();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Could not remove chore.');
+    }
   };
 
   const isCompletedBy = (tmpl: ChoreTemplate, memberId: string) =>
@@ -40,10 +58,14 @@ export function Chores() {
   const getTaskId = (tmpl: ChoreTemplate, memberId: string) =>
     tmpl.tasks?.find((t) => t.memberId === memberId)?.vikunjaTaskId;
 
-  const sharedTemplates = templates.filter((t) => t.isShared);
+  const sharedTemplates = templates.filter((template) => template.isShared && (
+    !onlyUnfinished || kids.some(kid => template.assignedMembers.includes(kid.id) && !isCompletedBy(template, kid.id))
+  ));
   const templatesByKid = kids.map((kid) => ({
     kid,
-    templates: templates.filter((t) => !t.isShared && t.assignedMembers.includes(kid.id)),
+    templates: templates.filter(template => !template.isShared && template.assignedMembers.includes(kid.id) && (
+      !onlyUnfinished || !isCompletedBy(template, kid.id)
+    )),
   }));
   const visibleCount = sharedTemplates.length + templatesByKid.reduce((n, g) => n + g.templates.length, 0);
 
@@ -54,33 +76,55 @@ export function Chores() {
           <h1 className="text-2xl font-bold text-text-bright">Chores</h1>
           <p className="text-text-dim text-sm mt-0.5">Kid chores. Add them here, or in a kid's Vikunja list. Adult to-dos live on Tasks.</p>
         </div>
-        <div className="flex gap-2">
-          <Link to="/activity" className="flex min-h-[44px] items-center rounded-xl border border-border-subtle bg-surface-light px-4 text-sm font-medium text-text-bright hover:bg-surface-lighter">Activity</Link>
+        <div className="flex flex-wrap gap-2">
           <button
-            onClick={() => { setEditingId(null); setShowForm(!showForm); }}
+            type="button"
+            aria-pressed={onlyUnfinished}
+            onClick={() => setOnlyUnfinished(value => !value)}
+            className="min-h-11 rounded-control border border-border-subtle bg-panel px-3 text-sm font-medium text-ink-muted hover:bg-panel-hover aria-pressed:border-brand/40 aria-pressed:bg-brand/15 aria-pressed:text-brand-soft"
+          >
+            Only unfinished
+          </button>
+          <Link to="/chores/activity" className="flex min-h-[44px] items-center rounded-xl border border-border-subtle bg-surface-light px-4 text-sm font-medium text-text-bright hover:bg-surface-lighter">Activity</Link>
+          {canEdit && <button
+            onClick={() => { setEditingId(null); setShowForm(true); }}
             className="bg-primary-light text-surface px-4 py-2 rounded-xl text-sm font-medium active:scale-95 transition-transform min-h-[44px] shrink-0"
           >
-            {showForm ? 'Cancel' : '+ Add Chore'}
-          </button>
+            + Add Chore
+          </button>}
         </div>
       </div>
 
       {actionError && <p className="rounded-control border border-negative/20 bg-negative/10 px-3 py-2 text-sm text-negative">{actionError}</p>}
 
-      {showForm && (
-        <ChoreForm
-          kids={kids}
-          editingTemplate={editingId ? templates.find((t) => t.id === editingId) : undefined}
-          currencyName={currencyName}
-          onSave={() => { setShowForm(false); setEditingId(null); load(); }}
-          onCancel={() => { setShowForm(false); setEditingId(null); }}
-        />
+      <RecentActivity members={kids} kind="chore" />
+
+      {showForm && (canEdit || editingTemplate) && (
+        <Dialog title={editingTemplate ? (canEdit && !editingTemplate.isAdHoc ? 'Edit chore' : 'Chore details') : 'New chore'} onClose={closeDialog}>
+          {canEdit && !editingTemplate?.isAdHoc ? (
+            <ChoreForm
+              kids={kids}
+              editingTemplate={editingTemplate}
+              currencyName={currencyName}
+              onSave={() => { closeDialog(); load(); }}
+              onCancel={closeDialog}
+              onDelete={editingTemplate ? () => handleDelete(editingTemplate.id) : undefined}
+            />
+          ) : editingTemplate && (
+            <div className="space-y-2">
+              <p className="text-lg font-semibold">{editingTemplate.icon} {editingTemplate.title}</p>
+              <p className="text-sm text-ink-muted">{kids.filter(kid => editingTemplate.assignedMembers.includes(kid.id)).map(kid => kid.name).join(', ')}</p>
+              {editingTemplate.recurrence && <p className="text-sm capitalize text-ink-muted">{editingTemplate.recurrence}</p>}
+              {editingTemplate.rewardAmount > 0 && <p className="text-sm text-positive">{(editingTemplate.rewardAmount / 100).toFixed(2)} {currencyName}</p>}
+            </div>
+          )}
+        </Dialog>
       )}
 
       {sharedTemplates.length > 0 && (
         <section>
           <h2 className="text-sm font-semibold text-text-dim uppercase tracking-wide mb-3">Everyone</h2>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,340px),1fr))] gap-2">
+          <div className="horizon-card-grid">
             {sharedTemplates.map((tmpl) => (
               <ChoreRow
                 key={tmpl.id}
@@ -92,7 +136,6 @@ export function Chores() {
                 onComplete={handleComplete}
                 onUncomplete={handleUncomplete}
                 onEdit={() => { setEditingId(tmpl.id); setShowForm(true); }}
-                onDelete={() => handleDelete(tmpl.id)}
               />
             ))}
           </div>
@@ -104,7 +147,7 @@ export function Chores() {
           <h2 className="text-sm font-semibold uppercase tracking-wide mb-3" style={{ color: kid.color }}>
             {kid.name}
           </h2>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,340px),1fr))] gap-2">
+          <div className="horizon-card-grid">
             {kidTemplates.map((tmpl) => (
               <ChoreRow
                 key={tmpl.id}
@@ -116,7 +159,6 @@ export function Chores() {
                 onComplete={handleComplete}
                 onUncomplete={handleUncomplete}
                 onEdit={() => { setEditingId(tmpl.id); setShowForm(true); }}
-                onDelete={() => handleDelete(tmpl.id)}
               />
             ))}
           </div>
@@ -124,18 +166,20 @@ export function Chores() {
       ))}
 
       {templates.length === 0 && !showForm && (
-        <p className="text-text-dim text-center py-8">No chores yet. Tap "+ Add Chore" to assign one to a kid.</p>
+        <p className="text-text-dim text-center py-8">No chores yet.</p>
       )}
 
       {templates.length > 0 && visibleCount === 0 && !showForm && (
-        <p className="text-text-dim text-center py-8">Chores exist, but none are assigned to kids. Only kid-assigned chores show on this page.</p>
+        <p className="text-text-dim text-center py-8">
+          {onlyUnfinished ? 'No unfinished chores.' : 'Chores exist, but none are assigned to kids.'}
+        </p>
       )}
     </div>
   );
 }
 
 function ChoreRow({
-  template, kids, currencyName, isCompletedBy, getTaskId, onComplete, onUncomplete, onEdit, onDelete,
+  template, kids, currencyName, isCompletedBy, getTaskId, onComplete, onUncomplete, onEdit,
 }: {
   template: ChoreTemplate;
   kids: FamilyMember[];
@@ -145,18 +189,17 @@ function ChoreRow({
   onComplete: (vikunjaTaskId: number) => void;
   onUncomplete: (vikunjaTaskId: number) => void;
   onEdit: () => void;
-  onDelete: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const hold = usePressHold(onEdit);
   const allDone = kids.length > 0 && kids.every((k) => isCompletedBy(template, k.id));
 
   return (
-    <div className={`bg-surface rounded-xl p-4 transition-colors ${allDone ? 'opacity-60' : ''}`}>
-      <div className="flex items-center gap-3">
+    <div {...hold} onContextMenu={event => { event.preventDefault(); onEdit(); }} className={`min-w-0 touch-pan-y select-none rounded-xl border border-border-subtle bg-surface p-3 transition-colors ${allDone ? 'opacity-60' : ''}`}>
+      <div className="flex flex-wrap items-center gap-2">
         <span className="text-lg">{template.icon || '📋'}</span>
         <div className="flex-1 min-w-0">
-          <p className={`text-text-bright font-medium ${allDone ? 'line-through text-text-dim' : ''}`}>{template.title}</p>
-          <div className="flex items-center gap-2 mt-0.5">
+          <button type="button" onClick={onEdit} className={`break-words text-left text-sm font-medium ${allDone ? 'line-through text-text-dim' : 'text-text-bright'}`}>{template.title}</button>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2">
             {template.recurrence && (
               <span className="text-text-dim text-[11px] capitalize">{template.recurrence}</span>
             )}
@@ -176,6 +219,8 @@ function ChoreRow({
             return (
               <button
                 key={kid.id}
+                data-skip-hold
+                aria-label={`${kid.name}: ${done ? 'Mark incomplete' : 'Mark complete'}`}
                 onClick={() => {
                   if (!taskId) return;
                   if (done) onUncomplete(taskId);
@@ -196,22 +241,7 @@ function ChoreRow({
           })}
         </div>
 
-        {!template.isAdHoc && (
-          <button
-            onClick={() => setExpanded(!expanded)}
-            className="text-text-dim hover:text-text-bright text-sm px-1 min-h-[44px] flex items-center"
-          >
-            ⋯
-          </button>
-        )}
       </div>
-
-      {expanded && !template.isAdHoc && (
-        <div className="flex items-center gap-3 mt-3 pt-3 border-t border-surface-lighter">
-          <button onClick={onEdit} className="text-primary-light text-xs font-medium min-h-[44px] flex items-center">Edit</button>
-          <button onClick={onDelete} className="text-accent-red text-xs font-medium min-h-[44px] flex items-center">Delete</button>
-        </div>
-      )}
     </div>
   );
 }
@@ -219,18 +249,19 @@ function ChoreRow({
 const CHORE_ICONS = ['📋', '🧹', '🛏️', '🧽', '🗑️', '🐕', '🍽️', '📚', '🧺', '🪴', '🚿', '🪥'];
 
 function ChoreForm({
-  kids, editingTemplate, currencyName, onSave, onCancel,
+  kids, editingTemplate, currencyName, onSave, onCancel, onDelete,
 }: {
   kids: FamilyMember[];
   editingTemplate?: ChoreTemplate;
   currencyName: string;
   onSave: () => void;
   onCancel: () => void;
+  onDelete?: () => void;
 }) {
   const [title, setTitle] = useState(editingTemplate?.title || '');
   const [icon, setIcon] = useState(editingTemplate?.icon || '📋');
   const [assignedMembers, setAssignedMembers] = useState<string[]>(
-    editingTemplate?.assignedMembers || kids.map((k) => k.id)
+    editingTemplate?.configuredMembers ?? editingTemplate?.assignedMembers ?? kids.map((k) => k.id)
   );
   const [recurrence, setRecurrence] = useState(editingTemplate?.recurrence || 'daily');
   const [rewardAmount, setRewardAmount] = useState(editingTemplate?.rewardAmount || 0);
@@ -269,8 +300,7 @@ function ChoreForm({
   };
 
   return (
-    <div className="bg-surface rounded-xl p-5 space-y-4">
-      <h3 className="text-text-bright font-semibold">{editingTemplate ? 'Edit Chore' : 'New Chore'}</h3>
+    <div className="space-y-4">
 
       <div>
         <label className="text-text-dim text-xs uppercase tracking-wide block mb-1">Title</label>
@@ -298,6 +328,11 @@ function ChoreForm({
           ))}
         </div>
       </div>
+
+      <label className="block text-sm text-ink-muted">
+        Custom emoji
+        <input value={icon} onChange={event => setIcon(event.target.value)} className="ml-2 w-20 rounded-control bg-panel-raised px-2 py-1" />
+      </label>
 
       <div>
         <label className="text-text-dim text-xs uppercase tracking-wide block mb-1">Assign To</label>
@@ -330,7 +365,7 @@ function ChoreForm({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label className="text-text-dim text-xs uppercase tracking-wide block mb-1">Frequency</label>
-          <select
+          <Select
             value={recurrence}
             onChange={(e) => setRecurrence(e.target.value)}
             className="w-full bg-surface-light text-text-bright rounded-lg px-3 py-2 text-sm outline-none min-h-[44px]"
@@ -338,7 +373,7 @@ function ChoreForm({
             <option value="daily">Daily</option>
             <option value="weekly">Weekly</option>
             <option value="once">One-time</option>
-          </select>
+          </Select>
         </div>
         <div>
           <label className="text-text-dim text-xs uppercase tracking-wide block mb-1">Reward ({currencyName})</label>
@@ -366,6 +401,7 @@ function ChoreForm({
           {saving ? 'Saving...' : editingTemplate ? 'Update' : 'Create'}
         </button>
         <button onClick={onCancel} className="text-text-dim text-sm font-medium min-h-[44px]">Cancel</button>
+        {onDelete && <button onClick={onDelete} disabled={saving} className="ms-auto min-h-11 text-sm text-negative">Remove chore</button>}
       </div>
     </div>
   );

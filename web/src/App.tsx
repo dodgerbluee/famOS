@@ -177,7 +177,9 @@ export default function App() {
                 <Route path="/homelab" element={<Homelab />} />
                 <Route path="/chores" element={<Chores />} />
                 <Route path="/tasks" element={<Tasks />} />
-                <Route path="/activity" element={<Activity />} />
+                <Route path="/chores/activity" element={<Activity key="chores" kind="chore" />} />
+                <Route path="/tasks/activity" element={<Activity key="tasks" kind="task" />} />
+                <Route path="/activity" element={<Navigate to="/chores/activity" replace />} />
                 <Route path="/notes" element={<Notes />} />
                 <Route path="/countdowns" element={<Countdowns />} />
                 <Route path="/batch" element={<BatchProcesses />} />

@@ -532,6 +532,20 @@ func (s *VikunjaService) GetCompletedTasks(ctx context.Context, projectID int64)
 	return tasks, nil
 }
 
+func (s *VikunjaService) UpdateChoreTask(ctx context.Context, taskID int64, title string, repeatAfter int64) error {
+	resp, err := s.doRequest(ctx, http.MethodPost, fmt.Sprintf("/api/v1/tasks/%d", taskID), map[string]any{
+		"title": title, "repeat_after": repeatAfter,
+	})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("Vikunja returned %d while updating the chore", resp.StatusCode)
+	}
+	return nil
+}
+
 func (s *VikunjaService) SetTaskDone(ctx context.Context, taskID int64, done bool) error {
 	resp, err := s.doRequest(ctx, http.MethodPost, fmt.Sprintf("/api/v1/tasks/%d", taskID), map[string]any{"done": done})
 	if err != nil {

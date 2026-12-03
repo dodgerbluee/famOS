@@ -2,8 +2,10 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/service"
 )
 
@@ -58,9 +60,19 @@ func (h *ChoreTemplatesHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tmpl, err := h.svc.UpdateTemplate(r.Context(), id, req)
+	req.Title = strings.TrimSpace(req.Title)
+	if req.Title == "" || len(req.AssignedMembers) == 0 {
+		writeError(w, http.StatusBadRequest, "a title and at least one assigned kid are required")
+		return
+	}
+	user := auth.UserFromContext(r.Context())
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	tmpl, err := h.svc.UpdateTemplate(r.Context(), id, user.FamilyID, req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to update chore template")
+		writeError(w, http.StatusBadRequest, "failed to update chore: "+err.Error())
 		return
 	}
 

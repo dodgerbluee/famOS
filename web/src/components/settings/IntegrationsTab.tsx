@@ -1,3 +1,5 @@
+import { Dialog } from '../ui/Dialog';
+import { Select } from '../ui/Select';
 import { useEffect, useState } from 'react';
 import { api, type Camera } from '../../api/client';
 import { AIProviderSettings } from './AIProviderSettings';
@@ -36,6 +38,8 @@ function parseCameraFitModes(raw: string): Record<string, 'cover' | 'contain'> {
 
 export function IntegrationsTab() {
   const currencyName = useCurrencyName();
+  const [adding, setAdding] = useState(false);
+  const [addType, setAddType] = useState<Section>('frigate');
   const [active, setActive] = useState<Section>('family');
   const [familyName, setFamilyName] = useState('');
   const [currencyNameOverride, setCurrencyNameOverride] = useState('');
@@ -249,8 +253,8 @@ export function IntegrationsTab() {
     }
   };
 
-  const renderContent = () => {
-    switch (active) {
+  const renderContent = (section = active) => {
+    switch (section) {
       case 'family':
         return (
           <div className="space-y-4">
@@ -272,7 +276,7 @@ export function IntegrationsTab() {
       case 'sanders-cash':
         return (
           <div className="space-y-4">
-            <h3 className="text-lg font-semibold text-text-bright">Award Presets</h3>
+            <h3 className="text-lg font-semibold text-text-bright">Quick Rewards</h3>
             <p className="text-text-dim text-sm">Configure quick-select reasons and their default amounts for the Award modal.</p>
             <div className="space-y-2">
               {cashPresets.map((preset, i) => (
@@ -318,9 +322,9 @@ export function IntegrationsTab() {
               onClick={() => setCashPresets([...cashPresets, { reason: '', amount: 500 }])}
               className="text-primary-light text-sm font-medium min-h-[44px]"
             >
-              + Add Preset
+              + Add Reward
             </button>
-            {saveBtn(saveCashPresets, cashSaving, cashSaved, 'Save Presets')}
+            {saveBtn(saveCashPresets, cashSaving, cashSaved, 'Save Rewards')}
           </div>
         );
 
@@ -563,6 +567,23 @@ export function IntegrationsTab() {
 
   return (
     <div className="bg-surface rounded-2xl overflow-hidden">
+      <div className="flex items-center justify-between gap-3 border-b border-border-subtle p-3">
+        <h2 className="font-semibold text-ink">Integrations</h2>
+        <button type="button" onClick={() => setAdding(true)} className="min-h-11 rounded-control bg-primary-light px-4 text-sm font-medium text-surface">+ Add Integration</button>
+      </div>
+      {adding && (
+        <Dialog title="Add integration" onClose={() => { setAdding(false); setActive(addType); }}>
+          <label className="mb-4 block text-sm text-ink-muted">
+            Service
+            <Select value={addType} onChange={event => setAddType(event.target.value as Section)} className="mt-1 w-full px-3">
+              {SECTIONS.filter(section => section.id !== 'family' && section.id !== 'sanders-cash').map(section => (
+                <option key={section.id} value={section.id}>{section.label}</option>
+              ))}
+            </Select>
+          </label>
+          {renderContent(addType)}
+        </Dialog>
+      )}
       <div className="flex flex-col md:grid md:grid-cols-[12rem_1fr]">
         <nav className="flex md:flex-col gap-1 p-2 md:p-3 md:border-r border-b md:border-b-0 border-surface-lighter overflow-x-auto md:overflow-x-visible">
           {SECTIONS.map((s) => (
