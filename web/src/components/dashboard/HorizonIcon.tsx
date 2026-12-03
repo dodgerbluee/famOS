@@ -29,7 +29,7 @@ const icons = {
 
 export function HorizonIcon({ name }: { name: keyof typeof icons }) {
   return (
-    <svg aria-hidden="true" className="horizon-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg aria-hidden="true" className="horizon-icon" data-icon={name} width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       {icons[name]}
     </svg>
   );

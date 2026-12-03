@@ -893,3 +893,19 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
       hsl(360 100% var(--wheel-lightness))
     );
 }
+
+.weather-forecast {
+  background: linear-gradient(145deg, #101e30, #0b1624);
+}
+.weather-forecast-icon { color: #b5c5d7; }
+.weather-forecast-icon .horizon-icon { width: 1.375rem; height: 1.375rem; }
+.weather-forecast-icon [data-icon="sun"],
+.weather-forecast-icon [data-icon="partlyCloudy"] { color: #f3ce8b; }
+.weather-forecast-icon [data-icon="rain"] { color: #83caef; }
+.weather-forecast-icon [data-icon="storm"] { color: #c8b1fa; }
+.weather-forecast-icon [data-icon="snow"] { color: #d9eafd; }
+.weather-forecast-low { color: #afc6df; }
+.weather-forecast-high { color: #f4cb9c; }
+.weather-forecast-precip { color: #86d2f4; }
+.weather-forecast-track { background-color: #26374c; }
+.weather-forecast-range { background: linear-gradient(90deg, #74a9d3, #a59ad3, #e7b982); }
