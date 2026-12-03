@@ -967,3 +967,12 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 @media (min-width: 60rem) {
   .horizon-card-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+.weather-current-icon .horizon-icon { width: 2rem; height: 2rem; }
+.weather-hourly {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(3.55rem, 1fr);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}

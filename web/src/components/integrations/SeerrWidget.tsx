@@ -1,80 +1,57 @@
 import { api, type SeerrStatus } from '../../api/client';
+import { Surface } from '../layout/Page';
 import { useQuery } from '../../lib/query';
 
-interface SeerrWidgetProps {
-  compact?: boolean;
-}
-
-export function SeerrWidget({ compact }: SeerrWidgetProps) {
-  const { data: status, error: queryError } = useQuery<SeerrStatus>(
-    '/api/seerr/requests',
-    () => api.get<SeerrStatus>('/api/seerr/requests'),
-    { refetchInterval: 60_000 },
-  );
-  const error = queryError?.message ?? null;
-
-  if (error) {
-    return (
-      <div>
-        <h2 className="text-lg font-semibold text-text-bright mb-2">Media Requests</h2>
-        <p className="text-text-dim text-sm">{error}</p>
-      </div>
-    );
-  }
-
-  if (!status) {
-    return (
-      <div>
-        <h2 className="text-lg font-semibold text-text-bright mb-2">Media Requests</h2>
-        <p className="text-text-dim text-sm">Loading...</p>
-      </div>
-    );
-  }
-
-  const pills = (size: 'xs' | 'sm') => (
-    <div className={`flex ${size === 'xs' ? 'flex-col items-start gap-1.5' : 'flex-wrap items-center gap-3'}`}>
-      <span className={`text-${size} font-semibold px-2.5 py-1 rounded-full ${status.pending > 0 ? 'bg-accent-pink/20 text-accent-pink' : 'bg-surface-lighter text-text-dim'}`}>
-        {status.pending} Pending
-      </span>
-      <span className={`bg-surface-lighter text-text-dim text-${size} font-semibold px-2.5 py-1 rounded-full`}>
-        {status.approved} Approved
-      </span>
-    </div>
-  );
-
-  const pendingList = status.pendingItems && status.pendingItems.length > 0 && (
-    <div className="mt-2 space-y-1.5">
-      {status.pendingItems.map((item, i) => (
-        <div key={i} className="flex items-center gap-2">
-          <span className="text-xs">{item.mediaType === 'movie' ? '🎬' : '📺'}</span>
-          <span className="text-text-bright text-sm truncate flex-1">{item.title}</span>
-          <span className="text-text-dim text-xs shrink-0">{item.requestedBy}</span>
-        </div>
-      ))}
-    </div>
-  );
-
-  if (compact) {
-    return (
-      <div>
-        <div className="flex items-center gap-2 mb-3">
-          <h2 className="text-lg font-semibold text-text-bright">Media Requests</h2>
-          {status.pending > 0 && (
-            <span className="w-2 h-2 rounded-full bg-accent-pink animate-pulse" />
-          )}
-        </div>
-        {pills('xs')}
-        {pendingList}
-      </div>
-    );
-  }
+export function SeerrWidget() {
+  const { data, error } = useQuery<SeerrStatus>('/api/seerr/requests', () => api.get('/api/seerr/requests'), { refetchInterval: 60_000 });
 
   return (
-    <div className="space-y-3">
-      <h2 className="text-lg font-semibold text-text-bright">Media Requests</h2>
-      {status.total !== undefined && <p className="text-sm text-ink-muted"><strong className="text-2xl font-bold text-ink">{status.total}</strong> total requests</p>}
-      {pills('sm')}
-      {pendingList}
-    </div>
+    <Surface className="min-w-0 overflow-hidden">
+      <header className="space-y-4 p-4 sm:p-5">
+        <h2 className="text-xl font-semibold text-ink">Media requests</h2>
+        {error ? <p role="status" className="text-sm text-ink-muted">{error.message}</p> : !data ? (
+          <p role="status" className="text-sm text-ink-muted">Checking requests…</p>
+        ) : (
+          <dl className={`grid divide-x divide-border-subtle rounded-control border border-border-subtle bg-canvas/55 ${data.total === undefined ? 'grid-cols-2' : 'grid-cols-3'}`}>
+            <div className="px-2.5 py-2 sm:px-4">
+              <dt className="text-xs text-ink-muted">Pending</dt>
+              <dd className={`text-2xl font-semibold tabular-nums ${data.pending > 0 ? 'text-highlight' : 'text-ink'}`}>{data.pending}</dd>
+            </div>
+            <div className="px-2.5 py-2 sm:px-4">
+              <dt className="text-xs text-ink-muted">Approved</dt>
+              <dd className="text-2xl font-semibold tabular-nums text-ink">{data.approved}</dd>
+            </div>
+            {data.total !== undefined && (
+              <div className="px-2.5 py-2 sm:px-4">
+                <dt className="text-xs text-ink-muted">Total</dt>
+                <dd className="text-2xl font-semibold tabular-nums text-ink">{data.total}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+      </header>
+      {!error && data && (
+        <>
+          <h3 className="border-y border-border-subtle bg-panel-raised/45 px-4 py-3 text-xs font-semibold text-ink-muted sm:px-5">Pending requests</h3>
+          {data.pendingItems?.length ? (
+            <ul className="divide-y divide-border-subtle">
+              {data.pendingItems.map((item, index) => (
+                <li key={`${item.title}:${index}`} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
+                  <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-highlight/10 text-highlight">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                      {item.mediaType === 'movie' ? <path d="M4 10h16v10H4zM4 10l-1-4 15-4 1 4-15 4m4-5 3 3m2-4 3 3" /> : <path d="M3 6h18v12H3zM8 22h8m-4-4v4" />}
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-medium text-ink">{item.title}</p>
+                    <p className="break-words text-xs text-ink-muted">{item.requestedBy || (item.mediaType === 'movie' ? 'Movie' : 'Series')}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="p-4 text-sm text-ink-muted sm:px-5">{data.pending ? 'Request details are unavailable.' : 'No requests are waiting for approval.'}</p>}
+        </>
+      )}
+    </Surface>
   );
 }
