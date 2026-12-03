@@ -104,6 +104,20 @@ export interface FamilyNote {
   updatedAt: string;
 }
 
+export interface CountdownAvatar {
+  name: string;
+  photoUrl: string;
+}
+
+export interface CountdownPerson {
+  id: string;
+  name: string;
+  nicknames: string[];
+  memberId: string;
+  photoUrl: string;
+  memberAvatarUrl: string;
+}
+
 export interface Countdown {
   id: string;
   title: string;
@@ -113,6 +127,7 @@ export interface Countdown {
   calendarEventId?: string;
   daysAway: number;
   automatic: boolean;
+  avatars?: CountdownAvatar[];
 }
 
 export interface CountdownPayload {

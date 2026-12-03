@@ -192,14 +192,15 @@ func (h *FamilyBoardHandler) writeNote(w http.ResponseWriter, id, familyID strin
 }
 
 type Countdown struct {
-	ID              string `json:"id"`
-	Title           string `json:"title"`
-	EventDate       string `json:"eventDate"`
-	Category        string `json:"category"`
-	Icon            string `json:"icon"`
-	CalendarEventID string `json:"calendarEventId,omitempty"`
-	DaysAway        int    `json:"daysAway"`
-	Automatic       bool   `json:"automatic"`
+	ID              string            `json:"id"`
+	Title           string            `json:"title"`
+	EventDate       string            `json:"eventDate"`
+	Category        string            `json:"category"`
+	Icon            string            `json:"icon"`
+	CalendarEventID string            `json:"calendarEventId,omitempty"`
+	DaysAway        int               `json:"daysAway"`
+	Automatic       bool              `json:"automatic"`
+	Avatars         []CountdownAvatar `json:"avatars,omitempty"`
 }
 
 type countdownRequest struct {
@@ -302,6 +303,7 @@ func (h *FamilyBoardHandler) ListCountdowns(w http.ResponseWriter, r *http.Reque
 		}
 		return result[i].EventDate < result[j].EventDate
 	})
+	h.attachCountdownAvatars(user.FamilyID, result)
 	writeJSON(w, http.StatusOK, countdownResponse{Countdowns: result, EnabledHoliday: enabled})
 }
 

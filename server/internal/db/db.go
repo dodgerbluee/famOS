@@ -467,6 +467,16 @@ CREATE TABLE IF NOT EXISTS family_note_assignees (
 CREATE INDEX IF NOT EXISTS idx_family_notes_family_updated
 	ON family_notes(family_id, archived, updated_at DESC);
 
+CREATE TABLE IF NOT EXISTS countdown_people (
+	id TEXT PRIMARY KEY,
+	family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+	member_id TEXT REFERENCES family_members(id) ON DELETE SET NULL,
+	name TEXT NOT NULL,
+	nicknames TEXT NOT NULL DEFAULT '[]',
+	photo_url TEXT NOT NULL DEFAULT '',
+	UNIQUE(family_id, member_id)
+);
+
 CREATE TABLE IF NOT EXISTS family_countdowns (
 	id TEXT PRIMARY KEY,
 	family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,

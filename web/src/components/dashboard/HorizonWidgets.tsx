@@ -11,6 +11,7 @@ import {
   type VikunjaTaskSimple,
   type WeatherData,
 } from '../../api/client';
+import { CountdownAvatars } from './CountdownAvatars';
 import { HorizonIcon, HorizonWeatherIcon } from './HorizonIcon';
 import { useAuth } from '../../contexts/AuthContext';
 import { eventSpansDate } from '../../lib/calendar';
@@ -155,7 +156,9 @@ export function HorizonCountdowns({ items }: { items: Countdown[] }) {
     <button onClick={() => navigate('/countdowns')} className="horizon-countdowns">
       {items.slice(0, 3).map((item) => (
         <span key={item.id}>
-          <i className="horizon-emoji" aria-hidden="true">{item.icon || '✨'}</i>
+          {item.avatars?.length
+            ? <CountdownAvatars avatars={item.avatars} size="small" />
+            : <i className="horizon-emoji" aria-hidden="true">{item.icon || '✨'}</i>}
           <strong>{item.daysAway}</strong>
           <small title={item.title}>{item.title}</small>
         </span>

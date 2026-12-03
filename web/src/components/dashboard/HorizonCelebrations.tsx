@@ -2,6 +2,7 @@ import { useSyncExternalStore, type ComponentProps, type CSSProperties } from 'r
 import { Link, useLocation } from 'react-router-dom';
 import type { Countdown } from '../../api/client';
 import { useIdle } from '../../contexts/IdleContext';
+import { CountdownAvatars } from './CountdownAvatars';
 import { HorizonIcon } from './HorizonIcon';
 
 type IconName = ComponentProps<typeof HorizonIcon>['name'];
@@ -55,7 +56,9 @@ export function HorizonCelebrations({ items }: { items: Countdown[] }) {
           : item.category === 'holiday' ? 'Holiday today' : 'Happening today';
         return (
           <Link key={item.id} to="/countdowns" className="horizon-celebration" data-theme={theme}>
-            <span className="horizon-celebration-symbol"><HorizonIcon name={icon} /></span>
+            {item.avatars?.length
+              ? <CountdownAvatars avatars={item.avatars} />
+              : <span className="horizon-celebration-symbol"><HorizonIcon name={icon} /></span>}
             <span className="horizon-celebration-copy">
               <small>{label}</small>
               <strong>{item.title}</strong>

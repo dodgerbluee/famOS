@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { FriendsAndFamilyTab } from '../components/settings/FriendsAndFamilyTab';
 import { FamilyTab } from '../components/settings/FamilyTab';
 import { SourceManager } from '../components/calendar/SourceManager';
 import { IntegrationsTab } from '../components/settings/IntegrationsTab';
@@ -8,7 +9,7 @@ import { InvitesTab } from '../components/settings/InvitesTab';
 import { KiosksTab } from '../components/settings/KiosksTab';
 import { SsoTab } from '../components/settings/SsoTab';
 
-type Tab = 'family' | 'kiosks' | 'calendars' | 'integrations' | 'invites' | 'sso';
+type Tab = 'family' | 'friends-family' | 'kiosks' | 'calendars' | 'integrations' | 'invites' | 'sso';
 
 export function Settings() {
   const { hasPermission } = useAuth();
@@ -16,6 +17,7 @@ export function Settings() {
 
   const tabs: { id: Tab; label: string; permission: string }[] = [
     { id: 'family', label: 'Family', permission: 'settings.view' },
+    { id: 'friends-family', label: 'Friends and Family', permission: 'family.manage' },
     { id: 'kiosks', label: 'Kiosks', permission: 'family.manage' },
     { id: 'sso', label: 'SSO', permission: 'settings.edit' },
     { id: 'invites', label: 'Invites', permission: 'invites.manage' },
@@ -59,6 +61,7 @@ export function Settings() {
 
         <div className="min-w-0">
           {activeTab === 'family' && <FamilyTab />}
+          {activeTab === 'friends-family' && <FriendsAndFamilyTab />}
           {activeTab === 'kiosks' && <KiosksTab />}
           {activeTab === 'sso' && <SsoTab />}
           {activeTab === 'invites' && <InvitesTab />}

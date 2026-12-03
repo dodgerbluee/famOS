@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { api, type CalendarEvent, type Countdown, type CountdownPayload, type DashboardPayload } from '../api/client';
+import { CountdownAvatars } from '../components/dashboard/CountdownAvatars';
 import { useAuth } from '../contexts/AuthContext';
 import { invalidateQuery, useQuery } from '../lib/query';
 import { getDateKey, useTimezone } from '../lib/timezone';
@@ -218,7 +219,9 @@ function CountdownCard({ countdown, nextLabel, onEdit }: { countdown: Countdown;
   const content = (
     <>
       <span className="flex items-center gap-2 text-xs font-semibold text-ink-muted">
-        <span className="text-xl" aria-hidden="true">{countdown.icon || defaultIcon(countdown.category)}</span>
+        {countdown.avatars?.length
+          ? <CountdownAvatars avatars={countdown.avatars} />
+          : <span className="text-xl" aria-hidden="true">{countdown.icon || defaultIcon(countdown.category)}</span>}
         {nextLabel ?? categoryLabel(countdown.category)}
       </span>
       <span className="flex-1">
