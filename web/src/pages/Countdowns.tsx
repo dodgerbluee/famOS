@@ -243,7 +243,7 @@ function CountdownCard({ countdown, nextLabel, onEdit }: { countdown: Countdown;
   const content = (
     <>
       <span className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs font-semibold text-ink-muted">
-        {countdown.avatars?.length
+        {countdown.category !== 'holiday' && countdown.avatars?.length
           ? <CountdownAvatars avatars={countdown.avatars} size="large" />
           : <span className="text-xl" aria-hidden="true">{countdown.icon || defaultIcon(countdown.category)}</span>}
         {nextLabel ?? categoryLabel(countdown.category)}
