@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, type CountdownPerson, type FamilyMember } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { invalidateQuery, useQuery } from '../../lib/query';
+import { AvatarPhotoPicker } from './AvatarPhotoPicker';
 
 const directoryPath = '/api/friends-and-family';
 const fieldClass = 'mt-1 block w-full rounded-control border border-border bg-canvas px-3 py-2 text-ink';
@@ -153,15 +154,10 @@ function PersonForm({ person, members, onCancel, onSaved }: {
           </label>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <PersonPhoto url={preview} name={name} />
-          <label className="min-w-0 text-sm font-medium text-ink">
-            Photo
-            <input type="file" accept="image/*" className="mt-1 block w-full text-xs text-ink-muted file:mr-2 file:rounded-control file:border-0 file:bg-panel-hover file:px-3 file:py-1.5 file:text-ink" onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = '';
-              if (file) setPhoto({ file, preview: URL.createObjectURL(file) });
-            }} />
-          </label>
+          <AvatarPhotoPicker onCropped={(file) => setPhoto({ file, preview: URL.createObjectURL(file) })}>
+            <PersonPhoto url={preview} name={name} />
+          </AvatarPhotoPicker>
+          <span className="text-sm font-medium text-ink">Photo</span>
           {(photo || photoUrl) && <button type="button" onClick={() => { setPhoto(undefined); setPhotoUrl(''); }} className="min-h-10 text-sm text-negative">Remove uploaded photo</button>}
         </div>
         {memberId && <p className="text-xs text-ink-muted">Uses their profile photo unless you upload a different one.</p>}
