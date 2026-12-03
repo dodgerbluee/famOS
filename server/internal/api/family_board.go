@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -12,14 +13,16 @@ import (
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/service"
 )
 
 const maxDrawingBytes = 2 << 20
 
 type FamilyBoardHandler struct {
-	db  *db.DB
-	hub *Hub
-	loc *time.Location
+	db       *db.DB
+	hub      *Hub
+	loc      *time.Location
+	calendar *service.CalendarService
 }
 
 type FamilyNote struct {
@@ -284,6 +287,9 @@ func (h *FamilyBoardHandler) ListCountdowns(w http.ResponseWriter, r *http.Reque
 		}
 		memberRows.Close()
 	}
+	if auth.HasPermission(user, "calendar.view") {
+		result = h.appendCalendarCountdowns(result, now)
+	}
 	enabled := h.enabledHolidays(user.FamilyID)
 	for _, key := range enabled {
 		if holiday, ok := holidayCountdown(key, now, h.loc); ok {
@@ -297,6 +303,98 @@ func (h *FamilyBoardHandler) ListCountdowns(w http.ResponseWriter, r *http.Reque
 		return result[i].EventDate < result[j].EventDate
 	})
 	writeJSON(w, http.StatusOK, countdownResponse{Countdowns: result, EnabledHoliday: enabled})
+}
+
+var (
+	calendarMilestone = regexp.MustCompile(`(?i)\b(birthday|anniversary)\b`)
+	milestoneYear     = regexp.MustCompile(`\s*\(([0-9]{4})\)`)
+	milestoneOrdinal  = regexp.MustCompile(`(?i)\b[0-9]+(?:st|nd|rd|th)\s+$`)
+)
+
+func (h *FamilyBoardHandler) appendCalendarCountdowns(result []Countdown, now time.Time) []Countdown {
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, h.loc)
+	end := today.AddDate(1, 0, 0)
+	events, err := h.calendar.GetEvents(today, end)
+	if err != nil {
+		return result
+	}
+
+	linked := make(map[string]bool)
+	for _, item := range result {
+		if item.CalendarEventID != "" {
+			linked[item.CalendarEventID] = true
+		}
+	}
+	for _, event := range events {
+		if linked[event.ID] {
+			continue
+		}
+		start, err := time.Parse(time.RFC3339, event.StartAt)
+		if err != nil {
+			continue
+		}
+		// The calendar service has already normalized all-day events to the
+		// household's civil date. Timed events must use that timezone too.
+		start = start.In(h.loc)
+		if start.Before(today) || !start.Before(end) {
+			continue
+		}
+		title, category, icon := calendarMilestoneTitle(event.Title, start.Year())
+		if category == "" {
+			continue
+		}
+		result = append(result, Countdown{
+			ID: "calendar:" + event.ID, CalendarEventID: event.ID,
+			Title: title, Category: category, Icon: icon,
+			EventDate: start.Format("2006-01-02"), DaysAway: daysBetween(today, start), Automatic: true,
+		})
+	}
+	return result
+}
+
+func calendarMilestoneTitle(title string, eventYear int) (string, string, string) {
+	title = strings.TrimSpace(title)
+	match := calendarMilestone.FindStringIndex(title)
+	if match == nil {
+		return "", "", ""
+	}
+	category := strings.ToLower(title[match[0]:match[1]])
+	label, icon := "Birthday", "🎂"
+	if category == "anniversary" {
+		label, icon = "Anniversary", "💍"
+	}
+	year := milestoneYear.FindStringSubmatchIndex(title)
+	if year == nil {
+		return title, category, icon
+	}
+	start, err := time.Parse("2006", title[year[2]:year[3]])
+	if err != nil || start.Year() <= 0 || start.Year() >= eventYear {
+		return title, category, icon
+	}
+
+	title = strings.TrimSpace(title[:year[0]] + title[year[1]:])
+	match = calendarMilestone.FindStringIndex(title)
+	prefix := milestoneOrdinal.ReplaceAllString(title[:match[0]], "")
+	title = prefix + ordinal(eventYear-start.Year()) + " " + label + title[match[1]:]
+	if !strings.HasSuffix(title, "!") && !strings.HasSuffix(title, "?") && !strings.HasSuffix(title, ".") {
+		title += "!"
+	}
+	return title, category, icon
+}
+
+func ordinal(value int) string {
+	suffix := "th"
+	if value%100 < 11 || value%100 > 13 {
+		switch value % 10 {
+		case 1:
+			suffix = "st"
+		case 2:
+			suffix = "nd"
+		case 3:
+			suffix = "rd"
+		}
+	}
+	return itoa(value) + suffix
 }
 
 func itoa(value int) string {
@@ -367,7 +465,7 @@ func validCountdown(req countdownRequest, loc *time.Location) bool {
 		return false
 	}
 	switch req.Category {
-	case "event", "birthday", "holiday", "calendar", "custom":
+	case "event", "birthday", "anniversary", "holiday", "calendar", "custom":
 		return true
 	}
 	return false

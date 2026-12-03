@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/auth"
@@ -170,5 +171,62 @@ func TestFamilyTimersPersistAndStayFamilyScoped(t *testing.T) {
 	var otherTimers []FamilyTimer
 	if err := json.Unmarshal(otherList.Body.Bytes(), &otherTimers); err != nil || len(otherTimers) != 0 {
 		t.Fatalf("other family timers = %#v, err=%v", otherTimers, err)
+	}
+}
+
+func TestCalendarMilestonesFollowCalendarChanges(t *testing.T) {
+	router, database := buildTestRouter(t)
+	familyID := uuid.NewString()
+	if _, err := database.Exec(`INSERT INTO families(id, name) VALUES (?, 'Family')`, familyID); err != nil {
+		t.Fatal(err)
+	}
+	session := boardSession(t, database, familyID, "parent")
+	if _, err := database.Exec(`INSERT INTO calendar_sources(id, name, type, url, color)
+		VALUES ('source', 'Family Calendar', 'local', '', '#59d8ff')`); err != nil {
+		t.Fatal(err)
+	}
+
+	upcoming := time.Now().UTC().AddDate(0, 1, 0)
+	putEvent := func(id, title string, start time.Time, recurrence string) {
+		t.Helper()
+		start = time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
+		if _, err := database.Exec(`INSERT INTO calendar_events
+			(id, source_id, external_id, title, start_at, end_at, all_day, recurrence_rule)
+			VALUES (?, 'source', ?, ?, ?, ?, TRUE, ?)
+			ON CONFLICT (id) DO UPDATE SET title = excluded.title`,
+			id, id, title, start.Format(time.RFC3339), start.AddDate(0, 0, 1).Format(time.RFC3339), recurrence); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func() map[string]Countdown {
+		t.Helper()
+		response := boardRequest(t, router, session, http.MethodGet, "/api/countdowns", nil)
+		var payload countdownResponse
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &payload) != nil {
+			t.Fatalf("GET countdowns: %d %s", response.Code, response.Body.String())
+		}
+		result := make(map[string]Countdown)
+		for _, item := range payload.Countdowns {
+			if item.CalendarEventID != "" {
+				result[item.Title] = item
+			}
+		}
+		return result
+	}
+
+	born := itoa(upcoming.Year() - 5)
+	putEvent("birthday", "Gregory's birthday ("+born+")", upcoming.AddDate(-5, 0, 0), "FREQ=YEARLY")
+	putEvent("ordinary", "Dentist", upcoming, "")
+	birthday := list()
+	if item := birthday["Gregory's 5th Birthday!"]; len(birthday) != 1 || !item.Automatic || item.Category != "birthday" || item.EventDate != upcoming.Format("2006-01-02") {
+		t.Fatalf("calendar birthdays = %+v", birthday)
+	}
+
+	putEvent("anniversary", "Wedding ANNIVERSARY ("+itoa(upcoming.Year()-11)+")", upcoming, "")
+	putEvent("birthday", "Family gathering", upcoming.AddDate(-5, 0, 0), "FREQ=YEARLY")
+	putEvent("no-year", "Mia's Birthday", upcoming, "")
+	updated := list()
+	if item := updated["Wedding 11th Anniversary!"]; len(updated) != 2 || item.Category != "anniversary" || updated["Mia's Birthday"].Category != "birthday" {
+		t.Fatalf("updated milestones = %+v", updated)
 	}
 }
