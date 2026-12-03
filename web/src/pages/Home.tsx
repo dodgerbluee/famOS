@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, type AccountWithMember, type CalendarEvent, type CountdownPayload, type DashboardPayload } from '../api/client';
 import { HorizonCelebrations } from '../components/dashboard/HorizonCelebrations';
 import { HorizonIcon } from '../components/dashboard/HorizonIcon';
@@ -124,7 +124,7 @@ export function Home() {
               <CashStream accounts={accounts} onOpen={() => navigate('/sanders-cash')} />
             </div>
             <div>
-              <div className="fixed-horizon-heading"><h2>Coming up</h2><button onClick={() => navigate('/countdowns')}>View all</button></div>
+              <div className="fixed-horizon-heading"><h2>Coming Up</h2><Link to="/countdowns" aria-label="View all countdowns">View All</Link></div>
               <HorizonCountdowns items={upcoming} />
             </div>
           </div>

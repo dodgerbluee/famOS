@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   api,
   memberTasksPath,
@@ -11,7 +11,8 @@ import {
   type VikunjaTaskSimple,
   type WeatherData,
 } from '../../api/client';
-import { CountdownAvatars } from './CountdownAvatars';
+import { CountdownBannerCard } from '../countdowns/CountdownBannerCard';
+import { compareCountdownDates } from '../../lib/countdowns';
 import { HorizonIcon, HorizonWeatherIcon } from './HorizonIcon';
 import { useAuth } from '../../contexts/AuthContext';
 import { eventSpansDate } from '../../lib/calendar';
@@ -158,20 +159,15 @@ export function FamilyProgressWidget({ members, templates, todayKey }: { members
 }
 
 export function HorizonCountdowns({ items }: { items: Countdown[] }) {
-  const navigate = useNavigate();
-  if (items.length === 0) return <button onClick={() => navigate('/countdowns')} className="horizon-empty-state w-full text-left"><span className="horizon-empty-icon"><HorizonIcon name="milestone" /></span><div><b>No countdowns yet</b><p>Birthdays, anniversaries, and selected events will appear here.</p></div></button>;
+  if (items.length === 0) {
+    return <Link to="/countdowns" className="horizon-empty-state w-full text-left"><span className="horizon-empty-icon"><HorizonIcon name="milestone" /></span><span><b>No countdowns yet</b><span className="block text-xs text-ink-muted">Birthdays, anniversaries, and selected events will appear here.</span></span></Link>;
+  }
   return (
-    <button onClick={() => navigate('/countdowns')} className="horizon-countdowns">
-      {items.slice(0, 3).map((item) => (
-        <span key={item.id}>
-          {item.category !== 'holiday' && item.avatars?.length
-            ? <CountdownAvatars avatars={item.avatars} size="small" />
-            : <i className="horizon-emoji" aria-hidden="true">{item.icon || '✨'}</i>}
-          <strong>{item.daysAway}</strong>
-          <small title={item.title}>{item.title}</small>
-        </span>
+    <div className="horizon-countdowns">
+      {[...items].sort(compareCountdownDates).slice(0, 3).map(item => (
+        <CountdownBannerCard key={item.id} countdown={item} compact to="/countdowns" />
       ))}
-    </button>
+    </div>
   );
 }
 
