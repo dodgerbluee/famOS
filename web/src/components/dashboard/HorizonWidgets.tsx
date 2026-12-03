@@ -132,7 +132,7 @@ export function FamilyProgressWidget({
 
 export function HorizonCountdowns({ items }: { items: Countdown[] }) {
   const navigate = useNavigate();
-  if (items.length === 0) return <button onClick={() => navigate('/countdowns')} className="horizon-empty-state w-full text-left"><span className="horizon-empty-icon">✨</span><div><b>No countdowns yet</b><p>Birthdays and selected events will appear here.</p></div></button>;
+  if (items.length === 0) return <button onClick={() => navigate('/countdowns')} className="horizon-empty-state w-full text-left"><span className="horizon-empty-icon">✨</span><div><b>No countdowns yet</b><p>Birthdays, anniversaries, and selected events will appear here.</p></div></button>;
   return (
     <button onClick={() => navigate('/countdowns')} className="horizon-countdowns">
       {items.slice(0, 3).map((item) => <span key={item.id}><i>{item.icon}</i><strong>{item.daysAway}</strong><small>{item.title}</small></span>)}
