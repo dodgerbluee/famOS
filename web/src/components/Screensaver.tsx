@@ -14,6 +14,7 @@ interface ImmichAsset {
 
 const DISPLAY_INTERVAL = 20000;
 const ALBUM_REFRESH_MS = 60 * 60 * 1000;
+const ALBUM_RETRY_MS = 60 * 1000;
 
 export function Screensaver() {
   const { data: settings } = useQuery<Record<string, string>>(
@@ -43,11 +44,14 @@ export function Screensaver() {
   const gestureStartRef = useRef<{ x: number; y: number } | null>(null);
   const albumFetchedAt = useRef(0);
   const wasScreensaverBlocked = useRef(false);
+  const idleSession = useRef<AbortSignal | null>(null);
+  const active = isIdle && timeoutSec > 0 && !screensaverBlocked;
+  const visible = active && Boolean(front === 'a' ? srcA : srcB);
 
   useEffect(() => {
-    setIdle(isIdle && timeoutSec > 0 && !screensaverBlocked);
+    setIdle(visible);
     return () => setIdle(false);
-  }, [isIdle, timeoutSec, screensaverBlocked, setIdle]);
+  }, [visible, setIdle]);
 
   useEffect(() => {
     if (screensaverBlocked || wasScreensaverBlocked.current) resetIdle();
@@ -59,29 +63,49 @@ export function Screensaver() {
   }, [currentIndex]);
 
   useEffect(() => {
-    if (!isIdle) {
+    if (!active) {
       if (rotateRef.current) clearTimeout(rotateRef.current);
       inflightRef.current = false;
       setChromeVisible(false);
+      setShowInfo(false);
       return;
     }
 
-    const albumStale = Date.now() - albumFetchedAt.current > ALBUM_REFRESH_MS;
-    if (photos.length === 0 || albumStale) {
-      api.get<ImmichAsset[]>('/api/immich/album').then((assets) => {
+    const controller = new AbortController();
+    const session = controller.signal;
+    idleSession.current = session;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const loadAlbum = async () => {
+      if (photosRef.current.length && Date.now() - albumFetchedAt.current < ALBUM_REFRESH_MS) return;
+      try {
+        const assets = await api.get<ImmichAsset[]>('/api/immich/album');
+        if (session.aborted) return;
         const shuffled = shuffleAvoidingRepeat(assets, lastShownRef.current);
-        setPhotos(shuffled);
-        photosRef.current = shuffled;
-        setCurrentIndex(0);
-        lastShownRef.current = shuffled[0]?.id ?? null;
-        albumFetchedAt.current = Date.now();
-        if (shuffled[0]) {
-          const url = immichAssetUrl(shuffled[0].id, shuffled[0].sourceId, 'preview');
+        for (const [index, asset] of shuffled.slice(0, 8).entries()) {
+          const url = immichAssetUrl(asset.id, asset.sourceId, 'preview');
+          try {
+            await preloadImage(url);
+          } catch {
+            if (session.aborted) return;
+            continue;
+          }
+          if (session.aborted) return;
+          photosRef.current = shuffled;
+          setPhotos(shuffled);
+          currentIndexRef.current = index;
+          setCurrentIndex(index);
+          lastShownRef.current = asset.id;
+          albumFetchedAt.current = Date.now();
           setSrcA(url);
           setFront('a');
+          return;
         }
-      }).catch(() => setPhotos([]));
-    }
+      } catch {
+        // Keep the last working photo or dashboard on screen during an outage.
+      }
+      if (!session.aborted) retry = setTimeout(() => { void loadAlbum(); }, ALBUM_RETRY_MS);
+    };
+    void loadAlbum();
 
     const updateClock = () => {
       const now = new Date();
@@ -90,9 +114,12 @@ export function Screensaver() {
     };
     updateClock();
     const clockInterval = setInterval(updateClock, 10000);
-
-    return () => clearInterval(clockInterval);
-  }, [isIdle, photos.length]);
+    return () => {
+      controller.abort();
+      if (retry) clearTimeout(retry);
+      clearInterval(clockInterval);
+    };
+  }, [active]);
 
   const scheduleNext = () => {
     if (rotateRef.current) clearTimeout(rotateRef.current);
@@ -102,7 +129,7 @@ export function Screensaver() {
   };
 
   useEffect(() => {
-    if (!isIdle || photos.length === 0) return;
+    if (!active || photos.length === 0) return;
 
     scheduleNext();
 
@@ -110,7 +137,7 @@ export function Screensaver() {
       if (rotateRef.current) clearTimeout(rotateRef.current);
       inflightRef.current = false;
     };
-  }, [isIdle, photos.length]);
+  }, [active, photos.length]);
 
   const showPhoto = (asset: ImmichAsset, index: number) => {
     const url = immichAssetUrl(asset.id, asset.sourceId, 'preview');
@@ -121,68 +148,51 @@ export function Screensaver() {
       setSrcA(url);
       setFront('a');
     }
+    currentIndexRef.current = index;
     setCurrentIndex(index);
     lastShownRef.current = asset.id;
   };
 
-  const goNext = async () => {
-    if (inflightRef.current || photosRef.current.length === 0) return;
+  const changePhoto = async (direction: 1 | -1) => {
+    if (!active || inflightRef.current) return;
+    const album = photosRef.current;
+    if (album.length === 0) return;
+    const session = idleSession.current;
+    if (!session || session.aborted) return;
+    const startingIndex = currentIndexRef.current;
+    const nextAlbum = direction === 1 && startingIndex === album.length - 1
+      ? shuffleAvoidingRepeat(album, album[startingIndex]?.id ?? null)
+      : album;
+    const nextStart = nextAlbum === album ? startingIndex : -1;
     inflightRef.current = true;
 
-    const activePhotos = photosRef.current;
-    const current = activePhotos[currentIndexRef.current];
-    let nextPhotos = activePhotos;
-    let nextIndex = currentIndexRef.current + 1;
-
-    if (nextIndex >= activePhotos.length) {
-      nextPhotos = shuffleAvoidingRepeat(activePhotos, current?.id ?? null);
-      photosRef.current = nextPhotos;
-      setPhotos(nextPhotos);
-      nextIndex = 0;
+    for (let offset = 1; offset <= nextAlbum.length; offset++) {
+      const index = (nextStart + direction * offset + nextAlbum.length) % nextAlbum.length;
+      const asset = nextAlbum[index];
+      if (asset.id === album[startingIndex]?.id && visible) continue;
+      try {
+        await preloadImage(immichAssetUrl(asset.id, asset.sourceId, 'preview'));
+      } catch {
+        if (session.aborted) return;
+        continue;
+      }
+      if (session.aborted) return;
+      if (photosRef.current !== album) break;
+      if (nextAlbum !== album) {
+        photosRef.current = nextAlbum;
+        setPhotos(nextAlbum);
+      }
+      showPhoto(asset, index);
+      break;
     }
 
-    const next = nextPhotos[nextIndex];
-    if (!next || next.id === current?.id) {
-      inflightRef.current = false;
-      scheduleNext();
-      return;
-    }
-
-    try {
-      await preloadImage(immichAssetUrl(next.id, next.sourceId, 'preview'));
-    } catch {
-      inflightRef.current = false;
-      scheduleNext();
-      return;
-    }
-
-    showPhoto(next, nextIndex);
     inflightRef.current = false;
     scheduleNext();
   };
-  goNextRef.current = goNext;
+  goNextRef.current = () => changePhoto(1);
+  const goPrevious = () => changePhoto(-1);
 
-  const goPrevious = async () => {
-    if (inflightRef.current || photosRef.current.length === 0) return;
-    inflightRef.current = true;
-    const prevIndex = currentIndexRef.current > 0 ? currentIndexRef.current - 1 : photosRef.current.length - 1;
-    const prev = photosRef.current[prevIndex];
-    if (!prev) {
-      inflightRef.current = false;
-      return;
-    }
-    try {
-      await preloadImage(immichAssetUrl(prev.id, prev.sourceId, 'preview'));
-    } catch {
-      inflightRef.current = false;
-      return;
-    }
-    showPhoto(prev, prevIndex);
-    inflightRef.current = false;
-    scheduleNext();
-  };
-
-  if (!isIdle || timeoutSec <= 0 || screensaverBlocked) return null;
+  if (!visible) return null;
 
   const currentPhoto = photos[currentIndex] ?? null;
 
@@ -211,7 +221,7 @@ export function Screensaver() {
 
   return (
     <div
-      className="fixed inset-0 z-[9999] bg-black"
+      className="fixed inset-0 z-[9999] bg-canvas"
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
       onKeyDown={resetIdle}
@@ -224,12 +234,14 @@ export function Screensaver() {
           aria-label="Tap to show controls, tap again to wake"
         >
           <img
-            src={srcA}
+            src={srcA || undefined}
+            onError={() => { if (front === 'a') setSrcA(''); }}
             className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-500 ${front === 'a' ? 'opacity-100' : 'opacity-0'}`}
             alt=""
           />
           <img
-            src={srcB}
+            src={srcB || undefined}
+            onError={() => { if (front === 'b') setSrcB(''); }}
             className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-500 ${front === 'b' ? 'opacity-100' : 'opacity-0'}`}
             alt=""
           />
@@ -270,7 +282,7 @@ export function Screensaver() {
           >
             <button
               type="button"
-              onClick={() => { void goNext(); }}
+              onClick={() => { void goNextRef.current(); }}
               className="grid h-20 w-20 place-items-center rounded-full border border-white/15 bg-black/55 text-5xl font-light leading-none text-white/90 shadow-2xl backdrop-blur-md transition hover:scale-105 hover:bg-black/70 hover:text-white active:scale-95 md:h-24 md:w-24 md:text-6xl"
               aria-label="Next photo"
             >
@@ -341,17 +353,12 @@ function shuffleAvoidingRepeat(arr: ImmichAsset[], lastShownId: string | null) {
 async function preloadImage(src: string) {
   const img = new Image();
   await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve();
-    img.onerror = () => reject(new Error('image load failed'));
+    const timeout = setTimeout(() => reject(new Error('image load timed out')), 5000);
+    img.onload = () => { clearTimeout(timeout); resolve(); };
+    img.onerror = () => { clearTimeout(timeout); reject(new Error('image load failed')); };
     img.src = src;
   });
-  if ('decode' in img) {
-    try {
-      await img.decode();
-    } catch {
-      // no-op after successful load
-    }
-  }
+  await img.decode?.();
 }
 
 function dedupeAssets(arr: ImmichAsset[]) {
