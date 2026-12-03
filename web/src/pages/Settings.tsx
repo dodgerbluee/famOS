@@ -28,7 +28,7 @@ export function Settings() {
 
   return (
     <div className="space-y-4 p-[var(--page-gutter)]">
-      <header className="flex items-center justify-between pt-2">
+      <header className="horizon-page-header flex items-center justify-between pt-2">
         <h1 className="text-2xl font-bold text-text-bright">Settings</h1>
         {hasPermission('settings.view') && (
           <button

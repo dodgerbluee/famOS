@@ -48,7 +48,7 @@ export function Login() {
   const showPasswordForm = providers.allowLocalLogin || providers.providers.length === 0;
 
   return (
-    <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+    <div className="horizon-entry flex items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
           <h1 className="text-3xl font-bold text-text-bright">famOS</h1>

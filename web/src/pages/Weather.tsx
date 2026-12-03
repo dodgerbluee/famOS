@@ -33,12 +33,13 @@ export function Weather() {
     <div className="flex h-full flex-col gap-4 overflow-y-auto p-[var(--page-gutter)]">
 
       {/* ── Top: Current + Details. Stacked on narrow screens, wrapping side-by-side from 768px ── */}
-      <div className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-center">
+      <div className="horizon-page-header flex flex-col gap-4 md:flex-row md:flex-wrap md:items-end">
 
         {/* Current conditions */}
         <div className="flex items-center gap-4 sm:gap-5 min-w-0">
           <span className="text-6xl leading-none shrink-0">{icon}</span>
           <div className="min-w-0">
+            <h1 className="mb-2 text-sm font-bold">Weather</h1>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <span className="text-5xl font-bold text-text-bright tracking-tight">{Math.round(weather.temperature)}°</span>
               <span className="text-text-dim text-lg">{weather.condition}</span>

@@ -277,7 +277,7 @@ export function SandersCashKid() {
 
   return (
     <div className="space-y-0 p-[var(--page-gutter)]">
-      <div className="bg-surface border border-surface-lighter rounded-2xl shadow-sm overflow-hidden">
+      <div className="horizon-page-header overflow-hidden bg-linear-to-b from-panel-raised/70 to-transparent">
         {/* Overview Section */}
         <div className="p-5 md:p-6">
           <button onClick={() => navigate('/sanders-cash')} className="text-primary-light text-sm font-medium mb-4 inline-block">← Back to Sanders Cash</button>

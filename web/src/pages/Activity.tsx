@@ -52,7 +52,7 @@ export function Activity() {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-[var(--page-gutter)] pb-8">
-      <header>
+      <header className="horizon-page-header">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-ink-faint">Follow-through</p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink sm:text-3xl">Daily activity</h1>
         <p className="mt-1 max-w-2xl text-sm text-ink-muted">A daily view of scheduled work. Chores close three hours after their due day; tasks can still be finished late.</p>
