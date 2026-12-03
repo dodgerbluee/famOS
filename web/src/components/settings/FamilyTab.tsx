@@ -57,6 +57,7 @@ function MemberEditPopup({ member, onClose, onSaved }: EditPopupProps) {
         }
       }
       await api.put(`/api/family/${member.id}`, payload);
+      invalidateQuery('/api/family');
       invalidateQuery('/api/countdowns');
       invalidateQueriesWithPrefix('/api/friends-and-family');
       onSaved();
@@ -180,6 +181,7 @@ export function FamilyTab() {
 
   const handleDelete = async (id: string) => {
     await api.delete(`/api/family/${id}`);
+    invalidateQuery('/api/family');
     invalidateQuery('/api/countdowns');
     invalidateQueriesWithPrefix('/api/friends-and-family');
     load();

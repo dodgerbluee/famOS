@@ -14,3 +14,18 @@ export const appVersion = {
       : GITHUB_REPO,
   description: isCommit ? `Horizon commit ${cleanVersion.slice(0, 7)}` : `Horizon ${isRelease ? `v${cleanVersion}` : cleanVersion}`,
 };
+
+const reloadParameter = '_horizon_update';
+
+export function reloadLatestApp() {
+  const url = new URL(window.location.href);
+  url.searchParams.set(reloadParameter, String(Date.now()));
+  window.location.replace(url);
+}
+
+export function clearReloadParameter() {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(reloadParameter)) return;
+  url.searchParams.delete(reloadParameter);
+  window.history.replaceState(window.history.state, '', url);
+}
