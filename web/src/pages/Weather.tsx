@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, CONDITION_ICONS, type WeatherData } from '../api/client';
+import { HorizonWeatherIcon } from '../components/dashboard/HorizonIcon';
 import { formatDate, formatTime, useTimezone } from '../lib/timezone';
 
 interface WeatherInsight { summary: string; alerts: string; suggestion: string }
@@ -91,27 +92,29 @@ export function Weather() {
       <div className="grid gap-4 md:grid-cols-[minmax(320px,0.9fr)_minmax(0,1.1fr)]">
 
         {/* 7-Day forecast */}
-        <div className="rounded-2xl bg-surface-light border border-surface-lighter px-5 py-4 flex flex-col">
+        <div className="weather-forecast flex flex-col rounded-2xl border border-border-subtle px-5 py-4">
           <p className="text-text-dim text-[11px] font-semibold uppercase tracking-widest mb-3">7-Day Forecast</p>
           <div className="flex-1 flex flex-col justify-between gap-2">
             {(weather.daily || []).map((d) => {
-              const dayIcon = CONDITION_ICONS[d.condition] || '🌤️';
               const dayLabel = formatDate(d.date + 'T12:00', timezone, { weekday: 'short' });
               return (
-                <div key={d.date} className="flex items-center gap-3">
-                  <span className="text-text-dim text-sm w-10 font-medium">{dayLabel}</span>
-                  <span className="text-lg">{dayIcon}</span>
-                  <span className="text-accent-blue text-sm w-8 text-right font-medium">{Math.round(d.low)}°</span>
-                  <div className="flex-1 h-1.5 rounded-full bg-surface-lighter overflow-hidden mx-2">
+                <div key={d.date} className="flex items-center gap-2 sm:gap-3">
+                  <span className="w-9 shrink-0 text-sm font-medium text-text-bright">{dayLabel}</span>
+                  <span className="weather-forecast-icon grid size-6 shrink-0 place-items-center" title={d.condition}>
+                    <HorizonWeatherIcon condition={d.condition} />
+                    <span className="sr-only">{d.condition}</span>
+                  </span>
+                  <span className="weather-forecast-low w-8 shrink-0 text-right text-sm font-medium tabular-nums"><span className="sr-only">Low </span>{Math.round(d.low)}°</span>
+                  <div aria-hidden="true" className="weather-forecast-track mx-1 h-1.5 flex-1 overflow-hidden rounded-full">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-accent-blue via-accent-yellow to-accent-red"
+                      className="weather-forecast-range h-full rounded-full"
                       style={{ width: `${Math.min(100, Math.max(15, ((d.high - d.low) / 40) * 100))}%` }}
                     />
                   </div>
-                  <span className="text-accent-red text-sm w-8 font-medium">{Math.round(d.high)}°</span>
-                  {d.precipProb > 0 && (
-                    <span className="text-accent-blue text-xs w-8 text-right">{d.precipProb}%</span>
-                  )}
+                  <span className="weather-forecast-high w-8 shrink-0 text-sm font-medium tabular-nums"><span className="sr-only">High </span>{Math.round(d.high)}°</span>
+                  <span className="weather-forecast-precip w-9 shrink-0 text-right text-xs tabular-nums">
+                    {d.precipProb > 0 && <><span className="sr-only">Chance of precipitation </span>{d.precipProb}%</>}
+                  </span>
                 </div>
               );
             })}
