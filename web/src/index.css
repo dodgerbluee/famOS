@@ -150,6 +150,38 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 .horizon-entry h1 { margin-inline: auto; }
 .horizon-entry > :first-child { margin-block: auto; }
 
+.horizon-bottom {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.65rem;
+  padding-bottom: calc(0.45rem + env(safe-area-inset-bottom));
+}
+
+.horizon-bottom .horizon-dock {
+  grid-column: 1 / -1;
+  justify-self: center;
+  margin: 0.4rem 0 0.35rem;
+}
+
+.horizon-homelab-status { grid-column: 1; margin-inline-start: var(--page-gutter); }
+.horizon-version {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  gap: 0.55rem;
+  margin-inline-end: var(--page-gutter);
+  white-space: nowrap;
+}
+
+@media (min-width: 82rem) {
+  .horizon-bottom { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .horizon-bottom .horizon-dock { grid-area: 1 / 2; max-width: 100%; margin-bottom: 0; }
+  .horizon-homelab-status { grid-area: 1 / 1; align-self: end; }
+  .horizon-version { grid-area: 1 / 3; place-self: end; }
+}
+
 .horizon-dock {
   z-index: 20;
   flex: none;
@@ -548,11 +580,19 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   position: relative;
   display: grid;
   min-height: var(--home-hero-height);
-  grid-template-columns: minmax(0, 1fr) minmax(15rem, 23%) max-content;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 22%);
   align-items: center;
-  gap: clamp(1rem, 2.75vw, 3.25rem);
+  gap: clamp(1rem, 2vw, 3rem);
 }
-.fixed-horizon-top .briefing-clock { min-width: 0; text-align: right; }
+.fixed-horizon-top .briefing-hero {
+  display: grid;
+  min-width: 0;
+  height: 100%;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(1.1rem, 3.2vw, 3.7rem);
+}
+.fixed-horizon-top .briefing-clock { min-width: 0; }
 .fixed-horizon-top .briefing-date { color: #f7fbff; font-size: clamp(1.2rem, 1.5vw, 1.5rem); font-weight: 750; }
 .fixed-horizon-top .briefing-time {
   margin-top: 0.1rem;
@@ -560,7 +600,6 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   background: var(--horizon-text);
   background-clip: text;
   width: fit-content;
-  margin-inline-start: auto;
   font-size: clamp(3.575rem, 7.04vw, 6.325rem);
   font-weight: 950;
   line-height: 0.95;
@@ -568,12 +607,12 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   word-spacing: 0.06em;
   font-variant-numeric: tabular-nums;
 }
-.fixed-horizon-top .briefing-summary { width: 100%; min-width: 0; max-width: 42rem; color: #c4d0e1; font-size: 0.875rem; line-height: 1.55; }
+.fixed-horizon-top .briefing-summary { width: 100%; min-width: 0; max-width: 42rem; justify-self: center; color: #c4d0e1; font-size: 0.875rem; line-height: 1.55; }
 .fixed-horizon-top .briefing-summary .dashboard-eyebrow { margin-bottom: 0.32rem; color: #c9b5ff; font-size: 0.8rem; letter-spacing: 0.025em; }
 .fixed-horizon-top .briefing-summary .text-text-bright { color: #c4d0e1; line-height: 1.55; }
 .fixed-horizon-top .briefing-summary .text-text-dim { color: #8fa0b7; }
-.fixed-horizon-top .horizon-weather { align-items: stretch; text-align: center; }
-.fixed-horizon-top .horizon-weather-now { justify-content: center; }
+.fixed-horizon-top .horizon-weather { align-items: stretch; text-align: right; }
+.fixed-horizon-top .horizon-weather-now { justify-content: flex-end; }
 .horizon-weather-details { color: var(--color-ink-muted); font-size: 0.78rem; }
 .fixed-horizon-top .horizon-weather-now > strong { font-size: clamp(2.3rem, 3vw, 2.8rem); font-weight: 900; }
 .fixed-horizon-top .horizon-hourly { gap: clamp(0.3rem, 0.75vw, 0.95rem); }
@@ -638,19 +677,18 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 @media (max-width: 74.999rem) {
   .fixed-horizon-home { padding: 0.65rem var(--page-gutter) var(--page-gutter); background: linear-gradient(180deg, var(--horizon-sky), var(--horizon-mid) 34rem, var(--color-canvas) 60rem) local; }
   .fixed-horizon-top::after { inset-inline: 0; box-shadow: none; }
-  .fixed-horizon-top { min-height: 0; padding-block: 0.75rem; grid-template-columns: minmax(0, 1fr) minmax(11.5rem, 28%) max-content; }
-  .fixed-horizon-top .briefing-time { font-size: clamp(3.15rem, 6.4vw, 5rem); }
+  .fixed-horizon-top { min-height: 0; padding-bottom: 0.45rem; grid-template-columns: minmax(0, 1fr) minmax(15rem, 34%); }
+  .fixed-horizon-top .briefing-hero { display: block; }
+  .fixed-horizon-top .briefing-summary { margin-top: 1rem; padding: 0; }
   .fixed-horizon-week-band .horizon-week-grid { min-width: 0; grid-template-columns: repeat(7, minmax(7.5rem, 1fr)); }
   .fixed-horizon-lower { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); }
   .fixed-horizon-lower .fixed-horizon-timer-stream { grid-column: 1 / -1; max-width: 24rem; padding: 0.8rem 0 0; border-inline-start: 0; border-top: 1px solid rgb(174 195 225 / 0.16); }
 }
 
 @media (max-width: 47.999rem) {
-  .fixed-horizon-top { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-  .fixed-horizon-top .briefing-clock, .fixed-horizon-top .horizon-weather { text-align: left; }
-  .fixed-horizon-top .briefing-time { margin-inline-start: 0; letter-spacing: -0.24rem; }
-  .fixed-horizon-top .horizon-weather-now { justify-content: flex-start; }
-  .fixed-horizon-top .horizon-hourly { max-width: 26rem; }
+  .fixed-horizon-top { display: block; }
+  .fixed-horizon-top .briefing-time { letter-spacing: -0.28rem; }
+  .fixed-horizon-top .horizon-weather { margin-top: 1.3rem; }
   .fixed-horizon-band { display: block; min-height: 0; padding-bottom: 0.4rem; }
   .fixed-horizon-band-label { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.35rem; }
   .horizon-period-nav { width: 7.5rem; }

@@ -79,17 +79,8 @@ export function Home() {
   return (
     <div className="fixed-horizon-home">
       <section className="fixed-horizon-top">
-        <SafeSection>
-          <div className="briefing-summary">
-            <p className="dashboard-eyebrow"><HorizonIcon name="milestone" /> AI family summary</p>
-            <DailyBriefingCard compact />
-          </div>
-        </SafeSection>
+        <SafeSection><BriefingCard now={now} /></SafeSection>
         <SafeSection><HorizonWeather weather={dashboard.weather} /></SafeSection>
-        <div className="briefing-clock">
-          <p className="briefing-date">{formatDate(now, timezone, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-          <p className="briefing-time">{formatTime(now, timezone, { hour: 'numeric', minute: '2-digit' })}</p>
-        </div>
       </section>
 
       {happeningToday.length > 0 && <HorizonCelebrations items={happeningToday} />}
@@ -153,6 +144,22 @@ export function Home() {
 
 function SafeSection({ children }: { children: ReactNode }) {
   return <ErrorBoundary>{children}</ErrorBoundary>;
+}
+
+function BriefingCard({ now }: { now: Date }) {
+  const timezone = useTimezone();
+  return (
+    <div className="briefing-hero">
+      <div className="briefing-clock">
+        <p className="briefing-date">{formatDate(now, timezone, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+        <p className="briefing-time">{formatTime(now, timezone, { hour: 'numeric', minute: '2-digit' })}</p>
+      </div>
+      <div className="briefing-summary">
+        <p className="dashboard-eyebrow"><HorizonIcon name="milestone" /> AI family summary</p>
+        <DailyBriefingCard compact />
+      </div>
+    </div>
+  );
 }
 
 function BandLabel({ period, eyebrow, title, onPrevious, onNext, onReset }: {
