@@ -489,6 +489,22 @@ CREATE TABLE IF NOT EXISTS countdown_preferences (
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS family_timers (
+	id TEXT PRIMARY KEY,
+	family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+	title TEXT NOT NULL,
+	icon TEXT NOT NULL DEFAULT '⏱️',
+	ends_at TEXT NOT NULL,
+	paused_remaining INTEGER NOT NULL DEFAULT 0,
+	status TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running', 'paused')),
+	created_by TEXT NOT NULL REFERENCES family_members(id),
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_family_timers_family_updated
+	ON family_timers(family_id, updated_at DESC);
+
 CREATE TABLE IF NOT EXISTS immich_sources (
 	id TEXT PRIMARY KEY,
 	name TEXT NOT NULL DEFAULT '',

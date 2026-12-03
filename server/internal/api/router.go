@@ -214,6 +214,10 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequirePermission("countdowns.manage")).Put("/api/countdowns/{id}", familyBoardHandler.UpdateCountdown)
 		r.With(auth.RequirePermission("countdowns.manage")).Delete("/api/countdowns/{id}", familyBoardHandler.DeleteCountdown)
 		r.With(auth.RequirePermission("countdowns.manage")).Put("/api/countdowns/preferences/holidays", familyBoardHandler.UpdateHolidayPreferences)
+		r.With(auth.RequirePermission("countdowns.view")).Get("/api/timers", familyBoardHandler.ListTimers)
+		r.With(auth.RequirePermission("countdowns.manage")).Post("/api/timers", familyBoardHandler.CreateTimer)
+		r.With(auth.RequirePermission("countdowns.manage")).Put("/api/timers/{id}", familyBoardHandler.UpdateTimer)
+		r.With(auth.RequirePermission("countdowns.manage")).Delete("/api/timers/{id}", familyBoardHandler.DeleteTimer)
 
 		// Kiosk pairing (adults approve a device)
 		r.With(auth.RequirePermission("family.manage")).Get("/api/kiosks", kioskHandler.List)

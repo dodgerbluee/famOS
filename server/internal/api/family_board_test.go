@@ -133,3 +133,42 @@ func TestCountdownPermissionsAndAutomaticSources(t *testing.T) {
 		t.Fatalf("enabled holidays = %#v", response.EnabledHoliday)
 	}
 }
+
+func TestFamilyTimersPersistAndStayFamilyScoped(t *testing.T) {
+	router, database := buildTestRouter(t)
+	familyA, familyB := uuid.NewString(), uuid.NewString()
+	database.Exec(`INSERT INTO families(id, name) VALUES (?, 'A'), (?, 'B')`, familyA, familyB)
+	parent := boardSession(t, database, familyA, "parent")
+	kid := boardSession(t, database, familyA, "kid")
+	other := boardSession(t, database, familyB, "parent")
+	body := map[string]any{"title": "Pasta", "icon": "🍝", "durationSeconds": 600}
+	if got := boardRequest(t, router, kid, http.MethodPost, "/api/timers", body).Code; got != http.StatusForbidden {
+		t.Fatalf("kid timer create status = %d, want 403", got)
+	}
+	created := boardRequest(t, router, parent, http.MethodPost, "/api/timers", body)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("timer create status = %d: %s", created.Code, created.Body.String())
+	}
+	var result map[string]string
+	if err := json.Unmarshal(created.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	id := result["id"]
+	paused := boardRequest(t, router, parent, http.MethodPut, "/api/timers/"+id, map[string]any{"action": "pause"})
+	if paused.Code != http.StatusOK {
+		t.Fatalf("timer pause status = %d: %s", paused.Code, paused.Body.String())
+	}
+	listed := boardRequest(t, router, kid, http.MethodGet, "/api/timers", nil)
+	var timers []FamilyTimer
+	if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &timers) != nil || len(timers) != 1 {
+		t.Fatalf("family timer list = %d %s", listed.Code, listed.Body.String())
+	}
+	if timers[0].Status != "paused" || timers[0].RemainingSeconds < 1 {
+		t.Fatalf("paused timer = %#v", timers[0])
+	}
+	otherList := boardRequest(t, router, other, http.MethodGet, "/api/timers", nil)
+	var otherTimers []FamilyTimer
+	if err := json.Unmarshal(otherList.Body.Bytes(), &otherTimers); err != nil || len(otherTimers) != 0 {
+		t.Fatalf("other family timers = %#v, err=%v", otherTimers, err)
+	}
+}

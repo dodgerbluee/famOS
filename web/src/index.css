@@ -214,6 +214,7 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 .dashboard-card[data-card-id='weather'] { --card-accent: 120 183 255; }
 .dashboard-card[data-card-id='notes'] { --card-accent: 244 199 107; }
 .dashboard-card[data-card-id='countdowns'] { --card-accent: 233 155 224; }
+.dashboard-card[data-card-id='timers'] { --card-accent: 89 216 255; }
 
 .dashboard-eyebrow {
   color: var(--color-ink-faint);
@@ -256,4 +257,133 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 .dashboard-card .chore-row:hover {
   border-color: rgb(var(--card-accent) / 0.16);
   background: rgb(var(--card-accent) / 0.055);
+}
+
+/* Living Horizon Home -----------------------------------------------------
+   Wide screens use continuous information streams instead of a wall of
+   identical boxes. Edit mode deliberately restores bounded surfaces so the
+   existing drag/resize geometry remains obvious and usable. */
+.home-dashboard--horizon {
+  --horizon-line: rgb(116 143 255 / 0.34);
+  background:
+    linear-gradient(180deg, rgb(24 43 72 / 0.72), rgb(11 24 42 / 0.38) 31%, transparent 64%),
+    radial-gradient(45rem 23rem at 24% 0%, rgb(77 172 255 / 0.09), transparent 72%);
+}
+
+.briefing-clock { min-width: clamp(15rem, 27vw, 34rem); }
+.briefing-date { color: var(--color-ink); font-size: clamp(1rem, 1.2vw, 1.3rem); font-weight: 750; }
+.briefing-time { margin-top: 0.1rem; font-size: clamp(3.2rem, 4.3vw, 5.25rem); line-height: 0.92; letter-spacing: -0.075em; }
+.briefing-greeting { display: none; margin-top: 0.35rem; color: var(--color-ink-muted); font-size: 0.72rem; font-weight: 650; }
+.briefing-summary { max-height: 100%; }
+.briefing-summary > div > div > p { line-height: 1.45; }
+
+.horizon-empty-state { display: flex; min-height: 4.5rem; align-items: center; gap: 0.75rem; color: var(--color-ink-muted); }
+.horizon-empty-state b { display: block; color: var(--color-ink); font-size: 0.8rem; }
+.horizon-empty-state p { margin-top: 0.1rem; font-size: 0.68rem; }
+.horizon-empty-icon { display: grid; width: 2.5rem; height: 2.5rem; flex: 0 0 auto; place-items: center; border: 1px solid rgb(89 216 255 / 0.3); border-radius: 999px; background: rgb(89 216 255 / 0.07); color: #8fe6ff; }
+
+.horizon-event-stream { display: grid; height: 100%; min-height: 0; grid-auto-columns: minmax(9rem, 1fr); grid-auto-flow: column; overflow-x: auto; }
+.horizon-event { --event-color: #59d8ff; position: relative; min-width: 0; padding: 0.55rem 0.8rem 0.5rem 1rem; border-left: 1px solid rgb(255 255 255 / 0.09); text-align: left; }
+.horizon-event::before { content: ''; position: absolute; left: -2px; top: 0.62rem; width: 4px; height: 1.7rem; border-radius: 999px; background: var(--event-color); box-shadow: 0 0 0.75rem color-mix(in srgb, var(--event-color) 50%, transparent); }
+.horizon-event time { display: block; color: var(--event-color); font-size: 0.58rem; font-weight: 850; text-transform: uppercase; }
+.horizon-event b { display: block; margin-top: 0.28rem; overflow: hidden; color: var(--color-ink); font-size: 0.72rem; text-overflow: ellipsis; white-space: nowrap; }
+.horizon-event small { display: block; margin-top: 0.1rem; overflow: hidden; color: var(--color-ink-faint); font-size: 0.58rem; text-overflow: ellipsis; white-space: nowrap; }
+
+.horizon-week-grid { display: grid; height: 100%; min-height: 0; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.4rem; }
+.horizon-week-day { --event-color: #8f75ff; min-width: 0; padding: 0.5rem; border-top: 2px solid var(--event-color); background: linear-gradient(180deg, color-mix(in srgb, var(--event-color) 8%, transparent), transparent); }
+.horizon-week-day header { display: flex; justify-content: space-between; color: var(--color-ink-muted); font-size: 0.55rem; text-transform: uppercase; }
+.horizon-week-day header strong { color: var(--event-color); }
+.horizon-week-day p { display: flex; justify-content: space-between; gap: 0.35rem; margin-top: 0.33rem; padding-top: 0.28rem; border-top: 1px solid rgb(255 255 255 / 0.055); font-size: 0.56rem; }
+.horizon-week-day p span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.horizon-week-day time { flex: 0 0 auto; color: var(--color-ink-faint); font-size: 0.5rem; }
+.horizon-week-day > small { display: block; margin-top: 0.35rem; color: var(--color-brand-soft); font-size: 0.53rem; font-weight: 800; }
+.horizon-week-day > i { display: block; margin-top: 0.6rem; color: var(--color-ink-faint); font-size: 0.55rem; font-style: normal; }
+
+.horizon-weather { display: flex; height: 100%; flex-direction: column; justify-content: center; gap: 0.45rem; }
+.horizon-weather-now { display: flex; align-items: center; gap: 0.5rem; }
+.horizon-weather-now > span { font-size: clamp(1.5rem, 2.4vw, 2.7rem); }
+.horizon-weather-now > strong { color: var(--color-ink); font-size: clamp(1.8rem, 3vw, 3.2rem); line-height: 1; }
+.horizon-weather-now p { color: var(--color-ink-muted); font-size: 0.58rem; line-height: 1.3; }
+.horizon-hourly { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.2rem; }
+.horizon-hourly div { min-width: 0; padding-top: 0.35rem; border-top: 1px solid rgb(89 216 255 / 0.18); text-align: center; }
+.horizon-hourly small,.horizon-hourly span,.horizon-hourly b { display: block; }
+.horizon-hourly small { overflow: hidden; color: var(--color-ink-faint); font-size: 0.45rem; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+.horizon-hourly span { font-size: 0.7rem; }
+.horizon-hourly b { font-size: 0.58rem; }
+
+.horizon-family-stack { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 0.55rem; }
+.horizon-family-group { min-height: 0; }
+.horizon-family-group h3 { margin-bottom: 0.32rem; color: var(--color-ink); font-size: 0.78rem; }
+.horizon-people { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
+.horizon-people--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.horizon-person { --person-color: #8170ff; display: grid; min-width: 0; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.4rem; padding: 0.55rem 0.45rem; border-top: 3px solid var(--person-color); background: linear-gradient(180deg, color-mix(in srgb, var(--person-color) 9%, transparent), transparent); text-align: left; }
+.horizon-person-avatar { display: grid; width: 1.55rem; height: 1.55rem; place-items: center; overflow: hidden; border-radius: 0.5rem; background: color-mix(in srgb, var(--person-color) 55%, #162033); color: white; font-size: 0.58rem; font-weight: 850; }
+.horizon-person-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.horizon-person b,.horizon-person small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.horizon-person b { font-size: 0.64rem; }
+.horizon-person small { color: var(--color-ink-faint); font-size: 0.5rem; }
+.horizon-person strong { color: var(--color-positive); font-size: 1rem; font-variant-numeric: tabular-nums; }
+.horizon-family-group:last-child .horizon-person strong { color: #c4a8ff; }
+.horizon-inline-empty { grid-column: 1 / -1; padding: 0.6rem; color: var(--color-ink-faint); font-size: 0.65rem; }
+
+.horizon-countdowns { display: flex; min-height: 0; flex: 1; align-items: stretch; gap: 0.45rem; text-align: center; }
+.horizon-countdowns > span { display: flex; min-width: 0; flex: 1; flex-direction: column; align-items: center; justify-content: center; padding: 0.55rem 0.35rem; border-top: 2px solid #e876c4; border-radius: 999px 999px 0.8rem 0.8rem; background: linear-gradient(180deg, rgb(177 78 155 / 0.25), transparent); }
+.horizon-countdowns i { font-style: normal; }
+.horizon-countdowns strong { display: block; color: var(--color-ink); font-size: 1.55rem; line-height: 1; }
+.horizon-countdowns small { display: block; max-width: 100%; margin-top: 0.2rem; overflow: hidden; color: #c5a9bf; font-size: 0.5rem; text-overflow: ellipsis; white-space: nowrap; }
+
+.horizon-timers { display: flex; min-height: 0; flex: 1; flex-direction: column; }
+.horizon-timer-actions { position: absolute; top: 0.6rem; right: 0.65rem; display: flex; gap: 0.3rem; }
+.horizon-timer-actions button { padding: 0.25rem 0.45rem; border: 1px solid rgb(255 255 255 / 0.11); border-radius: 999px; color: var(--color-ink-muted); font-size: 0.5rem; font-weight: 700; }
+.horizon-timer-grid { display: grid; min-height: 0; flex: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; }
+.horizon-timer { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 0.35rem; padding: 0.5rem; border: 1px solid rgb(93 220 255 / 0.18); border-radius: 0.7rem; background: linear-gradient(145deg, rgb(42 114 144 / 0.72), rgb(20 46 80 / 0.82)); }
+.horizon-timer:nth-child(2n) { border-color: rgb(241 124 200 / 0.18); background: linear-gradient(145deg, rgb(128 64 111 / 0.72), rgb(67 39 96 / 0.82)); }
+.horizon-timer.is-complete { opacity: 0.62; filter: saturate(0.5); }
+.horizon-timer b,.horizon-timer strong,.horizon-timer small { display: block; }
+.horizon-timer b { overflow: hidden; font-size: 0.55rem; text-overflow: ellipsis; white-space: nowrap; }
+.horizon-timer strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.horizon-timer small { color: rgb(255 255 255 / 0.55); font-size: 0.48rem; text-transform: capitalize; }
+.horizon-timer > span { display: flex; gap: 0.15rem; }
+.horizon-timer > span button { width: 1.25rem; height: 1.25rem; border-radius: 999px; background: rgb(0 0 0 / 0.16); color: rgb(255 255 255 / 0.72); font-size: 0.55rem; }
+.horizon-timer-collapsed { display: flex; min-height: 3.2rem; align-items: center; gap: 0.55rem; padding: 0.45rem 0.65rem; border: 1px solid rgb(93 220 255 / 0.2); border-radius: 0.85rem; background: linear-gradient(90deg, rgb(40 113 139 / 0.32), rgb(123 62 112 / 0.28)); text-align: left; }
+.horizon-timer-collapsed > i,.horizon-empty-timers > i { width: 0.5rem; height: 0.5rem; flex: 0 0 auto; border-radius: 999px; background: #6f7d91; }
+.horizon-timer-collapsed > i.is-live { background: #63e4ff; box-shadow: 0 0 0.7rem #63e4ff; }
+.horizon-timer-collapsed span { min-width: 0; flex: 1; }
+.horizon-timer-collapsed b,.horizon-timer-collapsed small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.horizon-timer-collapsed b { font-size: 0.65rem; }.horizon-timer-collapsed small { color: var(--color-ink-muted); font-size: 0.52rem; }
+.horizon-timer-collapsed strong { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.horizon-empty-timers { display: flex; min-height: 3.2rem; align-items: center; gap: 0.6rem; padding: 0.55rem 0.65rem; border: 1px dashed rgb(255 255 255 / 0.14); border-radius: 0.85rem; }
+.horizon-empty-timers b { font-size: 0.65rem; }.horizon-empty-timers p { color: var(--color-ink-faint); font-size: 0.5rem; }
+
+@media (min-width: 75rem) {
+  .home-dashboard--horizon .dashboard-card[data-editing='false'] {
+    border: 0;
+    border-top: 1px solid rgb(255 255 255 / 0.16);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .home-dashboard--horizon .dashboard-card[data-editing='false']::before { display: none; }
+  .home-dashboard--horizon .dashboard-card[data-editing='false']:hover { border-top-color: rgb(var(--card-accent) / 0.55); box-shadow: none; }
+  .home-dashboard--horizon .dashboard-card[data-card-id='briefing'][data-editing='false'],
+  .home-dashboard--horizon .dashboard-card[data-card-id='weather'][data-editing='false'] { border-top-color: transparent; }
+  .home-dashboard--horizon .dashboard-card:not([data-card-id='briefing']) h2::before { display: none; }
+  .home-dashboard--horizon .dashboard-card-content { padding: clamp(0.5rem, 0.75vw, 0.8rem); }
+}
+
+@media (max-width: 74.999rem) {
+  .briefing-hero { flex-wrap: wrap; }
+  .briefing-clock { min-width: min(100%, 17rem); }
+  .briefing-time { font-size: clamp(2.8rem, 10vw, 5rem); }
+  .horizon-week-grid { min-width: 42rem; overflow-x: auto; }
+}
+
+@media (max-width: 37.499rem) {
+  .briefing-summary { min-width: 100%; padding-inline: 0; }
+  .horizon-event-stream { grid-auto-columns: minmax(11rem, 78%); }
+  .horizon-week-grid { display: flex; min-width: 0; overflow-x: auto; }
+  .horizon-week-day { min-width: 9rem; }
+  .horizon-people,.horizon-people--two { grid-template-columns: 1fr; }
+  .horizon-hourly { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .horizon-hourly div:nth-child(n+5) { display: none; }
 }

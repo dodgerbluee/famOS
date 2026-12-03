@@ -44,18 +44,18 @@ type DashboardEvent struct {
 }
 
 type DashboardResponse struct {
-	Settings       map[string]string                    `json:"settings"`
-	Accounts       []service.AccountWithMember          `json:"accounts"`
-	Events         []DashboardEvent                     `json:"events"`
-	ChoreTemplates []service.ChoreTemplateWithStatus    `json:"choreTemplates"`
-	Family         []FamilyMember                       `json:"family"`
-	Weather        any                                  `json:"weather"`
-	Briefing       *ai.DailyBriefing                    `json:"briefing"`
-	Gatus          *service.GatusStatus                 `json:"gatus"`
-	Seerr          *service.SeerrStatus                 `json:"seerr"`
-	Vikunja        *service.VikunjaStatus               `json:"vikunja"`
-	AI             map[string]any                       `json:"ai"`
-	Errors         map[string]string                    `json:"errors"`
+	Settings       map[string]string                 `json:"settings"`
+	Accounts       []service.AccountWithMember       `json:"accounts"`
+	Events         []DashboardEvent                  `json:"events"`
+	ChoreTemplates []service.ChoreTemplateWithStatus `json:"choreTemplates"`
+	Family         []FamilyMember                    `json:"family"`
+	Weather        any                               `json:"weather"`
+	Briefing       *ai.DailyBriefing                 `json:"briefing"`
+	Gatus          *service.GatusStatus              `json:"gatus"`
+	Seerr          *service.SeerrStatus              `json:"seerr"`
+	Vikunja        *service.VikunjaStatus            `json:"vikunja"`
+	AI             map[string]any                    `json:"ai"`
+	Errors         map[string]string                 `json:"errors"`
 }
 
 func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -234,7 +234,9 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	})
 
 	g.Go(func() error {
-		if !needed["tasks"] {
+		// The Living Horizon family-progress stream shows parent task counts
+		// directly beneath kid chore counts, so chores also needs task status.
+		if !needed["tasks"] && !needed["chores"] {
 			return nil
 		}
 		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)

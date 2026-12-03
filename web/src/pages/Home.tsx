@@ -7,17 +7,13 @@ import { useQuery } from '../lib/query';
 import { seedDashboard } from '../lib/dashboardSeed';
 import { seedDashboardCalendarEvents, useCalendarEvents } from '../lib/calendarQuery';
 import { Leaderboard } from '../components/sanders-cash/Leaderboard';
-import { DayView } from '../components/calendar/DayView';
-import { WeekView } from '../components/calendar/WeekView';
 import { MonthAgendaView } from '../components/calendar/MonthAgendaView';
 import { DailyBriefingCard } from '../components/ai/DailyBriefing';
-import { WeatherCard } from '../components/weather/WeatherCard';
 import { GatusWidget } from '../components/integrations/GatusWidget';
 import { SeerrWidget } from '../components/integrations/SeerrWidget';
-import { VikunjaWidget } from '../components/integrations/VikunjaWidget';
-import { ChoresWidget } from '../components/chores/ChoresWidget';
 import { DashboardGrid } from '../components/dashboard/DashboardGrid';
 import { GridCard } from '../components/dashboard/GridCard';
+import { FamilyProgressWidget, HorizonCountdowns, HorizonDay, HorizonTimers, HorizonWeather, HorizonWeek } from '../components/dashboard/HorizonWidgets';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { CARD_ICONS } from '../components/layout/CardIcons';
 import {
@@ -50,6 +46,7 @@ const CARD_DEFS: CardDef[] = [
   { id: 'weather', label: 'Weather' },
   { id: 'notes', label: 'Notes' },
   { id: 'countdowns', label: 'Countdowns' },
+  { id: 'timers', label: 'Timers' },
 ];
 
 const EMPTY_EVENTS: CalendarEvent[] = [];
@@ -284,7 +281,7 @@ export function Home() {
               </div>
               <button onClick={() => navigate('/calendar')} className="text-primary-light text-sm font-medium shrink-0">View All →</button>
             </div>
-            <DayView date={viewDay} events={dayEvents} compact referenceTime={highlightNow} />
+            <HorizonDay date={viewDay} events={dayEvents} />
           </>
         );
 
@@ -301,7 +298,7 @@ export function Home() {
               </div>
               <button onClick={() => navigate('/calendar')} className="text-primary-light text-sm font-medium shrink-0">View All →</button>
             </div>
-            <WeekView startDate={viewWeekStart} events={scheduleEvents} referenceTime={highlightNow} showHeader={false} autoScrollRelevant compact />
+            <HorizonWeek startDate={viewWeekStart} events={scheduleEvents} />
           </>
         );
 
@@ -324,13 +321,14 @@ export function Home() {
 
       case 'chores':
         return (
-          <div className="cursor-pointer" onClick={() => navigate('/chores')}>
-            <ChoresWidget />
+          <div className="horizon-family-widget flex h-full flex-col">
+            <p className="dashboard-eyebrow mb-1">Family progress · today</p>
+            <FamilyProgressWidget members={dashboard?.family ?? []} templates={dashboard?.choreTemplates ?? []} tasks={dashboard?.vikunja} />
           </div>
         );
 
       case 'tasks':
-        return <VikunjaWidget compact />;
+        return <TaskStatusCard status={dashboard?.vikunja} onOpen={() => navigate('/tasks')} />;
 
       case 'services':
         return <GatusWidget compact />;
@@ -350,7 +348,7 @@ export function Home() {
         );
 
       case 'weather':
-        return <WeatherCard compact />;
+        return <HorizonWeather weather={dashboard?.weather} />;
 
       case 'notes': {
         const pinned = familyNotes.filter((note) => note.pinned && !note.archived).slice(0, 3);
@@ -359,9 +357,11 @@ export function Home() {
 
       case 'countdowns': {
         const items = countdownData?.countdowns ?? [];
-        const next = items[0];
-        return <div className="flex h-full cursor-pointer flex-col" onClick={() => navigate('/countdowns')}><div className="mb-2 flex items-center justify-between"><h2 className="text-lg font-semibold text-text-bright">Coming up</h2><span className="text-sm font-medium text-primary-light">View all →</span></div>{next ? <><div className="flex flex-1 items-center justify-between gap-4 rounded-lg border border-brand/20 bg-gradient-to-br from-brand/10 to-highlight/[.06] px-4 py-3"><div className="min-w-0"><span className="text-xs text-ink-muted">{next.icon} {next.category}</span><h3 className="mt-1 truncate font-semibold text-ink">{next.title}</h3></div><div className="shrink-0 text-right"><strong className="text-3xl font-black text-brand-soft">{next.daysAway}</strong><p className="text-[10px] uppercase tracking-wide text-ink-faint">days</p></div></div>{items[1] && <div className="mt-2 flex justify-between text-xs text-ink-muted"><span className="truncate">{items[1].icon} {items[1].title}</span><b>{items[1].daysAway}d</b></div>}</> : <div className="grid flex-1 place-items-center text-center text-sm text-ink-muted">Add something worth looking forward to.</div>}</div>;
+        return <div className="flex h-full flex-col"><div className="mb-2 flex items-center justify-between"><div><p className="dashboard-eyebrow">Active and upcoming</p><h2 className="text-lg font-semibold text-text-bright">Coming up</h2></div><button onClick={() => navigate('/countdowns')} className="text-xs font-medium text-primary-light">View all →</button></div><HorizonCountdowns items={items} /></div>;
       }
+
+      case 'timers':
+        return <div className="flex h-full flex-col"><div className="mb-1"><p className="dashboard-eyebrow">Running now</p><h2 className="text-lg font-semibold text-text-bright">Timers</h2></div><HorizonTimers /></div>;
 
       default:
         return null;
@@ -384,7 +384,7 @@ export function Home() {
   const showSkeleton = !dashboard;
 
   return (
-    <div ref={contentRef} className="home-dashboard flex h-full flex-col p-[var(--page-gutter)]">
+    <div ref={contentRef} className="home-dashboard home-dashboard--horizon flex h-full flex-col p-[var(--page-gutter)]">
       {editingWide && (
         <div className="mb-3 bg-primary-light/10 border border-primary-light/20 rounded-xl px-4 py-2.5 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-4">
@@ -560,20 +560,18 @@ function BriefingCard() {
   const greeting = getGreeting(clock, timezone);
 
   return (
-    <div className="briefing-hero relative flex h-full min-h-0 flex-wrap items-center gap-x-6 gap-y-2 overflow-hidden">
-      <div className="relative z-[1] min-w-[13rem] shrink-0">
-        <p className="dashboard-eyebrow">{formatDate(clock, timezone, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-        <h2 className="mt-1 text-xl font-bold tracking-tight text-text-bright">{greeting}</h2>
-        <p className="mt-0.5 bg-gradient-to-r from-brand-soft to-highlight bg-clip-text text-3xl font-black tracking-[-0.04em] text-transparent tabular-nums">
+    <div className="briefing-hero relative flex h-full min-h-0 items-center gap-x-8 overflow-hidden">
+      <div className="briefing-clock relative z-[1] shrink-0">
+        <p className="briefing-date">{formatDate(clock, timezone, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+        <p className="briefing-time bg-gradient-to-r from-white via-info to-highlight bg-clip-text font-black text-transparent tabular-nums">
           {formatTime(clock, timezone, { hour: 'numeric', minute: '2-digit' })}
-          <span className="ml-1.5 text-[10px] font-bold uppercase tracking-widest text-text-dim">{formatDate(clock, timezone, { timeZoneName: 'short' }).split(' ').pop()}</span>
         </p>
+        <p className="briefing-greeting">{greeting}</p>
       </div>
-      <div className="briefing-summary relative z-[1] min-w-[15rem] flex-1 overflow-y-auto rounded-xl border border-white/[.055] bg-canvas/20 px-3 py-2 backdrop-blur-sm">
-        <p className="dashboard-eyebrow mb-1">Family briefing</p>
+      <div className="briefing-summary relative z-[1] min-w-0 flex-1 overflow-y-auto px-3 py-2">
+        <p className="dashboard-eyebrow mb-1 text-highlight">✦ AI family summary</p>
         <DailyBriefingCard compact />
       </div>
-      <span className="pointer-events-none absolute -bottom-20 -right-8 h-52 w-52 rounded-full border-[28px] border-white/[.025]" />
     </div>
   );
 }
@@ -586,6 +584,11 @@ function CardSkeleton() {
       <div className="h-3 w-4/5 rounded bg-surface-lighter/50" />
     </div>
   );
+}
+
+function TaskStatusCard({ status, onOpen }: { status: DashboardPayload['vikunja'] | undefined; onOpen: () => void }) {
+  if (!status) return <div><h2 className="text-lg font-semibold text-text-bright">Parent tasks</h2><p className="mt-2 text-sm text-text-dim">Task status unavailable</p></div>;
+  return <button onClick={onOpen} className="flex h-full w-full flex-col text-left"><div className="flex items-center justify-between"><div><p className="dashboard-eyebrow">Adults · current</p><h2 className="text-lg font-semibold text-text-bright">Parent tasks</h2></div><span className="text-xs font-medium text-primary-light">View all →</span></div><div className="mt-3 grid flex-1 grid-cols-3 gap-2"><div className="grid place-items-center border-t-2 border-brand bg-brand/[.05] text-center"><strong className="text-2xl text-ink">{status.total}</strong><small className="text-ink-faint">Open</small></div><div className="grid place-items-center border-t-2 border-warning bg-warning/[.05] text-center"><strong className="text-2xl text-warning">{status.dueToday}</strong><small className="text-ink-faint">Due today</small></div><div className="grid place-items-center border-t-2 border-negative bg-negative/[.05] text-center"><strong className="text-2xl text-negative">{status.overdue}</strong><small className="text-ink-faint">Overdue</small></div></div></button>;
 }
 
 function NavArrow({ direction, onClick }: { direction: 'left' | 'right'; onClick: () => void }) {
