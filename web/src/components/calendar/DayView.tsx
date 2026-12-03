@@ -7,13 +7,14 @@ interface DayViewProps {
   date: Date;
   events: CalendarEvent[];
   compact?: boolean;
+  narrow?: boolean;
   onDateChange?: (date: Date) => void;
   onEventSelect?: (event: CalendarEvent) => void;
   referenceTime?: Date;
   showHeader?: boolean;
 }
 
-export const DayView = memo(function DayView({ date, events, compact, onDateChange, onEventSelect, referenceTime, showHeader = true }: DayViewProps) {
+export const DayView = memo(function DayView({ date, events, compact, narrow, onDateChange, onEventSelect, referenceTime, showHeader = true }: DayViewProps) {
   const timezone = useTimezone();
   const allDayEvents = useMemo(() => events.filter((e) => e.allDay), [events]);
   const timedEvents = useMemo(() => events.filter((e) => !e.allDay), [events]);
@@ -29,7 +30,7 @@ export const DayView = memo(function DayView({ date, events, compact, onDateChan
   const isToday = getDateKey(date, timezone) === getDateKey(new Date(), timezone);
 
   return (
-    <div>
+    <div className={narrow ? "mx-auto max-w-3xl" : undefined}>
       {!compact && showHeader && (
         <div className="flex items-center justify-between mb-4">
           <button

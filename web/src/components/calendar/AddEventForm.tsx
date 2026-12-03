@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type CalendarEvent, type CalendarSource, type RemoteCalendar } from '../../api/client';
 import { getDateKey, useTimezone } from '../../lib/timezone';
 
@@ -79,15 +79,18 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
   const dateStr = getDateKey(defaultDate, timezone);
   const activeSources = sources.filter((source) => source.active);
 
-  const [sourceId, setSourceId] = useState(activeSources[0]?.id ?? '');
-  const selectedSource = useMemo(
-    () => activeSources.find((source) => source.id === sourceId) ?? null,
-    [sourceId, activeSources],
-  );
+  const [chosenSourceId, setSourceId] = useState('');
+  const selectedSource = activeSources.find(source => source.id === chosenSourceId) ?? activeSources[0];
+  const sourceId = selectedSource?.id ?? '';
   const isCaldav = selectedSource?.type === 'caldav';
-  const [remoteCalendars, setRemoteCalendars] = useState<RemoteCalendar[]>([]);
-  const [selectedCalendarName, setSelectedCalendarName] = useState('');
-  const [loadingCalendars, setLoadingCalendars] = useState(false);
+  const [discovery, setDiscovery] = useState<{ sourceId: string; calendars: RemoteCalendar[]; error?: string }>();
+  const [chosenCalendar, setChosenCalendar] = useState('');
+  const remoteCalendars = discovery?.sourceId === sourceId ? discovery.calendars : [];
+  const loadingCalendars = isCaldav && discovery?.sourceId !== sourceId;
+  const discoveryError = discovery?.sourceId === sourceId ? discovery.error : undefined;
+  const selectedCalendarName = remoteCalendars.find(calendar => calendar.name === chosenCalendar)?.name
+    ?? remoteCalendars.find(calendar => calendar.name === selectedSource?.calendarName)?.name
+    ?? remoteCalendars[0]?.name ?? '';
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(dateStr);
   const [endDate, setEndDate] = useState(dateStr);
@@ -100,30 +103,28 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!sourceId || !isCaldav) {
-      setRemoteCalendars([]);
-      setSelectedCalendarName('');
-      return;
-    }
-
-    setLoadingCalendars(true);
-    setError('');
+    if (!sourceId || !isCaldav) return;
+    let current = true;
     api.get<RemoteCalendar[]>(`/api/calendar/sources/${sourceId}/remote-calendars`)
-      .then((calendars) => {
-        setRemoteCalendars(calendars);
-        const preferred = selectedSource?.calendarName || '';
-        const match = calendars.find((calendar) => calendar.name === preferred);
-        setSelectedCalendarName(match?.name || calendars[0]?.name || '');
+      .then(calendars => {
+        if (current) setDiscovery({ sourceId, calendars });
       })
-      .catch((e) => {
-        setRemoteCalendars([]);
-        setSelectedCalendarName('');
-        setError(e instanceof Error ? e.message : 'Failed to load calendars');
-      })
-      .finally(() => setLoadingCalendars(false));
-  }, [sourceId, isCaldav, selectedSource?.calendarName]);
+      .catch(error => {
+        if (current) setDiscovery({
+          sourceId,
+          calendars: [],
+          error: error instanceof Error ? error.message : 'Failed to load calendars',
+        });
+      });
+    return () => { current = false; };
+  }, [sourceId, isCaldav]);
 
   const handleSubmit = async () => {
+    if (saving || loadingCalendars) return;
+    if (!date || (allDay ? !endDate : !startTime || !endTime)) {
+      setError('Enter a valid date and time');
+      return;
+    }
     if (!title.trim()) {
       setError('Title is required');
       return;
@@ -181,7 +182,7 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
           e.preventDefault();
           handleSubmit();
         }}
-        className="w-full max-w-lg rounded-2xl bg-surface p-4 space-y-3"
+        className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl bg-surface p-4 space-y-3"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold text-text-bright">New Event</h3>
@@ -199,9 +200,19 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
           <Dropdown
             value={sourceId}
             options={sourceOptions}
-            onChange={setSourceId}
-            placeholder="Select calendar..."
+            onChange={(id) => {
+              if (id === sourceId) return;
+              setSourceId(id);
+              setChosenCalendar('');
+              setDiscovery(undefined);
+              setError('');
+            }}
+            placeholder="No active calendars"
+            disabled={sourceOptions.length === 0}
           />
+          {selectedSource && !isCaldav && (
+            <p className="mt-1 text-xs text-text-dim">Events added to this feed are saved in Horizon only.</p>
+          )}
         </div>
 
         {sourceId && isCaldav && (
@@ -210,7 +221,7 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
             <Dropdown
               value={selectedCalendarName}
               options={calendarOptions}
-              onChange={setSelectedCalendarName}
+              onChange={setChosenCalendar}
               disabled={loadingCalendars || remoteCalendars.length === 0}
               placeholder={loadingCalendars ? 'Loading...' : 'Select...'}
             />
@@ -219,7 +230,7 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
                 ? 'Loading remote calendars...'
                 : remoteCalendars.length > 0
                   ? 'This is the specific calendar the event will be saved to.'
-                  : 'No remote calendars found for this source.'}
+                  : discoveryError || 'No remote calendars found for this source.'}
             </p>
           </div>
         )}
@@ -286,7 +297,10 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
               <input
                 type="date"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => {
+                setDate(e.target.value);
+                if (e.target.value > endDate) setEndDate(e.target.value);
+              }}
                 className="w-full bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
               />
             </div>
@@ -335,7 +349,8 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
           />
         </div>
 
-        {error && <p className="text-accent-red text-sm">{error}</p>}
+        {error && <p role="alert" className="text-accent-red text-sm">{error}</p>}
+        {!activeSources.length && <p className="text-text-dim text-sm">Add or enable a calendar in Settings before creating events.</p>}
 
         <div className="flex gap-2">
           <button

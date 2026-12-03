@@ -1,4 +1,7 @@
 import { useMemo, useState } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import { useShell } from '../contexts/ShellContext';
+import { getCalendarEventDateKey } from '../lib/calendar';
 import { api, type CalendarEvent, type CalendarSource } from '../api/client';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { DayView } from '../components/calendar/DayView';
@@ -9,7 +12,7 @@ import { EventDetail } from '../components/calendar/EventDetail';
 import { useCalendarEvents } from '../lib/calendarQuery';
 import { invalidateQueriesWithPrefix, useQuery } from '../lib/query';
 import { useContainerWidth } from '../hooks/useContainerWidth';
-import { endOfDayInTimezone, endOfMonthInTimezone, endOfWeekInTimezone, formatDate, startOfDayInTimezone, startOfMonthInTimezone, startOfWeekInTimezone, todayInTimezone, useTimezone } from '../lib/timezone';
+import { addDaysInTimezone, addMonthsInTimezone, fromDateKey, endOfDayInTimezone, endOfMonthInTimezone, endOfWeekInTimezone, formatDate, startOfDayInTimezone, startOfMonthInTimezone, startOfWeekInTimezone, todayInTimezone, useTimezone } from '../lib/timezone';
 
 type ViewMode = 'day' | 'week' | 'month';
 
@@ -41,6 +44,10 @@ function viewRange(currentDate: Date, viewMode: ViewMode, timezone: string) {
 }
 
 export function Calendar() {
+  const { hasPermission } = useAuth();
+  const canEdit = hasPermission('calendar.edit');
+  const { duskTheme, setDuskTheme } = useShell();
+  const [hiddenSources, setHiddenSources] = useState<string[]>([]);
   const [manualView, setManualView] = useState<ViewMode | null>(null);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [syncing, setSyncing] = useState(false);
@@ -57,7 +64,7 @@ export function Calendar() {
   const range = useMemo(() => viewRange(currentDate, viewMode, timezone), [currentDate, viewMode, timezone]);
   const weekStart = useMemo(() => startOfWeekInTimezone(currentDate, timezone), [currentDate, timezone]);
   const { data, loading } = useCalendarEvents(range.start, range.end);
-  const events = data ?? EMPTY_EVENTS;
+  const events = useMemo(() => (data ?? EMPTY_EVENTS).filter(event => !hiddenSources.includes(event.sourceId)), [data, hiddenSources]);
   const { data: sources = [], refetch: refetchSources } = useQuery<CalendarSource[]>(
     '/api/calendar/sources',
     () => api.get<CalendarSource[]>('/api/calendar/sources'),
@@ -95,18 +102,16 @@ export function Calendar() {
   };
 
   const navigate = (dir: -1 | 1) => {
-    const d = new Date(currentDate);
-    if (viewMode === 'day') d.setDate(d.getDate() + dir);
-    else if (viewMode === 'week') d.setDate(d.getDate() + dir * 7);
-    else d.setMonth(d.getMonth() + dir);
-    setCurrentDate(d);
+    setCurrentDate(date => viewMode === 'month'
+      ? addMonthsInTimezone(startOfMonthInTimezone(date, timezone), dir, timezone)
+      : addDaysInTimezone(date, dir * (viewMode === 'week' ? 7 : 1), timezone));
   };
 
   const heading = (() => {
     if (viewMode === 'day') return formatDate(currentDate, timezone, { weekday: 'long', month: 'long', day: 'numeric' });
     if (viewMode === 'week') {
       const start = startOfWeekInTimezone(currentDate, timezone);
-      const end = new Date(start); end.setDate(end.getDate() + 6);
+      const end = addDaysInTimezone(start, 6, timezone);
       return `${formatDate(start, timezone, { month: 'short', day: 'numeric' })} – ${formatDate(end, timezone, { month: 'short', day: 'numeric' })}`;
     }
     return formatDate(currentDate, timezone, { month: 'long', year: 'numeric' });
@@ -114,54 +119,30 @@ export function Calendar() {
 
   const showSpinner = loading && events.length === 0;
   const activeSources = sources.filter((source) => source.active);
-  const allDayCount = events.filter((event) => event.allDay).length;
+  const visibleSources = activeSources.filter(source => !hiddenSources.includes(source.id));
 
   return (
-    <div ref={containerRef} className="relative flex h-full min-h-0 flex-col overflow-hidden p-[var(--page-gutter)]">
-      {/* Header bar */}
-      <div className={`horizon-page-header relative mb-3 shrink-0 gap-3 ${stackedToolbar ? 'flex flex-col' : 'flex items-end justify-between'}`}>
-        {/* Left: nav arrows + heading + today */}
-        <div className="min-w-0">
-          <div className="mb-1 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-text-dim">
-            <span>Family calendar</span>
-            <span className="h-1 w-1 rounded-full bg-primary-light" />
-            <span>{events.length} {events.length === 1 ? 'event' : 'events'}</span>
+    <div ref={containerRef} className="relative flex h-full min-h-0 flex-col overflow-hidden px-2 pt-1 sm:px-3">
+      <div className={`relative mb-1.5 flex shrink-0 gap-1.5 ${stackedToolbar ? 'flex-col' : 'items-center justify-between'}`}>
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="min-w-0">
+            <h1 className="text-lg leading-tight font-bold tracking-tight text-text-bright sm:text-2xl">{heading}</h1>
+            <p className="text-xs text-text-dim">{events.length} {events.length === 1 ? 'event' : 'events'}</p>
           </div>
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="flex rounded-xl border border-border-subtle bg-surface-light/70 p-0.5 shadow-lg shadow-black/10 backdrop-blur">
-              <button
-                onClick={() => navigate(-1)}
-                aria-label={`Previous ${viewMode}`}
-                className="flex h-8 w-8 items-center justify-center rounded-[9px] text-text-dim transition-colors hover:bg-surface-lighter hover:text-text-bright"
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
-              </button>
-              <button
-                onClick={() => navigate(1)}
-                aria-label={`Next ${viewMode}`}
-                className="flex h-8 w-8 items-center justify-center rounded-[9px] text-text-dim transition-colors hover:bg-surface-lighter hover:text-text-bright"
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
-              </button>
-            </div>
-            <h1 className="min-w-0 truncate text-xl font-bold tracking-[-0.03em] text-text-bright sm:text-2xl">{heading}</h1>
-            <button
-              onClick={() => setCurrentDate(todayInTimezone(timezone))}
-              className="ml-1 shrink-0 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary-light transition-colors hover:border-primary/40 hover:bg-primary/20"
-            >
-              Today
-            </button>
+          <div className="flex shrink-0 items-center rounded-xl border border-border-subtle bg-surface-light/70">
+            <button type="button" onClick={() => navigate(-1)} aria-label={`Previous ${viewMode}`} className="grid size-8 place-items-center text-lg text-text-dim hover:text-text-bright">‹</button>
+            <button type="button" onClick={() => setCurrentDate(todayInTimezone(timezone))} className="px-1.5 text-xs text-primary-light hover:text-text-bright">Today</button>
+            <button type="button" onClick={() => navigate(1)} aria-label={`Next ${viewMode}`} className="grid size-8 place-items-center text-lg text-text-dim hover:text-text-bright">›</button>
           </div>
         </div>
 
-        {/* Right: view toggle + actions */}
-        <div className="flex items-center gap-2">
-          {/* View mode toggle */}
+        <div className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-2">
           <div className="flex rounded-xl border border-border-subtle bg-surface-light/70 p-1 backdrop-blur">
             {(['day', 'week', 'month'] as const).map((mode) => (
               <button
                 key={mode}
                 onClick={() => setManualView(mode)}
+                aria-pressed={viewMode === mode}
                 className={`rounded-lg px-2 py-1.5 text-xs font-semibold capitalize transition-all md:px-3 ${
                   viewMode === mode
                     ? 'bg-primary text-white shadow-md shadow-primary/20'
@@ -173,79 +154,92 @@ export function Calendar() {
             ))}
           </div>
 
-          <div className="hidden md:block w-px h-5 bg-surface-lighter mx-1" />
+          {activeSources.length > 0 && (
+            <details className="relative z-30">
+              <summary className="flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-border-subtle bg-surface-light/70 px-2 text-xs text-text-bright">
+                Showing <span className="text-text-dim">{visibleSources.length === activeSources.length ? 'all' : `${visibleSources.length}/${activeSources.length}`}</span>
+              </summary>
+              <fieldset className="absolute left-0 top-full mt-1 max-h-56 w-48 overflow-auto rounded-xl border border-border bg-panel-raised p-1.5 shadow-xl sm:right-0 sm:left-auto">
+                <legend className="sr-only">Visible calendars</legend>
+                {activeSources.map(source => (
+                  <label key={source.id} className="flex cursor-pointer items-center gap-2 rounded-lg p-2 text-xs hover:bg-panel-hover">
+                    <input
+                      type="checkbox"
+                      className="accent-primary"
+                      checked={!hiddenSources.includes(source.id)}
+                      onChange={({ target }) => setHiddenSources(hidden => target.checked
+                        ? hidden.filter(id => id !== source.id)
+                        : [...hidden, source.id])}
+                    />
+                    <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: source.color || '#7c83ff' }} />
+                    {source.name}
+                  </label>
+                ))}
+              </fieldset>
+            </details>
+          )}
 
-          {/* Sync */}
           <button
-            onClick={handleSync}
-            disabled={syncing}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-transparent text-text-dim transition-colors hover:border-border-subtle hover:bg-surface-light hover:text-text-bright disabled:opacity-40"
-            title="Sync calendars"
+            type="button"
+            onClick={() => setDuskTheme(!duskTheme)}
+            aria-label="Preview darker theme"
+            aria-pressed={duskTheme}
+            title="Switch between original and darker palettes"
+            className="h-9 rounded-xl border border-border-subtle bg-surface-light/70 px-2 text-xs text-text-bright"
           >
-            <svg className={syncing ? 'animate-spin' : ''} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
+            {duskTheme ? 'Darker' : 'Original'}
           </button>
 
-          {/* Add event */}
-          <button
-            onClick={() => { setSelectedEvent(null); setAdding(true); }}
-            className="flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-white shadow-lg shadow-primary/20 transition-all hover:bg-primary-dark hover:shadow-primary/30 active:scale-[0.97]"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-            <span className="hidden md:inline">Event</span>
-          </button>
+          {canEdit && (
+            <>
+              <button
+                onClick={handleSync}
+                disabled={syncing}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-transparent text-text-dim transition-colors hover:border-border-subtle hover:bg-surface-light hover:text-text-bright disabled:opacity-40"
+                title="Sync calendars"
+              >
+                <svg className={syncing ? 'animate-spin' : ''} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" />
+                  <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                </svg>
+              </button>
+
+              <button
+                aria-label="Add event"
+                onClick={() => { setSelectedEvent(null); setAdding(true); }}
+                className="flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-white shadow-lg shadow-primary/20 transition-all hover:bg-primary-dark hover:shadow-primary/30 active:scale-[0.97]"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                <span className="hidden md:inline">Event</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
-      {/* Sync status toast */}
       {syncStatus?.show && (
-        <div className="mb-2 bg-surface-light rounded-xl px-4 py-2.5 flex items-center gap-4 text-sm shrink-0">
-          {syncStatus.results.map((r, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <span className={`w-1.5 h-1.5 rounded-full ${r.error ? 'bg-accent-red' : 'bg-accent-green'}`} />
-              <span className="text-text-dim">{r.sourceName}</span>
-              <span className={r.error ? 'text-accent-red' : 'text-text-dim'}>{r.error || `${r.eventCount}`}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {!stackedToolbar && (activeSources.length > 0 || events.length > 0) && (
-        <div className="relative mb-3 flex shrink-0 items-center gap-2 overflow-hidden text-xs">
-          <span className="shrink-0 text-text-dim">Showing</span>
-          <div className="scrollbar-hide flex min-w-0 items-center gap-1.5 overflow-x-auto">
-            {activeSources.slice(0, 5).map((source) => (
-              <span key={source.id} className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface-light/60 px-2.5 py-1 text-text-dim">
-                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: source.color || '#7c83ff' }} />
-                {source.name}
-              </span>
-            ))}
-            {activeSources.length > 5 && <span className="shrink-0 text-text-dim">+{activeSources.length - 5}</span>}
-          </div>
-          <span className="ml-auto hidden shrink-0 text-text-dim lg:inline">{allDayCount ? `${allDayCount} all-day · ` : ''}{events.length - allDayCount} scheduled</span>
-        </div>
+        <p role="status" className="mb-1 shrink-0 text-xs text-text-dim">
+          {syncStatus.results.filter(result => result.error).map(result => `${result.sourceName}: ${result.error}`).join(' · ') || 'Calendars synced'}
+        </p>
       )}
 
       {/* Add event form */}
       {adding && (
-        <div className="mb-3 shrink-0">
-          <AddEventForm
-            defaultDate={currentDate}
-            sources={sources}
-            onCreated={(event) => {
-              setAdding(false);
-              setCurrentDate(event.allDay ? todayInTimezone(timezone) : new Date(event.startAt));
-              refreshEvents();
-            }}
-            onCancel={() => setAdding(false)}
-          />
-        </div>
+        <AddEventForm
+          defaultDate={currentDate}
+          sources={sources}
+          onCreated={(event) => {
+            setAdding(false);
+            setCurrentDate(fromDateKey(getCalendarEventDateKey(event, timezone), timezone));
+            setHiddenSources(hidden => hidden.filter(id => id !== event.sourceId));
+            refreshEvents();
+          }}
+          onCancel={() => setAdding(false)}
+        />
       )}
 
       {/* Calendar view */}
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[18px] border border-border bg-gradient-to-br from-panel-raised via-panel-raised to-panel p-2 shadow-2xl shadow-black/20 sm:p-3">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-panel p-1">
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary-light/40 to-transparent" />
         {showSpinner ? (
           <div className="flex-1 flex items-center justify-center">
@@ -254,11 +248,12 @@ export function Calendar() {
         ) : (
           <>
             {viewMode === 'day' && (
-              <div className="min-h-0 flex-1 overflow-y-auto">
+              <div className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
                 <DayView
                   date={currentDate}
                   events={events}
                   showHeader={false}
+                  narrow
                   onDateChange={setCurrentDate}
                   onEventSelect={setSelectedEvent}
                 />

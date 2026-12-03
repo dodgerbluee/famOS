@@ -118,6 +118,20 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   background: var(--color-canvas);
 }
 
+.app-canvas[data-dusk="true"] {
+  --horizon-sky: #0a1525;
+  --horizon-mid: #081320;
+  --color-panel: #0b1725;
+  --color-panel-raised: #101f30;
+  --color-panel-hover: #192a3e;
+  --color-border: #2b4055;
+  --color-border-subtle: #203246;
+  --color-surface: var(--color-panel);
+  --color-surface-light: var(--color-panel-raised);
+  --color-surface-lighter: var(--color-panel-hover);
+  background: linear-gradient(var(--horizon-sky), var(--color-canvas));
+}
+
 .horizon-topbar {
   border-bottom: 1px solid rgb(183 212 249 / 0.14);
   background: rgb(8 18 34 / 0.45);
@@ -878,4 +892,8 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
       hsl(240 100% var(--wheel-lightness)), hsl(300 100% var(--wheel-lightness)),
       hsl(360 100% var(--wheel-lightness))
     );
+}
+
+.app-canvas[data-dusk="true"] .fixed-horizon-home {
+  background: linear-gradient(180deg, var(--horizon-sky), var(--color-canvas) 75%) local;
 }
