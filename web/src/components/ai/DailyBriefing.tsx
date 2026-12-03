@@ -45,16 +45,7 @@ export function DailyBriefingCard({ compact }: DailyBriefingCardProps) {
     return (
       <div>
         {briefing ? (
-          <div>
-            <p className="text-text-bright text-sm">{briefing.summary}</p>
-            {briefing.highlights && briefing.highlights.length > 0 && (
-              <ul className="mt-1 space-y-0.5">
-                {briefing.highlights.slice(0, 2).map((h, i) => (
-                  <li key={i} className="text-text-dim text-xs">• {h}</li>
-                ))}
-              </ul>
-            )}
-          </div>
+          briefing.summary && <p className="text-text-bright text-sm">{briefing.summary}</p>
         ) : status?.available ? (
           <div className="space-y-2">
             <button
