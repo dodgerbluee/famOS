@@ -333,6 +333,7 @@ func taskMatchesTemplate(task VikunjaTask, id, label string) bool {
 }
 
 func importedRecurrence(task VikunjaTask) string {
+	task = NormalizeChoreRepeat(task)
 	if task.RepeatMode == VikunjaMonthlyRepeatMode || (task.RepeatMode == vikunjaRepeatFromCompletion && task.RepeatAfter > 0) {
 		return "custom"
 	}
@@ -352,6 +353,7 @@ func importedRecurrence(task VikunjaTask) string {
 // choreScheduleLabel describes the live Vikunja schedule without changing
 // the recurrence value used when editing a chore.
 func choreScheduleLabel(task VikunjaTask) string {
+	task = NormalizeChoreRepeat(task)
 	if task.RepeatMode == VikunjaMonthlyRepeatMode {
 		return "Monthly"
 	}

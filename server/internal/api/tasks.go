@@ -235,6 +235,18 @@ func (h *TasksHandler) Complete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_ = h.activity.Snapshot(r.Context(), user.FamilyID)
+	if role == "kid" {
+		normalized := service.NormalizeChoreRepeat(*task)
+		if normalized.RepeatAfter != task.RepeatAfter {
+			// Vikunja advances dates using the interval already stored on the
+			// task, so repair that interval before marking the task done.
+			if _, err := h.vikunja.SetTaskDone(r.Context(), normalized, false, normalized.Schedule()); err != nil {
+				writeError(w, http.StatusBadGateway, "failed to repair chore repeat schedule")
+				return
+			}
+			task = &normalized
+		}
+	}
 	updated, err := h.vikunja.SetTaskDone(r.Context(), *task, true, task.Schedule())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to complete task")
@@ -306,6 +318,10 @@ func (h *TasksHandler) Uncomplete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if wasDone {
+		if role == "kid" {
+			normalized := service.NormalizeChoreRepeat(*task)
+			task = &normalized
+		}
 		if _, err := h.vikunja.SetTaskDone(r.Context(), *task, false, schedule); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to uncomplete task")
 			return
