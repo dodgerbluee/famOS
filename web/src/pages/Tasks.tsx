@@ -74,6 +74,7 @@ export function Tasks() {
       }
       load();
       invalidateQueriesWithPrefix('/api/activity');
+      invalidateQueriesWithPrefix('/api/dashboard');
     } catch (err) { setActionError(err instanceof Error ? err.message : 'Could not update task.'); }
   };
 

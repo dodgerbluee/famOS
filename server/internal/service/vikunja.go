@@ -39,20 +39,23 @@ func (s *VikunjaService) InvalidateConfig() {
 }
 
 type VikunjaTask struct {
-	StartDate   string   `json:"startDate,omitempty"`
-	ID          int64    `json:"id"`
-	Title       string   `json:"title"`
-	Description string   `json:"description,omitempty"`
-	Done        bool     `json:"done"`
-	Recurring   bool     `json:"recurring,omitempty"`
-	RepeatAfter int64    `json:"-"`
-	Priority    int      `json:"priority"`
-	DueDate     string   `json:"dueDate,omitempty"`
-	CreatedAt   string   `json:"createdAt,omitempty"`
-	ProjectID   int64    `json:"projectId"`
-	ProjectName string   `json:"projectName,omitempty"`
-	BucketID    int64    `json:"bucketId,omitempty"`
-	Labels      []string `json:"labels,omitempty"`
+	StartDate   string          `json:"startDate,omitempty"`
+	ID          int64           `json:"id"`
+	Title       string          `json:"title"`
+	Description string          `json:"description,omitempty"`
+	Done        bool            `json:"done"`
+	Recurring   bool            `json:"recurring,omitempty"`
+	RepeatAfter int64           `json:"-"`
+	RepeatMode  int             `json:"-"`
+	EndDate     string          `json:"-"`
+	Reminders   json.RawMessage `json:"-"`
+	Priority    int             `json:"priority"`
+	DueDate     string          `json:"dueDate,omitempty"`
+	CreatedAt   string          `json:"createdAt,omitempty"`
+	ProjectID   int64           `json:"projectId"`
+	ProjectName string          `json:"projectName,omitempty"`
+	BucketID    int64           `json:"bucketId,omitempty"`
+	Labels      []string        `json:"labels,omitempty"`
 }
 
 type VikunjaStatus struct {
@@ -226,19 +229,21 @@ func (s *VikunjaService) GetProjects(ctx context.Context) ([]VikunjaProject, err
 }
 
 type vikunjaAPITask struct {
-	StartDate   string `json:"start_date"`
-	ID          int64  `json:"id"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Done        bool   `json:"done"`
-	Priority    int    `json:"priority"`
-	DueDate     string `json:"due_date"`
-	ProjectID   int64  `json:"project_id"`
-	BucketID    int64  `json:"bucket_id"`
-	CreatedAt   string `json:"created"`
-	DoneAt      string `json:"done_at"`
-	RepeatAfter int64  `json:"repeat_after"`
-	RepeatMode  int    `json:"repeat_mode"`
+	StartDate   string          `json:"start_date"`
+	EndDate     string          `json:"end_date"`
+	Reminders   json.RawMessage `json:"reminders"`
+	ID          int64           `json:"id"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	Done        bool            `json:"done"`
+	Priority    int             `json:"priority"`
+	DueDate     string          `json:"due_date"`
+	ProjectID   int64           `json:"project_id"`
+	BucketID    int64           `json:"bucket_id"`
+	CreatedAt   string          `json:"created"`
+	DoneAt      string          `json:"done_at"`
+	RepeatAfter int64           `json:"repeat_after"`
+	RepeatMode  int             `json:"repeat_mode"`
 }
 
 const VikunjaMonthlyRepeatMode = 1
@@ -251,6 +256,9 @@ func apiTaskToTask(t vikunjaAPITaskWithLabels) VikunjaTask {
 		Done:        t.Done,
 		Recurring:   t.RepeatAfter > 0 || t.RepeatMode == VikunjaMonthlyRepeatMode,
 		RepeatAfter: t.RepeatAfter,
+		RepeatMode:  t.RepeatMode,
+		EndDate:     t.EndDate,
+		Reminders:   t.Reminders,
 		Priority:    t.Priority,
 		ProjectID:   t.ProjectID,
 		BucketID:    t.BucketID,
@@ -551,26 +559,35 @@ func (s *VikunjaService) UpdateChoreTask(ctx context.Context, taskID int64, titl
 	return nil
 }
 
-func (s *VikunjaService) SetTaskDone(ctx context.Context, taskID int64, done bool) error {
-	resp, err := s.doRequest(ctx, http.MethodPost, fmt.Sprintf("/api/v1/tasks/%d", taskID), map[string]any{"done": done})
+func (s *VikunjaService) SetTaskDone(ctx context.Context, task VikunjaTask, done bool, schedule TaskSchedule) (VikunjaTask, error) {
+	body := map[string]any{
+		"done": done, "repeat_after": task.RepeatAfter, "repeat_mode": task.RepeatMode,
+		"start_date": vikunjaDateOrZero(schedule.Start), "due_date": vikunjaDateOrZero(schedule.Due),
+		"end_date": vikunjaDateOrZero(schedule.End),
+	}
+	if len(schedule.Reminders) > 0 {
+		body["reminders"] = schedule.Reminders
+	}
+	resp, err := s.doRequest(ctx, http.MethodPost, fmt.Sprintf("/api/v1/tasks/%d", task.ID), body)
 	if err != nil {
-		return fmt.Errorf("vikunja set task done failed: %w", err)
+		return VikunjaTask{}, fmt.Errorf("vikunja set task done failed: %w", err)
 	}
 	defer resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("vikunja set task done returned %d: %s", resp.StatusCode, string(respBody))
+		return VikunjaTask{}, fmt.Errorf("vikunja set task done returned %d", resp.StatusCode)
 	}
-	return nil
+	var updated vikunjaAPITaskWithLabels
+	if err := json.NewDecoder(resp.Body).Decode(&updated); err != nil {
+		return VikunjaTask{}, fmt.Errorf("decode updated Vikunja task: %w", err)
+	}
+	return apiTaskToTask(updated), nil
 }
 
-func (s *VikunjaService) CompleteTask(ctx context.Context, taskID int64) error {
-	return s.SetTaskDone(ctx, taskID, true)
-}
-
-func (s *VikunjaService) UncompleteTask(ctx context.Context, taskID int64) error {
-	return s.SetTaskDone(ctx, taskID, false)
+func vikunjaDateOrZero(date string) string {
+	if date == "" {
+		return "0001-01-01T00:00:00Z"
+	}
+	return date
 }
 
 type vikunjaAPITaskWithLabels struct {

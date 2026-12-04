@@ -604,6 +604,17 @@ CREATE TABLE IF NOT EXISTS chore_completion_log (
 	processed_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS recurring_task_completions (
+	member_id TEXT NOT NULL REFERENCES family_members(id) ON DELETE CASCADE,
+	project_id INTEGER NOT NULL,
+	task_id INTEGER NOT NULL,
+	date_key TEXT NOT NULL,
+	original_schedule TEXT NOT NULL,
+	next_schedule TEXT NOT NULL,
+	next_date_key TEXT NOT NULL,
+	PRIMARY KEY (member_id, task_id)
+);
+
 CREATE TABLE IF NOT EXISTS work_activity_daily (
 	family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
 	member_id TEXT NOT NULL REFERENCES family_members(id) ON DELETE CASCADE,

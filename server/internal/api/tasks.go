@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -17,6 +18,7 @@ type TasksHandler struct {
 	activity *service.ActivityService
 	db       *db.DB
 	loc      *time.Location
+	updateMu sync.Mutex
 }
 
 func choreCompletionDeadline(due time.Time, loc *time.Location) time.Time {
@@ -45,6 +47,23 @@ func (h *TasksHandler) ListMyTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	if tasks == nil {
 		tasks = []service.VikunjaTask{}
+	}
+	memberID := r.URL.Query().Get("memberId")
+	if memberID == "" {
+		memberID = auth.UserFromContext(r.Context()).MemberID
+	}
+	completions, err := service.ListRecurringCompletions(h.db, memberID, projectID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to fetch task completion status")
+		return
+	}
+	today := time.Now().In(h.loc).Format(time.DateOnly)
+	for i := range tasks {
+		if completion, ok := completions[tasks[i].ID]; ok && completion.StillCurrent(tasks[i], today) {
+			tasks[i].Done = true
+			tasks[i].DueDate = completion.Original.Due
+			tasks[i].StartDate = completion.Original.Start
+		}
 	}
 	writeJSON(w, http.StatusOK, tasks)
 }
@@ -149,6 +168,8 @@ func (h *TasksHandler) Complete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	h.updateMu.Lock()
+	defer h.updateMu.Unlock()
 	task, err := h.vikunja.GetTask(r.Context(), taskID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "task not found")
@@ -164,13 +185,33 @@ func (h *TasksHandler) Complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	now := time.Now().In(h.loc)
 	kind := "task"
-	dateKey := time.Now().In(h.loc).Format("2006-01-02")
+	dateKey := now.Format(time.DateOnly)
+	if task.Recurring {
+		completions, err := service.ListRecurringCompletions(h.db, memberID, task.ProjectID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to check task completion")
+			return
+		}
+		if completion, ok := completions[task.ID]; ok && completion.StillCurrent(*task, dateKey) {
+			writeJSON(w, http.StatusOK, map[string]string{"status": "completed"})
+			return
+		}
+	}
+	if task.Done {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "completed"})
+		return
+	}
 	if task.DueDate != "" {
 		if due, parseErr := time.Parse(time.RFC3339, task.DueDate); parseErr == nil {
 			localDue := due.In(h.loc)
 			dateKey = localDue.Format("2006-01-02")
 			if role == "kid" {
+				if dateKey > now.Format(time.DateOnly) {
+					writeError(w, http.StatusConflict, "This chore is scheduled for a future day.")
+					return
+				}
 				deadline := choreCompletionDeadline(due, h.loc)
 				if time.Now().In(h.loc).After(deadline) {
 					writeError(w, http.StatusConflict, "This chore is closed. Chores can only be completed up to 3 hours after their due day.")
@@ -183,13 +224,19 @@ func (h *TasksHandler) Complete(w http.ResponseWriter, r *http.Request) {
 		kind = "chore"
 	}
 	_ = h.activity.Snapshot(r.Context(), user.FamilyID)
-	if err := h.vikunja.CompleteTask(r.Context(), taskID); err != nil {
+	updated, err := h.vikunja.SetTaskDone(r.Context(), *task, true, task.Schedule())
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to complete task")
 		return
 	}
-	if !task.Done {
-		_ = h.activity.RecordCompletion(user.FamilyID, memberID, kind, dateKey)
+	if task.Recurring {
+		if err := service.SaveRecurringCompletion(h.db, memberID, *task, updated, dateKey, now, role == "kid"); err != nil {
+			_, _ = h.vikunja.SetTaskDone(r.Context(), *task, false, task.Schedule())
+			writeError(w, http.StatusInternalServerError, "failed to save recurring task completion")
+			return
+		}
 	}
+	_ = h.activity.RecordCompletion(user.FamilyID, memberID, kind, dateKey)
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "completed"})
 }
@@ -207,6 +254,8 @@ func (h *TasksHandler) Uncomplete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	h.updateMu.Lock()
+	defer h.updateMu.Unlock()
 	task, err := h.vikunja.GetTask(r.Context(), taskID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "task not found")
@@ -217,21 +266,47 @@ func (h *TasksHandler) Uncomplete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "task not found")
 		return
 	}
-	if err := h.vikunja.UncompleteTask(r.Context(), taskID); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to uncomplete task")
-		return
+	now := time.Now().In(h.loc)
+	schedule := task.Schedule()
+	dateKey := now.Format(time.DateOnly)
+	if due, err := time.Parse(time.RFC3339, schedule.Due); err == nil {
+		dateKey = due.In(h.loc).Format(time.DateOnly)
 	}
-
-	if task.Done {
+	wasDone := task.Done
+	undoOccurrence := false
+	if task.Recurring {
+		completions, err := service.ListRecurringCompletions(h.db, memberID, task.ProjectID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to check task completion")
+			return
+		}
+		if completion, ok := completions[task.ID]; ok && completion.StillCurrent(*task, now.Format(time.DateOnly)) {
+			schedule = completion.Original
+			dateKey = completion.DateKey
+			wasDone = true
+			undoOccurrence = true
+		}
+	}
+	if role == "kid" {
+		day, err := time.ParseInLocation(time.DateOnly, dateKey, h.loc)
+		if err == nil && (dateKey > now.Format(time.DateOnly) || now.After(choreCompletionDeadline(day, h.loc))) {
+			writeError(w, http.StatusConflict, "This chore is outside its completion window.")
+			return
+		}
+	}
+	if wasDone {
+		if _, err := h.vikunja.SetTaskDone(r.Context(), *task, false, schedule); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to uncomplete task")
+			return
+		}
+		if undoOccurrence {
+			_ = service.RemoveRecurringCompletion(h.db, memberID, task.ID)
+		}
 		kind := "task"
 		if role == "kid" {
 			kind = "chore"
 		}
-		activityDate := time.Now()
-		if due, err := time.Parse(time.RFC3339, task.DueDate); err == nil {
-			activityDate = due
-		}
-		_ = h.activity.RecordUncompletion(user.FamilyID, memberID, kind, activityDate.In(h.loc).Format("2006-01-02"))
+		_ = h.activity.RecordUncompletion(user.FamilyID, memberID, kind, dateKey)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "uncompleted"})
