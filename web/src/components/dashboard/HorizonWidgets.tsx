@@ -31,7 +31,7 @@ export function HorizonDay({ date, events }: { date: Date; events: CalendarEvent
           <div><b>No events today</b><p>Your day is open. Enjoy the breathing room.</p></div>
         </div>
       ) : (
-        <div className="horizon-event-stream">
+        <div className="horizon-event-stream" role="region" aria-label="Day events" tabIndex={0}>
           {sorted.map((event) => (
             <button key={event.id} className="horizon-event" style={{ '--event-color': event.sourceColor || '#59d8ff' } as CSSProperties}>
               <time>{event.allDay ? 'All day' : formatTime(event.startAt, timezone)}</time>
@@ -76,9 +76,11 @@ export function HorizonWeek({ startDate, todayKey, events }: { startDate: Date; 
         return (
           <div key={dayKey} className="horizon-week-day" data-past={dayKey < todayKey} aria-current={dayKey === todayKey ? 'date' : undefined} style={{ '--event-color': color } as CSSProperties}>
             <header><b>{formatDate(day, timezone, { weekday: 'short' })}</b></header>
-            {dayEvents.slice(0, 2).map((event) => <p key={event.id}><span>{event.title}</span><time>{event.allDay ? 'All day' : formatTime(event.startAt, timezone)}</time></p>)}
-            {dayEvents.length > 2 && <small>More events</small>}
-            {dayEvents.length === 0 && <i>Open</i>}
+            {dayEvents.length > 0 ? (
+              <div className="horizon-week-events" role="region" aria-label={formatDate(day, timezone, { weekday: 'long', month: 'long', day: 'numeric' })} tabIndex={0}>
+                {dayEvents.map((event) => <p key={event.id}><span>{event.title}</span><time>{event.allDay ? 'All day' : formatTime(event.startAt, timezone)}</time></p>)}
+              </div>
+            ) : <i>Open</i>}
           </div>
         );
       })}
