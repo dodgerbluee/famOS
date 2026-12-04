@@ -4,7 +4,7 @@ import { api, type CalendarEvent, type Countdown, type CountdownPayload, type Da
 import { CountdownBannerCard } from '../components/countdowns/CountdownBannerCard';
 import { CountdownListItem } from '../components/countdowns/CountdownListItem';
 import { CountdownViewToggle, type CountdownView } from '../components/countdowns/CountdownViewToggle';
-import { compareCountdownDates, defaultCountdownIcon } from '../lib/countdowns';
+import { compareCountdownDates, defaultCountdownIcon, formatCountdownDate } from '../lib/countdowns';
 import { useAuth } from '../contexts/AuthContext';
 import { invalidateQuery, setQueryData, useQuery } from '../lib/query';
 import { getDateKey, useTimezone } from '../lib/timezone';
@@ -18,6 +18,13 @@ const filters = [
 ] as const;
 type Filter = typeof filters[number]['value'];
 type CountdownGroup = Exclude<Filter, 'all'>;
+
+const nextTypes = [
+  { group: 'birthday', label: 'Next birthday' },
+  { group: 'anniversary', label: 'Next anniversary' },
+  { group: 'holiday', label: 'Next holiday' },
+  { group: 'event', label: 'Next event' },
+] as const;
 
 function countdownGroup(category: Countdown['category']): CountdownGroup {
   if (category === 'calendar' || category === 'custom') return 'event';
@@ -74,6 +81,10 @@ export function Countdowns() {
       countdown.title.toLowerCase().includes(term),
     ).sort(compareCountdownDates);
   }, [countdowns, filter, search, today]);
+  const nextUp = nextTypes.flatMap(({ group, label }) => {
+    const countdown = visible.find(item => countdownGroup(item.category) === group);
+    return countdown ? [{ countdown, label }] : [];
+  });
   const events = useMemo(() => (dashboard?.events ?? []).filter((event) => new Date(event.startAt).getTime() > Date.now()), [dashboard?.events]);
 
   const changeView = (nextView: CountdownView) => {
@@ -161,9 +172,22 @@ export function Countdowns() {
         <input type="search" aria-label="Search countdowns" placeholder="Search countdowns" value={search} onChange={(event) => setSearch(event.target.value)} className="min-h-10 w-full rounded-control border border-border bg-panel px-3 text-ink sm:w-auto" />
       </div>
 
-      <p className="mb-3 text-xs text-ink-muted">Calendar birthdays and anniversaries sync automatically. Include a starting year in parentheses, like Gregory’s Birthday (2001), to show the milestone number.</p>
-
       {error && <div className="rounded-card border border-negative/30 bg-negative/10 p-5 text-negative">Could not load countdowns.</div>}
+      {nextUp.length > 0 && (
+        <section aria-labelledby="next-countdowns" className="mb-4">
+          <h2 id="next-countdowns" className="mb-2 text-lg font-semibold text-ink">Next Up</h2>
+          <ul className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            {nextUp.map(({ countdown, label }) => (
+              <li key={countdown.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 gap-y-1 rounded-card border border-border-subtle bg-panel px-3 py-2">
+                <span className="col-span-2 text-xs font-medium text-brand-soft">{label}</span>
+                <strong className="col-span-2 line-clamp-2 text-sm text-ink">{countdown.title}</strong>
+                <time dateTime={countdown.eventDate} className="text-xs text-ink-muted">{formatCountdownDate(countdown.eventDate, true)}</time>
+                <span className="countdown-banner-days">{countdown.daysAway}d</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section aria-labelledby="upcoming-countdowns">
         <header className="mb-2 flex items-center justify-between gap-3">
           <h2 id="upcoming-countdowns" className="text-lg font-semibold text-ink">Upcoming countdowns</h2>
