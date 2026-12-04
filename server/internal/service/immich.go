@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +49,8 @@ type ImmichAsset struct {
 	CreatedAt  string `json:"createdAt"`
 	SourceID   string `json:"sourceId"`
 	SourceName string `json:"sourceName"`
+	HasMotion  bool   `json:"hasMotion,omitempty"`
+	motionID   string
 }
 
 func cleanSetting(s string) string {
@@ -161,7 +165,6 @@ func (s *ImmichService) DeleteSource(id string) error {
 	return err
 }
 
-
 // InvalidateCache clears the cached album photo list so the next request
 // re-fetches from all sources. Call after sources are added/edited/removed.
 func (s *ImmichService) InvalidateCache() {
@@ -178,6 +181,7 @@ type searchResponse struct {
 			Type        string `json:"type"`
 			FileCreated string `json:"fileCreatedAt"`
 			LocalDate   string `json:"localDateTime"`
+			MotionID    string `json:"livePhotoVideoId"`
 		} `json:"items"`
 	} `json:"assets"`
 }
@@ -223,7 +227,7 @@ func (s *ImmichService) GetAlbumPhotos(ctx context.Context) ([]ImmichAsset, erro
 				continue
 			}
 			seen[key] = struct{}{}
-			photos = append(photos, ImmichAsset{ID: item.ID, CreatedAt: item.CreatedAt, SourceID: src.ID, SourceName: src.Name})
+			photos = append(photos, ImmichAsset{ID: item.ID, CreatedAt: item.CreatedAt, SourceID: src.ID, SourceName: src.Name, HasMotion: item.MotionID != "", motionID: item.MotionID})
 		}
 	}
 
@@ -243,6 +247,7 @@ func (s *ImmichService) GetAlbumPhotos(ctx context.Context) ([]ImmichAsset, erro
 type assetItem struct {
 	ID        string
 	CreatedAt string
+	MotionID  string
 }
 
 func (s *ImmichService) fetchAlbum(ctx context.Context, src ImmichSource) ([]assetItem, error) {
@@ -287,7 +292,7 @@ func (s *ImmichService) fetchAlbum(ctx context.Context, src ImmichSource) ([]ass
 			if createdAt == "" {
 				createdAt = it.LocalDate
 			}
-			items = append(items, assetItem{ID: it.ID, CreatedAt: createdAt})
+			items = append(items, assetItem{ID: it.ID, CreatedAt: createdAt, MotionID: it.MotionID})
 		}
 
 		if len(result.Assets.Items) < pageSize {
@@ -417,4 +422,35 @@ func (s *ImmichService) ProxyAsset(ctx context.Context, sourceID, assetID, size 
 	}
 
 	return resp.Body, resp.Header.Get("Content-Type"), nil
+}
+
+var ErrImmichMotionNotFound = errors.New("Live Photo clip not found")
+
+// ProxyMotion resolves a still photo from the screensaver album before opening
+// its paired clip with the credentials of that photo's source.
+func (s *ImmichService) ProxyMotion(ctx context.Context, sourceID, assetID, byteRange string) (*http.Response, error) {
+	src, err := s.GetSourceByID(sourceID)
+	if err != nil || !src.Enabled || src.URL == "" {
+		return nil, ErrImmichMotionNotFound
+	}
+	photos, err := s.GetAlbumPhotos(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, photo := range photos {
+		if photo.SourceID != sourceID || photo.ID != assetID || !photo.HasMotion {
+			continue
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+			src.URL+"/api/assets/"+url.PathEscape(photo.motionID)+"/video/playback", nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("x-api-key", src.APIKey)
+		if byteRange != "" {
+			req.Header.Set("Range", byteRange)
+		}
+		return s.client.Do(req)
+	}
+	return nil, ErrImmichMotionNotFound
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -47,6 +48,33 @@ func (h *ImmichHandler) ProxyAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	io.Copy(w, body)
+}
+
+func (h *ImmichHandler) ProxyMotion(w http.ResponseWriter, r *http.Request) {
+	resp, err := h.svc.ProxyMotion(r.Context(), r.URL.Query().Get("source"), chi.URLParam(r, "id"), r.Header.Get("Range"))
+	if errors.Is(err, service.ErrImmichMotionNotFound) {
+		writeError(w, http.StatusNotFound, "Live Photo clip not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "Live Photo clip unavailable")
+		return
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusPartialContent, http.StatusRequestedRangeNotSatisfiable:
+		for _, name := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"} {
+			if value := resp.Header.Get(name); value != "" {
+				w.Header().Set(name, value)
+			}
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.WriteHeader(resp.StatusCode)
+		io.Copy(w, resp.Body)
+	default:
+		writeError(w, http.StatusBadGateway, "Live Photo clip unavailable")
+	}
 }
 
 // ── Source CRUD ──

@@ -6,10 +6,10 @@ import { useQuery } from '../lib/query';
 
 interface ImmichAsset {
   id: string;
-  type: string;
   createdAt?: string;
   sourceId: string;
   sourceName?: string;
+  hasMotion?: boolean;
 }
 
 const DISPLAY_INTERVAL = 20000;
@@ -28,8 +28,11 @@ export function Screensaver() {
   const screensaverBlocked = useScreensaverBlocked();
   const [photos, setPhotos] = useState<ImmichAsset[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [clock, setClock] = useState('');
-  const [clockDate, setClockDate] = useState('');
+  const [now, setNow] = useState(() => new Date());
+  const [motion, setMotion] = useState(false);
+  const [motionReady, setMotionReady] = useState(false);
+  const [motionError, setMotionError] = useState(false);
+  const motionRef = useRef(false);
   const [showInfo, setShowInfo] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(false);
   const [front, setFront] = useState<'a' | 'b'>('a');
@@ -68,6 +71,10 @@ export function Screensaver() {
       inflightRef.current = false;
       setChromeVisible(false);
       setShowInfo(false);
+      motionRef.current = false;
+      setMotion(false);
+      setMotionReady(false);
+      setMotionError(false);
       return;
     }
 
@@ -89,7 +96,7 @@ export function Screensaver() {
             if (session.aborted) return;
             continue;
           }
-          if (session.aborted) return;
+          if (session.aborted || motionRef.current) return;
           photosRef.current = shuffled;
           setPhotos(shuffled);
           currentIndexRef.current = index;
@@ -107,11 +114,7 @@ export function Screensaver() {
     };
     void loadAlbum();
 
-    const updateClock = () => {
-      const now = new Date();
-      setClock(now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
-      setClockDate(now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }));
-    };
+    const updateClock = () => setNow(new Date());
     updateClock();
     const clockInterval = setInterval(updateClock, 10000);
     return () => {
@@ -123,21 +126,32 @@ export function Screensaver() {
 
   const scheduleNext = () => {
     if (rotateRef.current) clearTimeout(rotateRef.current);
+    if (motionRef.current) return;
     rotateRef.current = setTimeout(() => {
       void goNextRef.current();
     }, DISPLAY_INTERVAL);
   };
 
   useEffect(() => {
-    if (!active || photos.length === 0) return;
+    if (!active || motion || photos.length === 0) return;
 
     scheduleNext();
 
     return () => {
       if (rotateRef.current) clearTimeout(rotateRef.current);
-      inflightRef.current = false;
     };
-  }, [active, photos.length]);
+  }, [active, motion, photos.length]);
+
+  useEffect(() => {
+    if (!motion) return;
+    const timeout = setTimeout(() => {
+      motionRef.current = false;
+      setMotion(false);
+      setMotionReady(false);
+      setMotionError(true);
+    }, 30_000);
+    return () => clearTimeout(timeout);
+  }, [motion]);
 
   const showPhoto = (asset: ImmichAsset, index: number) => {
     const url = immichAssetUrl(asset.id, asset.sourceId, 'preview');
@@ -151,6 +165,7 @@ export function Screensaver() {
     currentIndexRef.current = index;
     setCurrentIndex(index);
     lastShownRef.current = asset.id;
+    setMotionError(false);
   };
 
   const changePhoto = async (direction: 1 | -1) => {
@@ -177,7 +192,7 @@ export function Screensaver() {
         continue;
       }
       if (session.aborted) return;
-      if (photosRef.current !== album) break;
+      if (photosRef.current !== album || motionRef.current) break;
       if (nextAlbum !== album) {
         photosRef.current = nextAlbum;
         setPhotos(nextAlbum);
@@ -189,12 +204,42 @@ export function Screensaver() {
     inflightRef.current = false;
     scheduleNext();
   };
-  goNextRef.current = () => changePhoto(1);
-  const goPrevious = () => changePhoto(-1);
+  useEffect(() => {
+    goNextRef.current = () => changePhoto(1);
+  });
+
+  const stopMotion = (failed = false) => {
+    motionRef.current = false;
+    setMotion(false);
+    setMotionReady(false);
+    setMotionError(failed);
+  };
 
   if (!visible) return null;
 
-  const currentPhoto = photos[currentIndex] ?? null;
+  const currentPhoto = photos[currentIndex];
+  const photoURL = front === 'a' ? srcA : srcB;
+  const photoDate = currentPhoto?.createdAt ? new Date(currentPhoto.createdAt) : null;
+  const clock = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).formatToParts(now);
+  const period = clock.find(({ type }) => type === 'dayPeriod')?.value;
+  const time = clock.filter(({ type }) => type !== 'dayPeriod').map(({ value }) => value).join('').trim();
+
+  const toggleMotion = () => {
+    if (motion) {
+      stopMotion();
+      return;
+    }
+    if (!currentPhoto?.hasMotion) return;
+    motionRef.current = true;
+    if (rotateRef.current) clearTimeout(rotateRef.current);
+    setMotionError(false);
+    setMotion(true);
+  };
+
+  const navigate = (direction: 1 | -1) => {
+    stopMotion();
+    void changePhoto(direction);
+  };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     gestureStartRef.current = { x: e.clientX, y: e.clientY };
@@ -221,116 +266,118 @@ export function Screensaver() {
 
   return (
     <div
-      className="fixed inset-0 z-[9999] bg-canvas"
+      className="screensaver fixed inset-0 z-[9999] isolate overflow-hidden bg-canvas"
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
-      onKeyDown={resetIdle}
+      onKeyDown={(e) => { if (e.key === 'Escape') resetIdle(); }}
     >
-      {photos.length > 0 ? (
-        <button
-          type="button"
-          onClick={handlePhotoTap}
-          className="absolute inset-0 block h-full w-full cursor-default bg-transparent"
-          aria-label="Tap to show controls, tap again to wake"
-        >
-          <img
-            src={srcA || undefined}
-            onError={() => { if (front === 'a') setSrcA(''); }}
-            className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-500 ${front === 'a' ? 'opacity-100' : 'opacity-0'}`}
-            alt=""
-          />
-          <img
-            src={srcB || undefined}
-            onError={() => { if (front === 'b') setSrcB(''); }}
-            className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-500 ${front === 'b' ? 'opacity-100' : 'opacity-0'}`}
-            alt=""
-          />
-        </button>
-      ) : null}
+      <button
+        type="button"
+        onClick={handlePhotoTap}
+        className="absolute inset-0 block h-full w-full cursor-default focus-visible:outline focus-visible:-outline-offset-4 focus-visible:outline-brand"
+        aria-label={chromeVisible ? 'Wake dashboard' : 'Show photo controls'}
+      >
+        <img
+          src={srcA || undefined}
+          onError={() => { if (front === 'a') setSrcA(''); }}
+          className={`absolute inset-0 size-full object-contain transition-opacity duration-500 motion-reduce:transition-none ${front === 'a' ? 'opacity-100' : 'opacity-0'}`}
+          alt=""
+        />
+        <img
+          src={srcB || undefined}
+          onError={() => { if (front === 'b') setSrcB(''); }}
+          className={`absolute inset-0 size-full object-contain transition-opacity duration-500 motion-reduce:transition-none ${front === 'b' ? 'opacity-100' : 'opacity-0'}`}
+          alt=""
+        />
+      </button>
 
-      <div className="absolute bottom-4 left-4 md:bottom-8 md:left-8 text-white/80 pointer-events-none">
-        <div className="text-[3rem] md:text-[6rem] leading-none font-light">{clock}</div>
-        <div className="text-xl md:text-3xl font-light text-white/50 mt-2">{clockDate}</div>
-      </div>
-
-      {chromeVisible && (
-        <>
-          {/* The full-height edge zones deliberately absorb near-misses and
-              swipe movement so navigating photos can never wake the app. */}
-          <div
-            className="absolute inset-y-0 left-0 flex w-[clamp(7rem,16vw,12rem)] items-center justify-start pl-[max(1rem,env(safe-area-inset-left))]"
-            onPointerDown={(e) => e.stopPropagation()}
-            onPointerUp={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => { void goPrevious(); }}
-              className="grid h-20 w-20 place-items-center rounded-full border border-white/15 bg-black/55 text-5xl font-light leading-none text-white/90 shadow-2xl backdrop-blur-md transition hover:scale-105 hover:bg-black/70 hover:text-white active:scale-95 md:h-24 md:w-24 md:text-6xl"
-              aria-label="Previous photo"
-            >
-              <span aria-hidden="true" className="-translate-y-0.5">‹</span>
-            </button>
-          </div>
-          <div
-            className="absolute inset-y-0 right-0 flex w-[clamp(7rem,16vw,12rem)] items-center justify-end pr-[max(1rem,env(safe-area-inset-right))]"
-            onPointerDown={(e) => e.stopPropagation()}
-            onPointerUp={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => { void goNextRef.current(); }}
-              className="grid h-20 w-20 place-items-center rounded-full border border-white/15 bg-black/55 text-5xl font-light leading-none text-white/90 shadow-2xl backdrop-blur-md transition hover:scale-105 hover:bg-black/70 hover:text-white active:scale-95 md:h-24 md:w-24 md:text-6xl"
-              aria-label="Next photo"
-            >
-              <span aria-hidden="true" className="-translate-y-0.5">›</span>
-            </button>
-          </div>
-
-          {/* Large padded corner zone protects the info control from waking
-              the app when a finger lands just outside the button. */}
-          <div
-            className="absolute bottom-0 right-0 flex min-h-40 min-w-[min(28rem,85vw)] items-end justify-end gap-3 p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pr-[max(1.5rem,env(safe-area-inset-right))]"
-            onPointerDown={(e) => e.stopPropagation()}
-            onPointerUp={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            {showInfo && currentPhoto && (
-              <div className="min-w-0 rounded-2xl border border-white/10 bg-black/65 px-5 py-3 text-right text-sm text-white/80 shadow-2xl backdrop-blur-md">
-                <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/45">Playlist</p>
-                <p className="truncate text-base font-semibold text-white">{currentPhoto.sourceName || 'Immich Album'}</p>
-                {currentPhoto.createdAt && (
-                  <p className="mt-1 text-white/65">
-                    {new Date(currentPhoto.createdAt).toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-                    <span className="ml-2 text-white/45">
-                      {new Date(currentPhoto.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-                    </span>
-                  </p>
-                )}
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowInfo((v) => !v)}
-              className={`grid h-16 w-16 shrink-0 place-items-center rounded-full border shadow-2xl backdrop-blur-md transition hover:scale-105 active:scale-95 ${
-                showInfo ? 'border-white/30 bg-white/25 text-white' : 'border-white/15 bg-black/55 text-white/75 hover:bg-black/70 hover:text-white'
-              }`}
-              aria-label={showInfo ? 'Hide photo information' : 'Show photo information'}
-            >
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="16" x2="12" y2="12" />
-                <line x1="12" y1="8" x2="12.01" y2="8" />
-              </svg>
-            </button>
-          </div>
-        </>
+      {motion && currentPhoto && (
+        <video
+          className={`pointer-events-none absolute inset-0 size-full object-contain ${motionReady ? 'bg-canvas' : 'opacity-0'}`}
+          src={`/api/immich/assets/${encodeURIComponent(currentPhoto.id)}/motion?source=${encodeURIComponent(currentPhoto.sourceId)}`}
+          poster={photoURL}
+          autoPlay
+          muted
+          playsInline
+          aria-hidden="true"
+          onPlaying={() => setMotionReady(true)}
+          onEnded={() => stopMotion()}
+          onError={() => stopMotion(true)}
+        />
       )}
+
+      <div className="screensaver-dock">
+        <div className="screensaver-clock">
+          <time className="screensaver-time" dateTime={now.toISOString()}>
+            {time}
+            {period && <span>{period}</span>}
+          </time>
+          <div className="screensaver-date">
+            {now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
+          </div>
+        </div>
+
+        <div className="screensaver-actions">
+          {showInfo && chromeVisible && currentPhoto && !motionError && (
+            <div id="screensaver-photo-info" className="screensaver-info">
+              <div className="break-words font-semibold text-ink">{currentPhoto.sourceName || 'Immich Album'}</div>
+              {photoDate && !Number.isNaN(photoDate.getTime()) && (
+                <div className="mt-1 text-sm text-ink-muted">
+                  {photoDate.toLocaleDateString([], { dateStyle: 'long' })} · {photoDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                </div>
+              )}
+            </div>
+          )}
+          {motionError && <p className="screensaver-info text-sm text-ink" role="status">Live Photo unavailable</p>}
+          {(chromeVisible || currentPhoto?.hasMotion) && (
+            <div className="screensaver-toolbar" role="group" aria-label="Photo controls">
+              {chromeVisible && photos.length > 1 && (
+                <>
+                  <button type="button" aria-label="Previous photo" title="Previous photo" onClick={() => navigate(-1)}>
+                    <PhotoControlIcon name="previous" />
+                  </button>
+                  <button type="button" aria-label="Next photo" title="Next photo" onClick={() => navigate(1)}>
+                    <PhotoControlIcon name="next" />
+                  </button>
+                </>
+              )}
+              {currentPhoto?.hasMotion && (
+                <button type="button" className="screensaver-live" aria-label={motion ? 'Stop Live Photo' : 'Play Live Photo'} onClick={toggleMotion}>
+                  <PhotoControlIcon name={motion ? 'stop' : 'live'} />
+                  <span>{motion ? (motionReady ? 'Stop' : 'Loading…') : 'Live Photo'}</span>
+                </button>
+              )}
+              {chromeVisible && (
+                <>
+                  <button type="button" aria-label="Photo information" title="Photo information" aria-expanded={showInfo} aria-controls={showInfo ? 'screensaver-photo-info' : undefined} onClick={() => { setMotionError(false); setShowInfo((value) => !value); }}>
+                    <PhotoControlIcon name="info" />
+                  </button>
+                  <button type="button" aria-label="Return to dashboard" title="Return to dashboard" onClick={resetIdle}>
+                    <PhotoControlIcon name="dashboard" />
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
+  );
+}
+
+function PhotoControlIcon({ name }: { name: 'previous' | 'next' | 'live' | 'stop' | 'info' | 'dashboard' }) {
+  const paths = {
+    previous: <path d="m15 18-6-6 6-6" />,
+    next: <path d="m9 6 6 6-6 6" />,
+    live: <><circle cx="12" cy="12" r="9" strokeDasharray="2 3" /><path d="m10 8 6 4-6 4z" fill="currentColor" stroke="none" /></>,
+    stop: <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none" />,
+    info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></>,
+    dashboard: <><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M9 21v-7h6v7" /></>,
+  };
+  return (
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      {paths[name]}
+    </svg>
   );
 }
 
