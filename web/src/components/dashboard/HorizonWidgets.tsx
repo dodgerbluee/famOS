@@ -11,8 +11,8 @@ import {
   type VikunjaTaskSimple,
   type WeatherData,
 } from '../../api/client';
-import { CountdownListItem } from '../countdowns/CountdownListItem';
-import { compareCountdownDates } from '../../lib/countdowns';
+import { CountdownEventImage } from '../countdowns/CountdownEventImage';
+import { compareCountdownDates, formatCountdownDate } from '../../lib/countdowns';
 import { HorizonIcon, HorizonWeatherIcon } from './HorizonIcon';
 import { useAuth } from '../../contexts/AuthContext';
 import { eventSpansDate } from '../../lib/calendar';
@@ -159,14 +159,42 @@ export function FamilyProgressWidget({ members, templates, todayKey }: { members
 }
 
 export function HorizonCountdowns({ items }: { items: Countdown[] }) {
-  if (items.length === 0) {
+  const [next, ...later] = [...items].sort(compareCountdownDates).slice(0, 3);
+  if (!next) {
     return <Link to="/countdowns" className="horizon-empty-state w-full text-left"><span className="horizon-empty-icon"><HorizonIcon name="milestone" /></span><span><b>No countdowns yet</b><span className="block text-xs text-ink-muted">Birthdays, anniversaries, and selected events will appear here.</span></span></Link>;
   }
   return (
     <div className="horizon-countdowns">
-      {[...items].sort(compareCountdownDates).slice(0, 3).map(item => (
-        <CountdownListItem key={item.id} countdown={item} compact to="/countdowns" />
-      ))}
+      <div className="horizon-countdown-preview" data-has-timeline={later.length > 0}>
+        <Link to="/countdowns" className="horizon-countdown-feature" title={next.title}>
+          <span className="horizon-countdown-feature-label">Up Next</span>
+          <CountdownEventImage countdown={next} variant="avatar" />
+          <span className="horizon-countdown-copy">
+            <strong>{next.title}</strong>
+            <time dateTime={next.eventDate}>{formatCountdownDate(next.eventDate, true)}</time>
+          </span>
+          <span className="horizon-countdown-feature-days">
+            <strong>{next.daysAway}</strong>
+            {next.daysAway === 1 ? 'day' : 'days'} to go
+          </span>
+        </Link>
+        {later.length > 0 && (
+          <ol className="horizon-countdown-timeline" aria-label="Upcoming events after the next countdown">
+            {later.map(item => (
+              <li key={item.id}>
+                <Link to="/countdowns" title={item.title}>
+                  <CountdownEventImage countdown={item} variant="avatar" />
+                  <span className="horizon-countdown-copy">
+                    <strong>{item.title}</strong>
+                    <time dateTime={item.eventDate}>{formatCountdownDate(item.eventDate, true)}</time>
+                  </span>
+                  <span className="horizon-countdown-timeline-days">{item.daysAway}d</span>
+                </Link>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
     </div>
   );
 }
