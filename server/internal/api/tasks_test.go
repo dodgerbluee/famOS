@@ -1,8 +1,12 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -78,5 +82,116 @@ func TestTaskMemberMustBelongToSessionFamily(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("cross-family task request returned %d, want 404", rec.Code)
+	}
+}
+
+func TestRecurringCompletionStaysVisibleAndCanBeUndone(t *testing.T) {
+	router, database := buildTestRouter(t)
+	now := time.Now().UTC()
+	current := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 0, 0, now.Location())
+	type fixture struct {
+		due    time.Time
+		days   int
+		writes int
+	}
+	records := map[int]*fixture{41: {due: current, days: 1}, 42: {due: current, days: 7}}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		task := func(id int) map[string]any {
+			record := records[id]
+			return map[string]any{
+				"id": id, "project_id": id, "title": fmt.Sprintf("Recurring %d", id),
+				"due_date": record.due.Format(time.RFC3339), "repeat_after": record.days * 86400, "done": false,
+			}
+		}
+		switch r.URL.Path {
+		case "/api/v1/projects/41/tasks":
+			writeJSON(w, http.StatusOK, []any{task(41)})
+		case "/api/v1/projects/42/tasks":
+			writeJSON(w, http.StatusOK, []any{task(42)})
+		case "/api/v1/tasks/41", "/api/v1/tasks/42":
+			id, _ := strconv.Atoi(filepath.Base(r.URL.Path))
+			record := records[id]
+			if r.Method == http.MethodPost {
+				var update struct {
+					Done        bool   `json:"done"`
+					DueDate     string `json:"due_date"`
+					RepeatAfter int    `json:"repeat_after"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&update); err != nil || update.RepeatAfter != record.days*86400 {
+					t.Errorf("write must preserve recurrence: %+v, %v", update, err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				record.writes++
+				if update.Done {
+					record.due = record.due.AddDate(0, 0, record.days)
+				} else {
+					record.due, _ = time.Parse(time.RFC3339, update.DueDate)
+				}
+			}
+			writeJSON(w, http.StatusOK, task(id))
+		default:
+			writeJSON(w, http.StatusOK, []any{})
+		}
+	}))
+	defer upstream.Close()
+
+	familyID, adminID, kidID := uuid.New().String(), uuid.New().String(), uuid.New().String()
+	for _, entry := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO app_settings (key, value) VALUES ('vikunja_url', ?), ('vikunja_api_key', '"key"')`, []any{strconv.Quote(upstream.URL)}},
+		{`INSERT INTO families (id, name) VALUES (?, 'Test')`, []any{familyID}},
+		{`INSERT INTO family_members (id, name, role, color, family_id, vikunja_project_id) VALUES (?, 'Child', 'kid', '#123456', ?, 41), (?, 'Adult', 'admin', '#123456', ?, 42)`, []any{kidID, familyID, adminID, familyID}},
+	} {
+		if _, err := database.Exec(entry.sql, entry.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	token, err := auth.CreateSession(database, "test-secret", adminID, "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(method, path string, want int) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, nil)
+		req.AddCookie(&http.Cookie{Name: "session", Value: token})
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		if res.Code != want {
+			t.Fatalf("%s %s returned %d: %s", method, path, res.Code, res.Body.String())
+		}
+		return res.Body.String()
+	}
+	for _, id := range []int{41, 42} {
+		path := fmt.Sprintf("/api/tasks/%d", id)
+		request(http.MethodPost, path+"/complete", http.StatusOK)
+		request(http.MethodPost, path+"/complete", http.StatusOK)
+	}
+	chores := request(http.MethodGet, "/api/chore-templates", http.StatusOK)
+	if !strings.Contains(chores, `"vikunjaTaskId":41,"done":true`) {
+		t.Fatalf("completed chore missing: %s", chores)
+	}
+	tomorrow := current.AddDate(0, 0, 1).Format(time.DateOnly)
+	preview := request(http.MethodGet, "/api/chore-templates?date="+tomorrow, http.StatusOK)
+	if !strings.Contains(preview, `"vikunjaTaskId":41,"done":false`) {
+		t.Fatalf("next chore missing: %s", preview)
+	}
+	adult := request(http.MethodGet, "/api/tasks", http.StatusOK)
+	if !strings.Contains(adult, `"done":true,"recurring":true`) {
+		t.Fatalf("adult occurrence missing: %s", adult)
+	}
+	for _, id := range []int{41, 42} {
+		path := fmt.Sprintf("/api/tasks/%d/uncomplete", id)
+		request(http.MethodPost, path, http.StatusOK)
+		request(http.MethodPost, path, http.StatusOK)
+		if !records[id].due.Equal(current) || records[id].writes != 2 {
+			t.Fatalf("task %d was not restored exactly once: %+v", id, records[id])
+		}
+	}
+	chores = request(http.MethodGet, "/api/chore-templates", http.StatusOK)
+	if !strings.Contains(chores, `"vikunjaTaskId":41,"done":false`) {
+		t.Fatalf("undone chore missing: %s", chores)
 	}
 }

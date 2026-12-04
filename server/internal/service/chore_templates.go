@@ -190,6 +190,14 @@ func (s *ChoreTemplateService) ListTemplates() ([]ChoreTemplate, error) {
 }
 
 func (s *ChoreTemplateService) ListTemplatesWithStatus(ctx context.Context) ([]ChoreTemplateWithStatus, error) {
+	return s.ListTemplatesForDay(ctx, time.Time{})
+}
+
+func (s *ChoreTemplateService) ParseDay(value string) (time.Time, error) {
+	return time.ParseInLocation(time.DateOnly, value, s.loc)
+}
+
+func (s *ChoreTemplateService) ListTemplatesForDay(ctx context.Context, day time.Time) ([]ChoreTemplateWithStatus, error) {
 	templates, err := s.ListTemplates()
 	if err != nil {
 		return nil, err
@@ -198,6 +206,45 @@ func (s *ChoreTemplateService) ListTemplatesWithStatus(ctx context.Context) ([]C
 	memberProjects := make(map[string]int64)
 	projectTasks := make(map[int64][]VikunjaTask)
 	now := time.Now().In(s.loc)
+	preview := !day.IsZero() && day.Format(time.DateOnly) != now.Format(time.DateOnly)
+	if !preview {
+		day = now
+	}
+	completions := make(map[string]map[int64]RecurringCompletion)
+	status := func(memberID string, task VikunjaTask) (bool, bool, error) {
+		if !task.Recurring {
+			if preview {
+				return taskDueOn(task, day), task.Done, nil
+			}
+			return taskVisibleOnChores(task, now, s.loc), task.Done, nil
+		}
+		if completions[memberID] == nil {
+			saved, err := ListRecurringCompletions(s.db, memberID, task.ProjectID)
+			if err != nil {
+				return false, false, err
+			}
+			completions[memberID] = saved
+		}
+		if completion, ok := completions[memberID][task.ID]; ok {
+			dayKey := day.Format(time.DateOnly)
+			if completion.DateKey == dayKey && completion.StillCurrent(task, dayKey) {
+				return true, true, nil
+			}
+			if !preview && !taskVisibleOnChores(task, now, s.loc) && completion.StillCurrent(task, dayKey) {
+				if original, err := time.Parse(time.RFC3339, completion.Original.Due); err == nil {
+					original = original.In(s.loc)
+					graceEnds := time.Date(original.Year(), original.Month(), original.Day()+1, 3, 0, 0, 0, s.loc)
+					if now.Before(graceEnds) {
+						return true, true, nil
+					}
+				}
+			}
+		}
+		if preview {
+			return taskDueOn(task, day), task.Done && taskVisibleOnChores(task, day, s.loc), nil
+		}
+		return taskVisibleOnChores(task, now, s.loc), task.Done, nil
+	}
 
 	var result []ChoreTemplateWithStatus
 	for _, tmpl := range templates {
@@ -220,11 +267,18 @@ func (s *ChoreTemplateService) ListTemplatesWithStatus(ctx context.Context) ([]C
 			}
 
 			for _, task := range s.loadProjectTasks(ctx, projectTasks, projectID) {
-				if taskMatchesTemplate(task, tmpl.ID, tmpl.VikunjaLabel) && taskVisibleOnChores(task, now, s.loc) {
+				if !taskMatchesTemplate(task, tmpl.ID, tmpl.VikunjaLabel) {
+					continue
+				}
+				visible, done, err := status(memberID, task)
+				if err != nil {
+					return nil, err
+				}
+				if visible {
 					tws.Tasks = append(tws.Tasks, MemberTaskStatus{
 						MemberID:      memberID,
 						VikunjaTaskID: task.ID,
-						Done:          task.Done,
+						Done:          done,
 					})
 					activeMembers = append(activeMembers, memberID)
 					break
@@ -239,7 +293,7 @@ func (s *ChoreTemplateService) ListTemplatesWithStatus(ctx context.Context) ([]C
 		}
 	}
 
-	adHoc, err := s.adHocKidTasks(ctx, projectTasks, now)
+	adHoc, err := s.adHocKidTasks(ctx, projectTasks, status)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +338,7 @@ func importedRecurrence(task VikunjaTask) string {
 	}
 }
 
-func (s *ChoreTemplateService) adHocKidTasks(ctx context.Context, projectTasks map[int64][]VikunjaTask, now time.Time) ([]ChoreTemplateWithStatus, error) {
+func (s *ChoreTemplateService) adHocKidTasks(ctx context.Context, projectTasks map[int64][]VikunjaTask, status func(string, VikunjaTask) (bool, bool, error)) ([]ChoreTemplateWithStatus, error) {
 	rows, err := s.db.Query(`
 		SELECT id, COALESCE(vikunja_project_id, 0)
 		FROM family_members
@@ -334,7 +388,14 @@ func (s *ChoreTemplateService) adHocKidTasks(ctx context.Context, projectTasks m
 	for _, kid := range kids {
 		for _, task := range s.loadProjectTasks(ctx, projectTasks, kid.projectID) {
 			id := fmt.Sprintf("vikunja:%d", task.ID)
-			if adopted[id] || taskHasTemplateLabel(task) || !taskVisibleOnChores(task, now, s.loc) {
+			if adopted[id] || taskHasTemplateLabel(task) {
+				continue
+			}
+			visible, done, err := status(kid.memberID, task)
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
 				continue
 			}
 			result = append(result, ChoreTemplateWithStatus{
@@ -351,7 +412,7 @@ func (s *ChoreTemplateService) adHocKidTasks(ctx context.Context, projectTasks m
 				Tasks: []MemberTaskStatus{{
 					MemberID:      kid.memberID,
 					VikunjaTaskID: task.ID,
-					Done:          task.Done,
+					Done:          done,
 				}},
 			})
 		}
@@ -372,7 +433,7 @@ func taskVisibleOnChores(task VikunjaTask, now time.Time, loc *time.Location) bo
 	}
 	localDue := due.In(loc)
 	dueDay := time.Date(localDue.Year(), localDue.Month(), localDue.Day(), 0, 0, 0, 0, loc)
-	deadline := dueDay.AddDate(0, 0, 1).Add(3 * time.Hour)
+	deadline := time.Date(localDue.Year(), localDue.Month(), localDue.Day()+1, 3, 0, 0, 0, loc)
 	localNow := now.In(loc)
 	return !localNow.Before(dueDay) && !localNow.After(deadline)
 }
