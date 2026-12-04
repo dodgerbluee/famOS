@@ -18,12 +18,12 @@ export const MonthAgendaView = memo(function MonthAgendaView({ date, events, onD
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dayRefs = useRef<Array<HTMLDivElement | null>>([]);
   const { year, month } = getDateParts(date, timezone);
-  const lastDay = new Date(Date.UTC(year, month, 0, 12));
+  const daysInMonth = new Date(Date.UTC(year, month, 0, 12)).getUTCDate();
   const today = getDateKey(new Date(), timezone);
 
   const days = useMemo(
-    () => Array.from({ length: lastDay.getUTCDate() }, (_, index) => fromDateKey(`${year}-${String(month).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}`, timezone)),
-    [lastDay, year, month, timezone],
+    () => Array.from({ length: daysInMonth }, (_, index) => fromDateKey(`${year}-${String(month).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}`, timezone)),
+    [daysInMonth, year, month, timezone],
   );
   const dayKeys = days.map((d) => getDateKey(d, timezone));
   const firstDayKey = dayKeys[0];
@@ -67,8 +67,8 @@ export const MonthAgendaView = memo(function MonthAgendaView({ date, events, onD
   }, [autoScrollRelevant, referenceTime, visibleDays, eventsByDayMap, timezone]);
 
   return (
-    <div ref={containerRef} className="space-y-2 overflow-y-auto flex-1 min-h-0 pr-1">
-            {visibleDays.map((day, index) => {
+    <div ref={containerRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-1" aria-label="Month agenda">
+      {visibleDays.map((day, index) => {
         const dayEvents = eventsByDayMap.get(getDateKey(day, timezone)) ?? [];
         const isToday = getDateKey(day, timezone) === today;
 
@@ -77,16 +77,15 @@ export const MonthAgendaView = memo(function MonthAgendaView({ date, events, onD
             ref={(el) => { dayRefs.current[index] = el; }}
             key={day.toISOString()}
             className={`rounded-lg p-2 ${isToday ? 'bg-primary/10 ring-1 ring-primary/30' : 'bg-surface-light'}`}
-            onClick={() => onDaySelect?.(day)}
           >
-            <p className={`text-xs font-medium mb-1 ${isToday ? 'text-primary-light' : 'text-text-dim'}`}>
+            <button type="button" onClick={() => onDaySelect?.(day)} className={`block min-h-10 w-full text-left text-sm font-semibold ${isToday ? 'text-primary-light' : 'text-text-bright'}`}>
               {formatDate(day, timezone, { weekday: 'short', month: 'short', day: 'numeric' })}
               {isToday && ' · Today'}
-            </p>
+            </button>
             {dayEvents.length > 0 ? (
               <div className="space-y-1">
                 {dayEvents.map((ev) => (
-                  <EventCard key={ev.id} event={ev} compact onSelect={onEventSelect} referenceTime={referenceTime} />
+                  <EventCard key={ev.id} event={ev} onSelect={onEventSelect} referenceTime={referenceTime} />
                 ))}
               </div>
             ) : (

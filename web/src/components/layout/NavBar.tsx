@@ -1,19 +1,43 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { Dialog } from '../ui/Dialog';
 import { navItems } from './navItems';
+
+function DockLink({ item, onClick }: { item: typeof navItems[number]; onClick?: () => void }) {
+  return (
+    <NavLink to={item.to} end={item.to === '/'} onClick={onClick} className="horizon-dock-link">
+      {({ isActive }) => (
+        <>
+          <span className="horizon-dock-icon" aria-hidden="true">{item.icon(isActive)}</span>
+          <span>{item.label}</span>
+        </>
+      )}
+    </NavLink>
+  );
+}
 
 export function NavBar() {
   const { hasPermission } = useAuth();
   const { pathname } = useLocation();
   const dock = useRef<HTMLElement>(null);
-  const visible = navItems.filter((item) => hasPermission(item.permission));
+  const [pagesOpen, setPagesOpen] = useState(false);
+  const visible = navItems.filter(item => hasPermission(item.permission));
+  const primary = visible.slice(0, 4);
+  const morePages = visible.slice(4);
+  const activePage = morePages.find(item => pathname === item.to || pathname.startsWith(item.to + '/'));
 
   useEffect(() => {
     const element = dock.current;
     if (!element) return;
     const revealActiveLink = () => {
-      element.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (element.scrollWidth <= element.clientWidth) return;
+      const active = element.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!active) return;
+      const viewport = element.getBoundingClientRect();
+      const item = active.getBoundingClientRect();
+      if (item.left < viewport.left) element.scrollLeft += item.left - viewport.left;
+      else if (item.right > viewport.right) element.scrollLeft += item.right - viewport.right;
     };
     revealActiveLink();
     const observer = new ResizeObserver(revealActiveLink);
@@ -21,20 +45,49 @@ export function NavBar() {
     return () => observer.disconnect();
   }, [pathname]);
 
+  useEffect(() => {
+    if (!pagesOpen) return;
+    const wideScreen = window.matchMedia('(min-width: 48rem)');
+    const closeOnWideScreen = () => { if (wideScreen.matches) setPagesOpen(false); };
+    wideScreen.addEventListener('change', closeOnWideScreen);
+    return () => wideScreen.removeEventListener('change', closeOnWideScreen);
+  }, [pagesOpen]);
+
   return (
-    <nav ref={dock} aria-label="Primary" className="horizon-dock">
-      <div className="horizon-dock-links">
-        {visible.map((item) => (
-          <NavLink key={item.to} to={item.to} end={item.to === '/'} className="horizon-dock-link">
-            {({ isActive }) => (
-              <>
-                <span className="horizon-dock-icon">{item.icon(isActive)}</span>
-                <span>{item.label}</span>
-              </>
-            )}
-          </NavLink>
-        ))}
-      </div>
-    </nav>
+    <>
+      <nav ref={dock} aria-label="Primary" className="horizon-dock horizon-dock-desktop">
+        <div className="horizon-dock-links">
+          {visible.map(item => <DockLink key={item.to} item={item} />)}
+        </div>
+      </nav>
+      <nav aria-label="Primary" className="horizon-dock horizon-dock-mobile">
+        {primary.map(item => <DockLink key={item.to} item={item} />)}
+        {morePages.length > 0 && (
+          <button
+            type="button"
+            className="horizon-dock-link"
+            aria-haspopup="dialog"
+            aria-expanded={pagesOpen}
+            aria-label={activePage ? `Pages, current page ${activePage.label}` : 'Pages'}
+            data-current={Boolean(activePage)}
+            onClick={() => setPagesOpen(true)}
+          >
+            <span className="horizon-dock-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+                <path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" />
+              </svg>
+            </span>
+            <span>Pages</span>
+          </button>
+        )}
+      </nav>
+      {pagesOpen && (
+        <Dialog title="Pages" onClose={() => setPagesOpen(false)} className="horizon-mobile-pages">
+          <nav aria-label="All pages" className="grid grid-cols-3 gap-2">
+            {visible.map(item => <DockLink key={item.to} item={item} onClick={() => setPagesOpen(false)} />)}
+          </nav>
+        </Dialog>
+      )}
+    </>
   );
 }

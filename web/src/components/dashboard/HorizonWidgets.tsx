@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   api,
@@ -47,9 +47,26 @@ export function HorizonDay({ date, events }: { date: Date; events: CalendarEvent
 
 export function HorizonWeek({ startDate, todayKey, events }: { startDate: Date; todayKey: string; events: CalendarEvent[] }) {
   const timezone = useTimezone();
+  const weekRef = useRef<HTMLDivElement>(null);
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addDaysInTimezone(startDate, index, timezone)), [startDate, timezone]);
+
+  useEffect(() => {
+    const week = weekRef.current;
+    if (!week) return;
+    const mobile = window.matchMedia('(max-width: 47.999rem)');
+    const positionWeek = () => {
+      const today = mobile.matches ? week.querySelector('[aria-current="date"]') : null;
+      week.scrollLeft = today
+        ? week.scrollLeft + today.getBoundingClientRect().left - week.getBoundingClientRect().left
+        : 0;
+    };
+    positionWeek();
+    mobile.addEventListener('change', positionWeek);
+    return () => mobile.removeEventListener('change', positionWeek);
+  }, [startDate, todayKey]);
+
   return (
-    <div className="horizon-week-grid">
+    <div ref={weekRef} className="horizon-week-grid" role="region" aria-label="Week events" tabIndex={0}>
       {days.map((day, index) => {
         const dayKey = getDateKey(day, timezone);
         const dayEvents = events

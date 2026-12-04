@@ -6,6 +6,7 @@ import { useWebSocket } from '../hooks/useWebSocket';
 import { DayView } from '../components/calendar/DayView';
 import { WeekView } from '../components/calendar/WeekView';
 import { MonthView } from '../components/calendar/MonthView';
+import { MonthAgendaView } from '../components/calendar/MonthAgendaView';
 import { AddEventForm } from '../components/calendar/AddEventForm';
 import { EventDetail } from '../components/calendar/EventDetail';
 import { useCalendarEvents } from '../lib/calendarQuery';
@@ -57,6 +58,7 @@ export function Calendar() {
   const viewMode = manualView ?? automaticView;
   const compactWeek = containerWidth > 0 && containerWidth < 760;
   const stackedToolbar = containerWidth > 0 && containerWidth < 640;
+  const agendaMonth = containerWidth > 0 && containerWidth < 720;
 
   const range = useMemo(() => viewRange(currentDate, viewMode, timezone), [currentDate, viewMode, timezone]);
   const weekStart = useMemo(() => startOfWeekInTimezone(currentDate, timezone), [currentDate, timezone]);
@@ -252,7 +254,15 @@ export function Calendar() {
                 fill
               />
             )}
-            {viewMode === 'month' && (
+            {viewMode === 'month' && agendaMonth && (
+              <MonthAgendaView
+                date={currentDate}
+                events={events}
+                onDaySelect={(date) => { setCurrentDate(date); setManualView('day'); }}
+                onEventSelect={setSelectedEvent}
+              />
+            )}
+            {viewMode === 'month' && !agendaMonth && (
               <MonthView
                 date={currentDate}
                 events={events}
