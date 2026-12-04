@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 
 const PREVIEW_SIZE = 300;
 const OUTPUT_SIZE = 256;
+const MAX_ZOOM = 6;
 
 export function AvatarPhotoPicker({ children, onCropped }: { children: ReactNode; onCropped: (file: File) => Promise<void> | void }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -143,7 +144,7 @@ function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading, erro
 
   const adjustZoom = useCallback((resolveZoom: (current: number) => number) => {
     setTransform((previous) => {
-      const nextZoom = Math.max(1, Math.min(3, resolveZoom(previous.zoom)));
+      const nextZoom = Math.max(1, Math.min(MAX_ZOOM, resolveZoom(previous.zoom)));
       const ratio = nextZoom / previous.zoom;
       const nextPan = constrainPan({ x: previous.pan.x * ratio, y: previous.pan.y * ratio }, nextZoom);
       return { zoom: nextZoom, pan: nextPan };
@@ -252,7 +253,7 @@ function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading, erro
             type="range"
             id={zoomId}
             min={1}
-            max={3}
+            max={MAX_ZOOM}
             step={0.05}
             value={zoom}
             onChange={(event) => {
