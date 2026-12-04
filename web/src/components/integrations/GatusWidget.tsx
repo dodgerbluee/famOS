@@ -101,11 +101,11 @@ export function GatusWidget() {
           </div>
           {services.length ? (
             <div ref={viewportRef} role="region" aria-label="Monitored services" className="h-[clamp(3.75rem,45dvh,27rem)] overflow-clip md:h-auto md:min-h-[3.75rem] md:flex-1">
-              <ul ref={listRef} className="grid auto-rows-[3.75rem] grid-cols-[repeat(auto-fill,minmax(min(100%,10.75rem),1fr))] gap-px bg-border-subtle">
+              <ul ref={listRef} className="grid auto-rows-[3.75rem] grid-cols-[repeat(auto-fill,minmax(min(100%,10.75rem),1fr))] gap-px">
                 {services.slice(start, start + pageSize).map(service => {
                   const state = byStatus[service.status];
                   return (
-                    <li key={`${service.group}:${service.name}`} className="flex min-w-0 items-center justify-between gap-2 bg-panel px-3 py-1">
+                    <li key={`${service.group}:${service.name}`} className="flex min-w-0 items-center justify-between gap-2 px-3 py-1 shadow-[1px_0_var(--color-border-subtle),0_1px_var(--color-border-subtle)]">
                       <div className="min-w-0">
                         <p title={service.name} className="line-clamp-2 break-words text-sm font-medium leading-tight text-ink">{service.name}</p>
                         {service.group && <p title={service.group} className="truncate text-xs text-ink-muted">{service.group}</p>}
