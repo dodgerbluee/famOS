@@ -1,0 +1,53 @@
+package service
+
+import (
+	"testing"
+	"time"
+)
+
+func TestChoreOccurrencesKeepDailyAndWeeklySchedules(t *testing.T) {
+	loc, err := time.LoadLocation("America/Chicago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	friday := time.Date(2026, time.March, 13, 12, 0, 0, 0, loc)
+	saturday := friday.AddDate(0, 0, 1)
+	daily := VikunjaTask{Recurring: true, RepeatAfter: 86400, DueDate: "2026-03-10T23:59:00-05:00"}
+	weekly := VikunjaTask{Recurring: true, RepeatAfter: 604800, DueDate: "2026-03-06T23:59:00-06:00"}
+	if got := ChoreDayKey(daily, friday); got != "2026-03-13" || !taskDueOn(daily, saturday) {
+		t.Fatalf("overdue daily chore missing from today or tomorrow: %q", got)
+	}
+	if got := ChoreDayKey(weekly, friday); got != "2026-03-13" || taskDueOn(weekly, saturday) {
+		t.Fatalf("overdue weekly chore should land on Friday, not Saturday: %q", got)
+	}
+	grace := time.Date(2026, time.March, 14, 2, 0, 0, 0, loc)
+	if got := ChoreDayKey(weekly, grace); got != "2026-03-13" {
+		t.Fatalf("weekly grace window lost: %q", got)
+	}
+	if got := ChoreDayKey(daily, grace); got != "2026-03-14" {
+		t.Fatalf("today's daily occurrence should take precedence: %q", got)
+	}
+	if got := ChoreDayKey(weekly, saturday); got != "" {
+		t.Fatalf("weekly chore remained after grace window: %q", got)
+	}
+	daily.Done = true
+	if got := ChoreDayKey(daily, friday); got != "" {
+		t.Fatalf("externally completed task was projected forward: %q", got)
+	}
+}
+
+func TestFutureChoreOccurrencesUseAvailableSchedule(t *testing.T) {
+	day := time.Date(2026, time.December, 5, 0, 0, 0, 0, time.UTC)
+	daily := VikunjaTask{Recurring: true, RepeatAfter: 86400}
+	if !taskDueOn(daily, day) {
+		t.Fatal("undated daily chore should appear in the next-day preview")
+	}
+	weekly := VikunjaTask{Recurring: true, RepeatAfter: 604800, StartDate: "2026-11-28T10:00:00Z"}
+	if !taskDueOn(weekly, day) || taskDueOn(weekly, day.AddDate(0, 0, 1)) {
+		t.Fatal("weekly chore should use its start date when it has no due date")
+	}
+	weekly.StartDate = ""
+	if taskDueOn(weekly, day) {
+		t.Fatal("weekly chore with no schedule anchor should not be assigned an arbitrary weekday")
+	}
+}

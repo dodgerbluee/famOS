@@ -26,6 +26,15 @@ func (c RecurringCompletion) StillCurrent(task VikunjaTask, today string) bool {
 		task.DueDate == c.Next.Due && task.StartDate == c.Next.Start
 }
 
+func (c RecurringCompletion) ChoreSchedule(task VikunjaTask, loc *time.Location) VikunjaTask {
+	if task.DueDate == "" && task.StartDate == "" {
+		if next, err := time.ParseInLocation(time.DateOnly, c.NextDateKey, loc); err == nil {
+			task.StartDate = next.Format(time.RFC3339)
+		}
+	}
+	return task
+}
+
 func ListRecurringCompletions(database *db.DB, memberID string, projectID int64) (map[int64]RecurringCompletion, error) {
 	rows, err := database.Query(`SELECT task_id, date_key, next_date_key, original_schedule, next_schedule
 		FROM recurring_task_completions WHERE member_id = ? AND project_id = ?`, memberID, projectID)
@@ -58,7 +67,7 @@ func SaveRecurringCompletion(database *db.DB, memberID string, before, after Vik
 		nextDate = after.DueDate
 	}
 	next, err := time.Parse(time.RFC3339, nextDate)
-	if err != nil {
+	if err != nil || (kid && next.In(now.Location()).Format(time.DateOnly) <= dateKey) {
 		next = advanceRecurringDate(now, before)
 	}
 	nextKey := next.In(now.Location()).Format(time.DateOnly)
@@ -93,21 +102,60 @@ func advanceRecurringDate(date time.Time, task VikunjaTask) time.Time {
 	return date.Add(time.Duration(task.RepeatAfter) * time.Second)
 }
 
+// ChoreDayKey returns the occurrence that can be checked now. A fresh
+// occurrence takes precedence over yesterday's grace window.
+func ChoreDayKey(task VikunjaTask, now time.Time) string {
+	if taskDueOn(task, now) {
+		return now.Format(time.DateOnly)
+	}
+	yesterday := now.AddDate(0, 0, -1)
+	if now.Hour() < 3 && taskDueOn(task, yesterday) {
+		return yesterday.Format(time.DateOnly)
+	}
+	if task.Recurring && !task.Done && task.RepeatMode == vikunjaRepeatFromCompletion {
+		anchor := task.DueDate
+		if anchor == "" {
+			anchor = task.StartDate
+		}
+		if due, err := time.Parse(time.RFC3339, anchor); err == nil &&
+			due.In(now.Location()).Format(time.DateOnly) < now.Format(time.DateOnly) {
+			return now.Format(time.DateOnly)
+		}
+	}
+	if task.DueDate == "" && task.StartDate == "" {
+		return now.Format(time.DateOnly)
+	}
+	return ""
+}
+
 func taskDueOn(task VikunjaTask, day time.Time) bool {
-	due, err := time.Parse(time.RFC3339, task.DueDate)
+	anchor := task.DueDate
+	if anchor == "" && task.Recurring {
+		anchor = task.StartDate
+	}
+	due, err := time.Parse(time.RFC3339, anchor)
 	if err != nil {
-		// An undated chore has no future occurrence we can place on a calendar.
-		return false
+		// Daily chores need no weekday anchor, but undated one-offs and
+		// undated weekly chores have no reliable date to preview.
+		return task.Recurring && !task.Done && anchor == "" && task.RepeatAfter == 86400
 	}
 	due = due.In(day.Location())
 	target := day.Format(time.DateOnly)
 	if due.Format(time.DateOnly) == target {
 		return true
 	}
-	if !task.Recurring || task.RepeatMode == 2 || due.Format(time.DateOnly) > target {
+	if !task.Recurring || task.Done || task.RepeatMode == vikunjaRepeatFromCompletion || due.Format(time.DateOnly) > target {
 		return false
 	}
 	if task.RepeatMode != VikunjaMonthlyRepeatMode && task.RepeatAfter > 0 {
+		if task.RepeatAfter%86400 == 0 {
+			// Use calendar days so a weekly chore stays on its weekday
+			// across a daylight-saving transition.
+			firstDay, _ := time.Parse(time.DateOnly, due.Format(time.DateOnly))
+			targetDay, _ := time.Parse(time.DateOnly, target)
+			days := (targetDay.Unix() - firstDay.Unix()) / 86400
+			return days%(task.RepeatAfter/86400) == 0
+		}
 		interval := time.Duration(task.RepeatAfter) * time.Second
 		if interval <= 0 {
 			return false
@@ -125,3 +173,5 @@ func taskDueOn(task VikunjaTask, day time.Time) bool {
 	}
 	return due.Format(time.DateOnly) == target
 }
+
+const vikunjaRepeatFromCompletion = 2

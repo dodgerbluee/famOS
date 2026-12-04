@@ -230,7 +230,7 @@ func (s *ChoreTemplateService) ListTemplatesForDay(ctx context.Context, day time
 			if completion.DateKey == dayKey && completion.StillCurrent(task, dayKey) {
 				return true, true, nil
 			}
-			if !preview && !taskVisibleOnChores(task, now, s.loc) && completion.StillCurrent(task, dayKey) {
+			if !preview && ChoreDayKey(task, now) == "" && completion.StillCurrent(task, dayKey) {
 				if original, err := time.Parse(time.RFC3339, completion.Original.Due); err == nil {
 					original = original.In(s.loc)
 					graceEnds := time.Date(original.Year(), original.Month(), original.Day()+1, 3, 0, 0, 0, s.loc)
@@ -239,11 +239,12 @@ func (s *ChoreTemplateService) ListTemplatesForDay(ctx context.Context, day time
 					}
 				}
 			}
+			task = completion.ChoreSchedule(task, s.loc)
 		}
 		if preview {
-			return taskDueOn(task, day), task.Done && taskVisibleOnChores(task, day, s.loc), nil
+			return taskDueOn(task, day), task.Done, nil
 		}
-		return taskVisibleOnChores(task, now, s.loc), task.Done, nil
+		return ChoreDayKey(task, now) != "", task.Done, nil
 	}
 
 	var result []ChoreTemplateWithStatus
