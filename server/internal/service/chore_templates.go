@@ -69,6 +69,7 @@ type ChoreTemplateWithStatus struct {
 	ChoreTemplate
 	Tasks             []MemberTaskStatus `json:"tasks"`
 	ConfiguredMembers []string           `json:"configuredMembers,omitempty"`
+	ScheduleLabel     string             `json:"scheduleLabel,omitempty"`
 }
 
 type CreateTemplateRequest struct {
@@ -276,6 +277,12 @@ func (s *ChoreTemplateService) ListTemplatesForDay(ctx context.Context, day time
 					return nil, err
 				}
 				if visible {
+					label := choreScheduleLabel(task)
+					if len(tws.Tasks) == 0 {
+						tws.ScheduleLabel = label
+					} else if tws.ScheduleLabel != label {
+						tws.ScheduleLabel = "Varies by kid"
+					}
 					tws.Tasks = append(tws.Tasks, MemberTaskStatus{
 						MemberID:      memberID,
 						VikunjaTaskID: task.ID,
@@ -326,6 +333,9 @@ func taskMatchesTemplate(task VikunjaTask, id, label string) bool {
 }
 
 func importedRecurrence(task VikunjaTask) string {
+	if task.RepeatMode == VikunjaMonthlyRepeatMode || (task.RepeatMode == vikunjaRepeatFromCompletion && task.RepeatAfter > 0) {
+		return "custom"
+	}
 	switch task.RepeatAfter {
 	case 86400:
 		return "daily"
@@ -337,6 +347,49 @@ func importedRecurrence(task VikunjaTask) string {
 		}
 		return "once"
 	}
+}
+
+// choreScheduleLabel describes the live Vikunja schedule without changing
+// the recurrence value used when editing a chore.
+func choreScheduleLabel(task VikunjaTask) string {
+	if task.RepeatMode == VikunjaMonthlyRepeatMode {
+		return "Monthly"
+	}
+	if task.RepeatAfter <= 0 {
+		return "One-time"
+	}
+	if task.RepeatMode != vikunjaRepeatFromCompletion {
+		switch task.RepeatAfter {
+		case 86400:
+			return "Daily"
+		case 604800:
+			return "Weekly"
+		}
+	}
+	remaining := task.RepeatAfter
+	var parts []string
+	for _, unit := range []struct {
+		seconds int64
+		name    string
+	}{
+		{604800, "week"}, {86400, "day"}, {3600, "hour"}, {60, "minute"}, {1, "second"},
+	} {
+		count := remaining / unit.seconds
+		if count == 0 {
+			continue
+		}
+		name := unit.name
+		if count > 1 {
+			name += "s"
+		}
+		parts = append(parts, fmt.Sprintf("%d %s", count, name))
+		remaining %= unit.seconds
+	}
+	label := "Every " + strings.Join(parts, " ")
+	if task.RepeatMode == vikunjaRepeatFromCompletion {
+		label += " after completion"
+	}
+	return label
 }
 
 func (s *ChoreTemplateService) adHocKidTasks(ctx context.Context, projectTasks map[int64][]VikunjaTask, status func(string, VikunjaTask) (bool, bool, error)) ([]ChoreTemplateWithStatus, error) {
@@ -400,6 +453,7 @@ func (s *ChoreTemplateService) adHocKidTasks(ctx context.Context, projectTasks m
 				continue
 			}
 			result = append(result, ChoreTemplateWithStatus{
+				ScheduleLabel: choreScheduleLabel(task),
 				ChoreTemplate: ChoreTemplate{
 					ID:              id,
 					Recurrence:      importedRecurrence(task),
@@ -596,7 +650,11 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 			}
 			found = true
 			if task.Title != req.Title || previousTitle != req.Title || previousRecurrence != req.Recurrence {
-				if err := s.vikunja.UpdateChoreTask(ctx, task.ID, req.Title, repeatAfter); err != nil {
+				newRepeatAfter := repeatAfter
+				if previousRecurrence == req.Recurrence {
+					newRepeatAfter = -1
+				}
+				if err := s.vikunja.UpdateChoreTask(ctx, task.ID, req.Title, newRepeatAfter); err != nil {
 					return nil, err
 				}
 			}
