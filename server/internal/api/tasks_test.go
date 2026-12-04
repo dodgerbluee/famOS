@@ -94,7 +94,8 @@ func TestRecurringCompletionStaysVisibleAndCanBeUndone(t *testing.T) {
 		days   int
 		writes int
 	}
-	records := map[int]*fixture{41: {due: current, days: 1}, 42: {due: current, days: 7}}
+	originalKidDue := current.AddDate(0, 0, -2)
+	records := map[int]*fixture{41: {due: originalKidDue, days: 1}, 42: {due: current, days: 7}}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		task := func(id int) map[string]any {
 			record := records[id]
@@ -124,7 +125,12 @@ func TestRecurringCompletionStaysVisibleAndCanBeUndone(t *testing.T) {
 				}
 				record.writes++
 				if update.Done {
-					record.due = record.due.AddDate(0, 0, record.days)
+					for {
+						record.due = record.due.AddDate(0, 0, record.days)
+						if record.due.After(current) {
+							break
+						}
+					}
 				} else {
 					record.due, _ = time.Parse(time.RFC3339, update.DueDate)
 				}
@@ -164,6 +170,10 @@ func TestRecurringCompletionStaysVisibleAndCanBeUndone(t *testing.T) {
 		}
 		return res.Body.String()
 	}
+	choresBefore := request(http.MethodGet, "/api/chore-templates", http.StatusOK)
+	if !strings.Contains(choresBefore, `"vikunjaTaskId":41,"done":false`) {
+		t.Fatalf("missed daily chore should still have a new occurrence today: %s", choresBefore)
+	}
 	for _, id := range []int{41, 42} {
 		path := fmt.Sprintf("/api/tasks/%d", id)
 		request(http.MethodPost, path+"/complete", http.StatusOK)
@@ -186,7 +196,11 @@ func TestRecurringCompletionStaysVisibleAndCanBeUndone(t *testing.T) {
 		path := fmt.Sprintf("/api/tasks/%d/uncomplete", id)
 		request(http.MethodPost, path, http.StatusOK)
 		request(http.MethodPost, path, http.StatusOK)
-		if !records[id].due.Equal(current) || records[id].writes != 2 {
+		originalDue := current
+		if id == 41 {
+			originalDue = originalKidDue
+		}
+		if !records[id].due.Equal(originalDue) || records[id].writes != 2 {
 			t.Fatalf("task %d was not restored exactly once: %+v", id, records[id])
 		}
 	}

@@ -51,7 +51,8 @@ func (s *ActivityService) Snapshot(ctx context.Context, familyID string) error {
 		return err
 	}
 
-	today := time.Now().In(s.loc).Format("2006-01-02")
+	now := time.Now().In(s.loc)
+	today := now.Format(time.DateOnly)
 	for _, member := range members {
 		if member.projectID == 0 {
 			continue
@@ -77,8 +78,13 @@ func (s *ActivityService) Snapshot(ctx context.Context, familyID string) error {
 			}
 		}
 		kind := "task"
+		var completions map[int64]RecurringCompletion
 		if member.role == "kid" {
 			kind = "chore"
+			completions, err = ListRecurringCompletions(s.db, member.id, member.projectID)
+			if err != nil {
+				return err
+			}
 		}
 		counts := map[string][2]int{}
 		for _, task := range tasks {
@@ -89,6 +95,15 @@ func (s *ActivityService) Snapshot(ctx context.Context, familyID string) error {
 			if task.DueDate != "" {
 				if due, err := time.Parse(time.RFC3339, task.DueDate); err == nil {
 					dateKey = due.In(s.loc).Format("2006-01-02")
+				}
+			}
+			if member.role == "kid" && task.Recurring {
+				completion, ok := completions[task.ID]
+				if ok && completion.StillCurrent(task, today) && completion.DateKey == today {
+					dateKey = today
+					task.Done = true
+				} else if occurrence := ChoreDayKey(completion.ChoreSchedule(task, s.loc), now); occurrence != "" {
+					dateKey = occurrence
 				}
 			}
 			count := counts[dateKey]
