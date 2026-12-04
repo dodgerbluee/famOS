@@ -381,6 +381,8 @@ func TestChoreScheduleLabelsDescribeVikunjaRepeatRules(t *testing.T) {
 	}{
 		{VikunjaTask{}, "One-time"},
 		{VikunjaTask{RepeatAfter: 86400}, "Daily"},
+		{VikunjaTask{RepeatAfter: 1}, "Daily"},
+		{VikunjaTask{RepeatAfter: 7}, "Weekly"},
 		{VikunjaTask{RepeatAfter: 604800}, "Weekly"},
 		{VikunjaTask{RepeatAfter: 1440 * 60, RepeatMode: vikunjaRepeatFromCompletion}, "Every 1 day after completion"},
 		{VikunjaTask{RepeatAfter: 3600 * 23}, "Every 23 hours"},

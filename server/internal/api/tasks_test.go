@@ -90,18 +90,19 @@ func TestRecurringCompletionStaysVisibleAndCanBeUndone(t *testing.T) {
 	now := time.Now().UTC()
 	current := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 0, 0, now.Location())
 	type fixture struct {
-		due    time.Time
-		days   int
-		writes int
+		due            time.Time
+		days           int
+		writes         int
+		storedInterval int
 	}
 	originalKidDue := current.AddDate(0, 0, -2)
-	records := map[int]*fixture{41: {due: originalKidDue, days: 1}, 42: {due: current, days: 7}}
+	records := map[int]*fixture{41: {due: originalKidDue, days: 1, storedInterval: 1}, 42: {due: current, days: 7, storedInterval: 604800}}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		task := func(id int) map[string]any {
 			record := records[id]
 			return map[string]any{
 				"id": id, "project_id": id, "title": fmt.Sprintf("Recurring %d", id),
-				"due_date": record.due.Format(time.RFC3339), "repeat_after": record.days * 86400, "done": false,
+				"due_date": record.due.Format(time.RFC3339), "repeat_after": record.storedInterval, "done": false,
 			}
 		}
 		switch r.URL.Path {
@@ -124,6 +125,10 @@ func TestRecurringCompletionStaysVisibleAndCanBeUndone(t *testing.T) {
 					return
 				}
 				record.writes++
+				if update.Done && record.storedInterval != record.days*86400 {
+					t.Error("repeat interval must be repaired before completing the chore")
+				}
+				record.storedInterval = update.RepeatAfter
 				if update.Done {
 					for {
 						record.due = record.due.AddDate(0, 0, record.days)
@@ -197,10 +202,12 @@ func TestRecurringCompletionStaysVisibleAndCanBeUndone(t *testing.T) {
 		request(http.MethodPost, path, http.StatusOK)
 		request(http.MethodPost, path, http.StatusOK)
 		originalDue := current
+		wantWrites := 2
 		if id == 41 {
 			originalDue = originalKidDue
+			wantWrites = 3 // Repair, complete, undo.
 		}
-		if !records[id].due.Equal(originalDue) || records[id].writes != 2 {
+		if !records[id].due.Equal(originalDue) || records[id].writes != wantWrites {
 			t.Fatalf("task %d was not restored exactly once: %+v", id, records[id])
 		}
 	}

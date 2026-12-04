@@ -12,6 +12,15 @@ type TaskSchedule struct {
 	Reminders       json.RawMessage
 }
 
+// Interpret 1 and 7 as day counts for kid chores that came in with these
+// values. Vikunja's API expects seconds.
+func NormalizeChoreRepeat(task VikunjaTask) VikunjaTask {
+	if task.RepeatMode != VikunjaMonthlyRepeatMode && (task.RepeatAfter == 1 || task.RepeatAfter == 7) {
+		task.RepeatAfter *= 86400
+	}
+	return task
+}
+
 func (task VikunjaTask) Schedule() TaskSchedule {
 	return TaskSchedule{Start: task.StartDate, Due: task.DueDate, End: task.EndDate, Reminders: task.Reminders}
 }
@@ -129,6 +138,7 @@ func ChoreDayKey(task VikunjaTask, now time.Time) string {
 }
 
 func taskDueOn(task VikunjaTask, day time.Time) bool {
+	task = NormalizeChoreRepeat(task)
 	anchor := task.DueDate
 	if anchor == "" && task.Recurring {
 		anchor = task.StartDate

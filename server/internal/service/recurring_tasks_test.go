@@ -12,8 +12,8 @@ func TestChoreOccurrencesKeepDailyAndWeeklySchedules(t *testing.T) {
 	}
 	friday := time.Date(2026, time.March, 13, 12, 0, 0, 0, loc)
 	saturday := friday.AddDate(0, 0, 1)
-	daily := VikunjaTask{Recurring: true, RepeatAfter: 86400, DueDate: "2026-03-10T23:59:00-05:00"}
-	weekly := VikunjaTask{Recurring: true, RepeatAfter: 604800, DueDate: "2026-03-06T23:59:00-06:00"}
+	daily := VikunjaTask{Recurring: true, RepeatAfter: 1, DueDate: "2026-03-10T23:59:00-05:00"}
+	weekly := VikunjaTask{Recurring: true, RepeatAfter: 7, DueDate: "2026-03-06T23:59:00-06:00"}
 	if got := ChoreDayKey(daily, friday); got != "2026-03-13" || !taskDueOn(daily, saturday) {
 		t.Fatalf("overdue daily chore missing from today or tomorrow: %q", got)
 	}
