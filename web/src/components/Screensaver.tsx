@@ -29,6 +29,7 @@ export function Screensaver() {
   const [photos, setPhotos] = useState<ImmichAsset[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [now, setNow] = useState(() => new Date());
+  const [motionEnabled, setMotionEnabled] = useState(false);
   const [motion, setMotion] = useState(false);
   const [motionReady, setMotionReady] = useState(false);
   const [motionError, setMotionError] = useState(false);
@@ -49,7 +50,12 @@ export function Screensaver() {
   const wasScreensaverBlocked = useRef(false);
   const idleSession = useRef<AbortSignal | null>(null);
   const active = isIdle && timeoutSec > 0 && !screensaverBlocked;
-  const visible = active && Boolean(front === 'a' ? srcA : srcB);
+  const photoURL = front === 'a' ? srcA : srcB;
+  const visible = active && Boolean(photoURL);
+  const currentPhoto = photos[currentIndex];
+  const motionURL = currentPhoto?.hasMotion
+    ? `/api/immich/assets/${encodeURIComponent(currentPhoto.id)}/motion?source=${encodeURIComponent(currentPhoto.sourceId)}`
+    : null;
 
   useEffect(() => {
     setIdle(visible);
@@ -96,7 +102,11 @@ export function Screensaver() {
             if (session.aborted) return;
             continue;
           }
-          if (session.aborted || motionRef.current) return;
+          if (session.aborted) return;
+          if (motionRef.current) {
+            retry = setTimeout(() => { void loadAlbum(); }, ALBUM_RETRY_MS);
+            return;
+          }
           photosRef.current = shuffled;
           setPhotos(shuffled);
           currentIndexRef.current = index;
@@ -141,6 +151,15 @@ export function Screensaver() {
       if (rotateRef.current) clearTimeout(rotateRef.current);
     };
   }, [active, motion, photos.length]);
+
+  useEffect(() => {
+    if (!visible || !motionEnabled || !motionURL) return;
+    motionRef.current = true;
+    if (rotateRef.current) clearTimeout(rotateRef.current);
+    setMotionReady(false);
+    setMotionError(false);
+    setMotion(true);
+  }, [visible, motionEnabled, motionURL]);
 
   useEffect(() => {
     if (!motion) return;
@@ -217,23 +236,14 @@ export function Screensaver() {
 
   if (!visible) return null;
 
-  const currentPhoto = photos[currentIndex];
-  const photoURL = front === 'a' ? srcA : srcB;
   const photoDate = currentPhoto?.createdAt ? new Date(currentPhoto.createdAt) : null;
   const clock = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).formatToParts(now);
   const period = clock.find(({ type }) => type === 'dayPeriod')?.value;
   const time = clock.filter(({ type }) => type !== 'dayPeriod').map(({ value }) => value).join('').trim();
 
   const toggleMotion = () => {
-    if (motion) {
-      stopMotion();
-      return;
-    }
-    if (!currentPhoto?.hasMotion) return;
-    motionRef.current = true;
-    if (rotateRef.current) clearTimeout(rotateRef.current);
-    setMotionError(false);
-    setMotion(true);
+    if (motionEnabled) stopMotion();
+    setMotionEnabled(!motionEnabled);
   };
 
   const navigate = (direction: 1 | -1) => {
@@ -291,10 +301,11 @@ export function Screensaver() {
         />
       </button>
 
-      {motion && currentPhoto && (
+      {motion && motionURL && (
         <video
           className={`pointer-events-none absolute inset-0 size-full object-contain ${motionReady ? 'bg-canvas' : 'opacity-0'}`}
-          src={`/api/immich/assets/${encodeURIComponent(currentPhoto.id)}/motion?source=${encodeURIComponent(currentPhoto.sourceId)}`}
+          key={motionURL}
+          src={motionURL}
           poster={photoURL}
           autoPlay
           muted
@@ -304,6 +315,13 @@ export function Screensaver() {
           onEnded={() => stopMotion()}
           onError={() => stopMotion(true)}
         />
+      )}
+
+      {chromeVisible && photos.length > 1 && (
+        <>
+          <PhotoArrow direction="previous" onClick={() => navigate(-1)} />
+          <PhotoArrow direction="next" onClick={() => navigate(1)} />
+        </>
       )}
 
       <div className="screensaver-dock">
@@ -329,33 +347,24 @@ export function Screensaver() {
             </div>
           )}
           {motionError && <p className="screensaver-info text-sm text-ink" role="status">Live Photo unavailable</p>}
-          {(chromeVisible || currentPhoto?.hasMotion) && (
+          {(chromeVisible || motionURL || motionEnabled) && (
             <div className="screensaver-toolbar" role="group" aria-label="Photo controls">
-              {chromeVisible && photos.length > 1 && (
-                <>
-                  <button type="button" aria-label="Previous photo" title="Previous photo" onClick={() => navigate(-1)}>
-                    <PhotoControlIcon name="previous" />
-                  </button>
-                  <button type="button" aria-label="Next photo" title="Next photo" onClick={() => navigate(1)}>
-                    <PhotoControlIcon name="next" />
-                  </button>
-                </>
-              )}
-              {currentPhoto?.hasMotion && (
-                <button type="button" className="screensaver-live" aria-label={motion ? 'Stop Live Photo' : 'Play Live Photo'} onClick={toggleMotion}>
-                  <PhotoControlIcon name={motion ? 'stop' : 'live'} />
-                  <span>{motion ? (motionReady ? 'Stop' : 'Loading…') : 'Live Photo'}</span>
+              {(motionURL || motionEnabled) && (
+                <button
+                  type="button"
+                  className="screensaver-live"
+                  aria-label="Live Photo playback"
+                  aria-pressed={motionEnabled}
+                  title={motionEnabled ? 'Turn off Live Photo playback' : 'Turn on Live Photo playback'}
+                  onClick={toggleMotion}
+                >
+                  <PhotoControlIcon name="live" />
                 </button>
               )}
               {chromeVisible && (
-                <>
-                  <button type="button" aria-label="Photo information" title="Photo information" aria-expanded={showInfo} aria-controls={showInfo ? 'screensaver-photo-info' : undefined} onClick={() => { setMotionError(false); setShowInfo((value) => !value); }}>
-                    <PhotoControlIcon name="info" />
-                  </button>
-                  <button type="button" aria-label="Return to dashboard" title="Return to dashboard" onClick={resetIdle}>
-                    <PhotoControlIcon name="dashboard" />
-                  </button>
-                </>
+                <button type="button" aria-label="Photo information" title="Photo information" aria-expanded={showInfo} aria-controls={showInfo && !motionError ? 'screensaver-photo-info' : undefined} onClick={() => { setMotionError(false); setShowInfo((value) => !value); }}>
+                  <PhotoControlIcon name="info" />
+                </button>
               )}
             </div>
           )}
@@ -365,14 +374,25 @@ export function Screensaver() {
   );
 }
 
-function PhotoControlIcon({ name }: { name: 'previous' | 'next' | 'live' | 'stop' | 'info' | 'dashboard' }) {
+function PhotoArrow({ direction, onClick }: { direction: 'previous' | 'next'; onClick: () => void }) {
+  return (
+    <div
+      className="screensaver-arrow-zone"
+      data-direction={direction}
+      onPointerDown={(event) => event.stopPropagation()}
+      onPointerUp={(event) => event.stopPropagation()}
+    >
+      <button type="button" aria-label={direction === 'previous' ? 'Previous photo' : 'Next photo'} onClick={onClick}>
+        <span aria-hidden="true">{direction === 'previous' ? '‹' : '›'}</span>
+      </button>
+    </div>
+  );
+}
+
+function PhotoControlIcon({ name }: { name: 'live' | 'info' }) {
   const paths = {
-    previous: <path d="m15 18-6-6 6-6" />,
-    next: <path d="m9 6 6 6-6 6" />,
-    live: <><circle cx="12" cy="12" r="9" strokeDasharray="2 3" /><path d="m10 8 6 4-6 4z" fill="currentColor" stroke="none" /></>,
-    stop: <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none" />,
+    live: <><circle cx="12" cy="12" r="10" strokeDasharray="2 2.5" /><path d="m10 7.5 7 4.5-7 4.5z" fill="currentColor" stroke="none" /></>,
     info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></>,
-    dashboard: <><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M9 21v-7h6v7" /></>,
   };
   return (
     <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
