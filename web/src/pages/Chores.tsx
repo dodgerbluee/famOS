@@ -36,7 +36,9 @@ export function Chores() {
   const [actionError, setActionError] = useState('');
   const currencyName = useCurrencyName();
 
-  const kids = members.filter(member => member.role === 'kid' && member.choresEnabled !== false);
+  const kids = members
+    .filter(member => member.role === 'kid' && member.choresEnabled !== false)
+    .sort((a, b) => (b.birthday || '').localeCompare(a.birthday || '') || a.sortOrder - b.sortOrder || choreTitleOrder.compare(a.name, b.name));
   const orderedTemplates = [...templates].sort((a, b) => choreTitleOrder.compare(a.title, b.title) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   const editingTemplate = templates.find(template => template.id === editingId);
   const closeDialog = () => { setShowForm(false); setEditingId(null); };
@@ -87,11 +89,10 @@ export function Chores() {
   const visibleCount = sharedTemplates.length + templatesByKid.reduce((n, g) => n + g.templates.length, 0);
 
   return (
-    <div className="space-y-6 p-[var(--page-gutter)]">
+    <div className="space-y-3 px-[var(--page-gutter)] py-3">
       <div className="horizon-page-header flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold text-text-bright">Chores</h1>
-          <p className="text-text-dim text-sm mt-0.5">Kid chores. Add them here, or in a kid's Vikunja list. Adult to-dos live on Tasks.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
@@ -122,7 +123,12 @@ export function Chores() {
         {preview && <span className="text-sm text-ink-muted">Preview only</span>}
       </div>
 
-      <RecentActivity members={kids} kind="chore" />
+      {!preview && kids.length > 0 && (
+        <details className="rounded-control border border-border-subtle">
+          <summary className="cursor-pointer px-3 py-2 text-sm font-medium text-ink-muted">Recent activity</summary>
+          <div className="px-2 pb-2"><RecentActivity members={kids} kind="chore" /></div>
+        </details>
+      )}
 
       {showForm && (canEdit || editingTemplate) && (
         <Dialog title={editingTemplate ? (canEdit ? 'Edit chore' : 'Chore details') : 'New chore'} onClose={closeDialog}>
@@ -140,7 +146,7 @@ export function Chores() {
             <div className="space-y-2">
               <p className="text-lg font-semibold">{editingTemplate.icon} {editingTemplate.title}</p>
               <p className="text-sm text-ink-muted">{kids.filter(kid => editingTemplate.assignedMembers.includes(kid.id)).map(kid => kid.name).join(', ')}</p>
-              {editingTemplate.recurrence && <p className="text-sm capitalize text-ink-muted">{editingTemplate.recurrence}</p>}
+              {editingTemplate.recurrence && <p className="text-sm capitalize text-ink-muted">{editingTemplate.scheduleLabel || editingTemplate.recurrence}</p>}
               {editingTemplate.rewardAmount > 0 && <p className="text-sm text-positive">{(editingTemplate.rewardAmount / 100).toFixed(2)} {currencyName}</p>}
             </div>
           )}
@@ -149,8 +155,8 @@ export function Chores() {
 
       {sharedTemplates.length > 0 && (
         <section>
-          <h2 className="text-sm font-semibold text-text-dim uppercase tracking-wide mb-3">Shared chores</h2>
-          <div className="horizon-card-grid">
+          <h2 className="text-sm font-semibold text-text-dim uppercase tracking-wide mb-1.5">Shared chores</h2>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-1.5">
             {sharedTemplates.map((tmpl) => (
               <ChoreRow
                 key={tmpl.id}
@@ -170,10 +176,10 @@ export function Chores() {
 
       {templatesByKid.map(({ kid, templates: kidTemplates }) => kidTemplates.length > 0 && (
         <section key={kid.id}>
-          <h2 className="text-sm font-semibold uppercase tracking-wide mb-3" style={{ color: kid.color }}>
+          <h2 className="text-sm font-semibold uppercase tracking-wide mb-1.5" style={{ color: kid.color }}>
             {kid.name}
           </h2>
-          <div className="horizon-card-grid">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-1.5">
             {kidTemplates.map((tmpl) => (
               <ChoreRow
                 key={tmpl.id}
@@ -222,14 +228,14 @@ function ChoreRow({
   const allDone = kids.length > 0 && kids.every((k) => isCompletedBy(template, k.id));
 
   return (
-    <div {...hold} onContextMenu={event => { event.preventDefault(); onEdit(); }} className={`min-w-0 touch-pan-y select-none rounded-xl border border-border-subtle bg-surface p-3 transition-colors ${allDone ? 'opacity-60' : ''}`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-lg">{template.icon || '📋'}</span>
+    <div {...hold} onContextMenu={event => { event.preventDefault(); onEdit(); }} className={`min-w-0 touch-pan-y select-none rounded-control border border-border-subtle bg-surface px-2.5 py-1.5 transition-colors ${allDone ? 'opacity-60' : ''}`}>
+      <div className={`flex items-center gap-2 ${template.isShared ? 'flex-wrap' : ''}`}>
+        <span className="shrink-0 text-base">{template.icon || '📋'}</span>
         <div className="flex-1 min-w-0">
           <button type="button" onClick={onEdit} className={`break-words text-left text-sm font-medium ${allDone ? 'line-through text-text-dim' : 'text-text-bright'}`}>{template.title}</button>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2">
+          <div className="flex flex-wrap items-center gap-x-2 leading-tight">
             {template.recurrence && (
-              <span className="text-text-dim text-[11px] capitalize">{template.recurrence}</span>
+              <span className="text-text-dim text-[11px] capitalize">{template.scheduleLabel || template.recurrence}</span>
             )}
             {template.rewardAmount > 0 && (
               <span className="text-accent-green text-[11px]">+{(template.rewardAmount / 100).toFixed(2)} {currencyName}</span>
@@ -240,7 +246,7 @@ function ChoreRow({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className={`flex items-center gap-1 ${template.isShared ? 'max-w-full flex-wrap' : 'shrink-0'}`}>
           {kids.map((kid) => {
             const done = isCompletedBy(template, kid.id);
             const taskId = getTaskId(template, kid.id);
@@ -405,7 +411,7 @@ function ChoreForm({
             onValueChange={(value) => setRecurrence(value)}
             className="w-full bg-surface-light text-text-bright rounded-lg px-3 py-2 text-sm outline-none min-h-[44px]"
           >
-            {editingTemplate?.recurrence === 'custom' && <option value="custom">Keep existing schedule</option>}
+            {editingTemplate?.recurrence === 'custom' && <option value="custom">{editingTemplate.scheduleLabel || 'Keep existing schedule'}</option>}
             <option value="daily">Daily</option>
             <option value="weekly">Weekly</option>
             <option value="once">One-time</option>

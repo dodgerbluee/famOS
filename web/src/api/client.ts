@@ -385,6 +385,7 @@ export interface ChoreTemplate {
   title: string;
   icon: string;
   recurrence: string;
+  scheduleLabel?: string;
   rewardAmount: number;
   isShared: boolean;
   configuredMembers?: string[];
