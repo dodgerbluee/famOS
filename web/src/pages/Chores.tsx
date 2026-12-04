@@ -1,11 +1,12 @@
 import { useWebSocket } from '../hooks/useWebSocket';
 import { Select } from '../components/ui/Select';
-import { useEffect, useState, useCallback } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type ChoreTemplate, type FamilyMember } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { usePressHold } from '../hooks/usePressHold';
-import { invalidateQueriesWithPrefix } from '../lib/query';
+import { invalidateQueriesWithPrefix, useQuery } from '../lib/query';
+import { addDaysInTimezone, formatDate, fromDateKey, getDateKey, useTimezone } from '../lib/timezone';
 import { Dialog } from '../components/ui/Dialog';
 import { RecentActivity } from '../components/chores/RecentActivity';
 import { useCurrencyName } from '../hooks/useCurrencyName';
@@ -14,9 +15,21 @@ const choreTitleOrder = new Intl.Collator(undefined, { numeric: true, sensitivit
 
 export function Chores() {
   const { user, hasPermission } = useAuth();
-  const canEdit = user?.role !== 'kiosk' && hasPermission('chores.manage');
-  const [templates, setTemplates] = useState<ChoreTemplate[]>([]);
-  const [members, setMembers] = useState<FamilyMember[]>([]);
+  const timezone = useTimezone();
+  const today = getDateKey(new Date(), timezone);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const preview = selectedDay !== null && selectedDay > today;
+  const day = fromDateKey(preview ? selectedDay : today, timezone);
+  const canEdit = !preview && user?.role !== 'kiosk' && hasPermission('chores.manage');
+  const choresPath = `/api/chore-templates?date=${preview ? selectedDay : today}`;
+  const { data: templates = [], loading, error, refetch: load } = useQuery<ChoreTemplate[]>(choresPath, () => api.get(choresPath), { refetchInterval: 60_000 });
+  const { data: members = [], refetch: loadMembers } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'));
+  const moveDay = (direction: -1 | 1) => {
+    const next = getDateKey(addDaysInTimezone(day, direction, timezone), timezone);
+    setSelectedDay(next > today ? next : null);
+    setActionError('');
+    closeDialog();
+  };
   const [showForm, setShowForm] = useState(false);
   const [onlyUnfinished, setOnlyUnfinished] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -28,22 +41,21 @@ export function Chores() {
   const editingTemplate = templates.find(template => template.id === editingId);
   const closeDialog = () => { setShowForm(false); setEditingId(null); };
 
-  const load = useCallback(() => {
-    api.get<ChoreTemplate[]>('/api/chore-templates').then(setTemplates).catch(() => {});
-    api.get<FamilyMember[]>('/api/family').then(setMembers).catch(() => {});
-  }, []);
+  useWebSocket(message => {
+    if (message.type === 'participation_updated') loadMembers();
+    if (message.type === 'participation_updated' || message.type === 'chore_templates_updated') load();
+  });
 
-  useEffect(() => { load(); }, [load]);
-  useWebSocket(message => { if (message.type === 'participation_updated') load(); });
-
-  const handleComplete = (vikunjaTaskId: number) => {
+  const updateCompletion = async (vikunjaTaskId: number, action: 'complete' | 'uncomplete') => {
     setActionError('');
-    api.post(`/api/tasks/${vikunjaTaskId}/complete`, {}).then(() => { load(); invalidateQueriesWithPrefix('/api/activity'); }).catch((err) => setActionError(err instanceof Error ? err.message : 'Could not complete chore.'));
-  };
-
-  const handleUncomplete = (vikunjaTaskId: number) => {
-    setActionError('');
-    api.post(`/api/tasks/${vikunjaTaskId}/uncomplete`, {}).then(() => { load(); invalidateQueriesWithPrefix('/api/activity'); }).catch((err) => setActionError(err instanceof Error ? err.message : 'Could not update chore.'));
+    try {
+      await api.post(`/api/tasks/${vikunjaTaskId}/${action}`, {});
+      invalidateQueriesWithPrefix('/api/chore-templates');
+      invalidateQueriesWithPrefix('/api/dashboard');
+      invalidateQueriesWithPrefix('/api/activity');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not update chore.');
+    }
   };
 
   const handleDelete = async (id: string) => {
@@ -102,6 +114,14 @@ export function Chores() {
 
       {actionError && <p className="rounded-control border border-negative/20 bg-negative/10 px-3 py-2 text-sm text-negative">{actionError}</p>}
 
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Chore day navigation">
+        <button type="button" aria-label="Previous chore day" disabled={!preview} onClick={() => moveDay(-1)} className="size-11 rounded-control border border-border-subtle bg-panel text-lg disabled:opacity-35">‹</button>
+        <p aria-live="polite" className="px-2 font-semibold text-ink">{preview ? formatDate(day, timezone, { weekday: 'short', month: 'short', day: 'numeric' }) : 'Today'}</p>
+        <button type="button" aria-label="Next chore day" onClick={() => moveDay(1)} className="size-11 rounded-control border border-border-subtle bg-panel text-lg">›</button>
+        {preview && <button type="button" onClick={() => { setSelectedDay(null); closeDialog(); }} className="min-h-11 rounded-control px-3 text-sm text-brand-soft hover:bg-panel-hover">Back to today</button>}
+        {preview && <span className="text-sm text-ink-muted">Preview only</span>}
+      </div>
+
       <RecentActivity members={kids} kind="chore" />
 
       {showForm && (canEdit || editingTemplate) && (
@@ -139,8 +159,8 @@ export function Chores() {
                 currencyName={currencyName}
                 isCompletedBy={isCompletedBy}
                 getTaskId={getTaskId}
-                onComplete={handleComplete}
-                onUncomplete={handleUncomplete}
+                readOnly={preview}
+                onToggle={updateCompletion}
                 onEdit={() => { setEditingId(tmpl.id); setShowForm(true); }}
               />
             ))}
@@ -162,8 +182,8 @@ export function Chores() {
                 currencyName={currencyName}
                 isCompletedBy={isCompletedBy}
                 getTaskId={getTaskId}
-                onComplete={handleComplete}
-                onUncomplete={handleUncomplete}
+                readOnly={preview}
+                onToggle={updateCompletion}
                 onEdit={() => { setEditingId(tmpl.id); setShowForm(true); }}
               />
             ))}
@@ -171,8 +191,10 @@ export function Chores() {
         </section>
       ))}
 
-      {templates.length === 0 && !showForm && (
-        <p className="text-text-dim text-center py-8">No chores yet.</p>
+      {loading && <p role="status" className="py-8 text-center text-ink-muted">Loading chores…</p>}
+      {error && <p role="status" className="py-8 text-center text-negative">Could not load chores.</p>}
+      {!loading && !error && templates.length === 0 && !showForm && (
+        <p className="text-text-dim text-center py-8">{preview ? 'No chores scheduled for this day.' : 'No chores yet.'}</p>
       )}
 
       {templates.length > 0 && visibleCount === 0 && !showForm && (
@@ -185,15 +207,15 @@ export function Chores() {
 }
 
 function ChoreRow({
-  template, kids, currencyName, isCompletedBy, getTaskId, onComplete, onUncomplete, onEdit,
+  template, kids, currencyName, isCompletedBy, getTaskId, readOnly, onToggle, onEdit,
 }: {
   template: ChoreTemplate;
   kids: FamilyMember[];
   currencyName: string;
   isCompletedBy: (tmpl: ChoreTemplate, memberId: string) => boolean;
   getTaskId: (tmpl: ChoreTemplate, memberId: string) => number | undefined;
-  onComplete: (vikunjaTaskId: number) => void;
-  onUncomplete: (vikunjaTaskId: number) => void;
+  readOnly: boolean;
+  onToggle: (vikunjaTaskId: number, action: 'complete' | 'uncomplete') => void;
   onEdit: () => void;
 }) {
   const hold = usePressHold(onEdit);
@@ -228,11 +250,9 @@ function ChoreRow({
                 data-skip-hold
                 aria-label={`${kid.name}: ${done ? 'Mark incomplete' : 'Mark complete'}`}
                 onClick={() => {
-                  if (!taskId) return;
-                  if (done) onUncomplete(taskId);
-                  else onComplete(taskId);
+                  if (taskId) onToggle(taskId, done ? 'uncomplete' : 'complete');
                 }}
-                disabled={!taskId}
+                disabled={readOnly || !taskId}
                 className={`flex min-h-8 items-center justify-center gap-1 rounded-full transition-all active:scale-90 ${template.isShared ? 'px-2 text-xs' : 'w-8'}`}
                 style={{
                   backgroundColor: done ? kid.color : 'transparent',

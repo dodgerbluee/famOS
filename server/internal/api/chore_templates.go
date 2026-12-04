@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/sandershome/server/internal/auth"
@@ -21,7 +22,16 @@ func NewChoreTemplatesHandler(svc *service.ChoreTemplateService, hub *Hub) *Chor
 }
 
 func (h *ChoreTemplatesHandler) List(w http.ResponseWriter, r *http.Request) {
-	templates, err := h.svc.ListTemplatesWithStatus(r.Context())
+	var day time.Time
+	if value := r.URL.Query().Get("date"); value != "" {
+		var err error
+		day, err = h.svc.ParseDay(value)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid chore date")
+			return
+		}
+	}
+	templates, err := h.svc.ListTemplatesForDay(r.Context(), day)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list chore templates")
 		return
