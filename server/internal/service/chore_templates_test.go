@@ -373,3 +373,21 @@ func TestRemoveImportedChoreFromHorizon(t *testing.T) {
 		t.Fatalf("remove should hide the imported chore while retaining the original: %+v %v", listed, err)
 	}
 }
+
+func TestChoreScheduleLabelsDescribeVikunjaRepeatRules(t *testing.T) {
+	for _, tc := range []struct {
+		task  VikunjaTask
+		label string
+	}{
+		{VikunjaTask{}, "One-time"},
+		{VikunjaTask{RepeatAfter: 86400}, "Daily"},
+		{VikunjaTask{RepeatAfter: 604800}, "Weekly"},
+		{VikunjaTask{RepeatAfter: 1440 * 60, RepeatMode: vikunjaRepeatFromCompletion}, "Every 1 day after completion"},
+		{VikunjaTask{RepeatAfter: 3600 * 23}, "Every 23 hours"},
+		{VikunjaTask{RepeatAfter: 86400, RepeatMode: VikunjaMonthlyRepeatMode}, "Monthly"},
+	} {
+		if got := choreScheduleLabel(tc.task); got != tc.label {
+			t.Errorf("schedule label = %q, want %q", got, tc.label)
+		}
+	}
+}
