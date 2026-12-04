@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { FriendsAndFamilyTab } from '../components/settings/FriendsAndFamilyTab';
+import { CashTab } from '../components/settings/CashTab';
 import { FamilyTab } from '../components/settings/FamilyTab';
 import { SourceManager } from '../components/calendar/SourceManager';
 import { IntegrationsTab } from '../components/settings/IntegrationsTab';
@@ -9,14 +10,15 @@ import { KiosksTab } from '../components/settings/KiosksTab';
 import { SsoTab } from '../components/settings/SsoTab';
 import { Select } from '../components/ui/Select';
 
-type Tab = 'family' | 'friends-family' | 'kiosks' | 'calendars' | 'integrations' | 'invites' | 'sso';
+type Tab = 'family' | 'cash' | 'friends-family' | 'kiosks' | 'calendars' | 'integrations' | 'invites' | 'sso';
 
 export function Settings() {
   const { hasPermission } = useAuth();
 
   const tabs: { id: Tab; label: string; permission: string }[] = [
     { id: 'family', label: 'Family', permission: 'settings.view' },
-    { id: 'friends-family', label: 'Friends and Family', permission: 'family.manage' },
+    { id: 'cash', label: 'Cash', permission: 'settings.edit' },
+    { id: 'friends-family', label: 'Friends & Family', permission: 'family.manage' },
     { id: 'kiosks', label: 'Kiosks', permission: 'family.manage' },
     { id: 'sso', label: 'SSO', permission: 'settings.edit' },
     { id: 'invites', label: 'Invites', permission: 'invites.manage' },
@@ -37,24 +39,23 @@ export function Settings() {
         <Select aria-label="Settings section" value={activeTab} onValueChange={(value) => setActiveTab(value as Tab)} className="w-full px-3 md:hidden">
           {visible.map(tab => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
         </Select>
-        <div className="scrollbar-hide -mx-4 hidden gap-1.5 overflow-x-auto px-4 pb-1 md:flex min-[1100px]:sticky min-[1100px]:top-4 min-[1100px]:mx-0 min-[1100px]:h-fit min-[1100px]:flex-col min-[1100px]:overflow-visible min-[1100px]:p-0">
+        <nav aria-label="Settings sections" className="scrollbar-hide hidden gap-1.5 overflow-x-auto rounded-card border border-border-subtle bg-panel/70 p-2 md:flex min-[1100px]:sticky min-[1100px]:top-4 min-[1100px]:h-fit min-[1100px]:flex-col">
           {visible.map((tab) => (
             <button
+              type="button"
               key={tab.id}
+              aria-pressed={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[44px] whitespace-nowrap rounded-control px-4 py-2 text-left text-sm font-medium transition-colors ${
-                activeTab === tab.id
-                  ? 'bg-brand/15 text-brand-soft ring-1 ring-brand/25'
-                  : 'bg-panel text-ink-muted hover:bg-panel-hover hover:text-ink'
-              }`}
+              className="min-h-11 shrink-0 whitespace-nowrap rounded-control border border-border-subtle bg-panel-raised px-3 py-2 text-left text-sm font-medium text-ink-muted transition-colors hover:bg-panel-hover hover:text-ink aria-pressed:border-brand/45 aria-pressed:bg-brand/15 aria-pressed:text-brand-soft"
             >
               {tab.label}
             </button>
           ))}
-        </div>
+        </nav>
 
         <div className="min-w-0">
           {activeTab === 'family' && <FamilyTab />}
+          {activeTab === 'cash' && <CashTab />}
           {activeTab === 'friends-family' && <FriendsAndFamilyTab />}
           {activeTab === 'kiosks' && <KiosksTab />}
           {activeTab === 'sso' && <SsoTab />}

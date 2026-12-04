@@ -7,11 +7,11 @@ export function CountdownEventImage({ countdown, variant }: { countdown: Countdo
   const [failed, setFailed] = useState<string[]>([]);
   const holiday = countdown.category === 'holiday' ? countdownHolidayArt[countdown.id] : undefined;
   const photos = countdown.category === 'holiday'
-    ? []
+    ? (countdown.bannerUrl && !failed.includes(countdown.bannerUrl) ? [{ name: countdown.title, photoUrl: countdown.bannerUrl }] : [])
     : (countdown.avatars ?? []).filter(photo => photo.photoUrl && !failed.includes(photo.photoUrl)).slice(0, 2);
 
   return (
-    <span className={`countdown-event-image countdown-event-image--${variant}`} data-theme={holiday?.theme ?? countdown.category}>
+    <span className={`countdown-event-image countdown-event-image--${variant}`} data-theme={holiday?.theme ?? countdown.category} data-holiday-photo={countdown.category === 'holiday' && photos.length > 0}>
       {photos.length ? photos.map(photo => (
         <img
           key={`${photo.name}:${photo.photoUrl}`}

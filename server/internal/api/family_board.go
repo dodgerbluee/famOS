@@ -167,6 +167,7 @@ type Countdown struct {
 	DaysAway        int               `json:"daysAway"`
 	Automatic       bool              `json:"automatic"`
 	Avatars         []CountdownAvatar `json:"avatars,omitempty"`
+	BannerURL       string            `json:"bannerUrl,omitempty"`
 }
 
 type countdownRequest struct {
@@ -178,9 +179,10 @@ type countdownRequest struct {
 }
 
 type countdownResponse struct {
-	Countdowns     []Countdown     `json:"countdowns"`
-	EnabledHoliday []string        `json:"enabledHolidays"`
-	HolidayOptions []holidayOption `json:"holidayOptions"`
+	Countdowns     []Countdown       `json:"countdowns"`
+	EnabledHoliday []string          `json:"enabledHolidays"`
+	HolidayOptions []holidayOption   `json:"holidayOptions"`
+	HolidayPhotos  map[string]string `json:"holidayPhotos,omitempty"`
 }
 
 func dateOnly(value string, loc *time.Location) (time.Time, error) {
@@ -258,9 +260,15 @@ func (h *FamilyBoardHandler) ListCountdowns(w http.ResponseWriter, r *http.Reque
 	if auth.HasPermission(user, "calendar.view") {
 		result = h.appendCalendarCountdowns(result, now)
 	}
+	photos, err := h.holidayPhotos(user.FamilyID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load holiday photos")
+		return
+	}
 	enabled := h.enabledHolidays(user.FamilyID)
 	for _, key := range enabled {
 		if holiday, ok := holidayCountdown(key, now, h.loc); ok {
+			holiday.BannerURL = photos[key]
 			result = append(result, holiday)
 		}
 	}
@@ -271,7 +279,7 @@ func (h *FamilyBoardHandler) ListCountdowns(w http.ResponseWriter, r *http.Reque
 		return result[i].EventDate < result[j].EventDate
 	})
 	h.attachCountdownAvatars(user.FamilyID, result)
-	writeJSON(w, http.StatusOK, countdownResponse{Countdowns: result, EnabledHoliday: enabled, HolidayOptions: holidayOptions()})
+	writeJSON(w, http.StatusOK, countdownResponse{Countdowns: result, EnabledHoliday: enabled, HolidayOptions: holidayOptions(), HolidayPhotos: photos})
 }
 
 var (
@@ -486,6 +494,57 @@ func (h *FamilyBoardHandler) UpdateHolidayPreferences(w http.ResponseWriter, r *
 	}
 	h.hub.Broadcast("countdowns_updated", map[string]string{"familyId": user.FamilyID})
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": clean})
+}
+
+func (h *FamilyBoardHandler) holidayPhotos(familyID string) (map[string]string, error) {
+	rows, err := h.db.Query(`SELECT holiday_id, photo_url FROM countdown_holiday_photos WHERE family_id = ?`, familyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := map[string]string{}
+	for rows.Next() {
+		var holiday, url string
+		if err := rows.Scan(&holiday, &url); err != nil {
+			return nil, err
+		}
+		result[holiday] = url
+	}
+	return result, rows.Err()
+}
+
+func (h *FamilyBoardHandler) UpdateHolidayPhoto(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	key := chi.URLParam(r, "holidayId")
+	if _, ok := holidayDefinitionFor(key); !ok {
+		writeError(w, http.StatusNotFound, "holiday not found")
+		return
+	}
+	var request struct {
+		PhotoURL *string `json:"photoUrl"`
+	}
+	if err := readJSON(r, &request); err != nil || request.PhotoURL == nil {
+		writeError(w, http.StatusBadRequest, "photoUrl is required")
+		return
+	}
+	url := *request.PhotoURL
+	var err error
+	if url == "" {
+		_, err = h.db.ExecContext(r.Context(), `DELETE FROM countdown_holiday_photos WHERE family_id = ? AND holiday_id = ?`, user.FamilyID, key)
+	} else {
+		if !countdownPhotoPath.MatchString(url) {
+			writeError(w, http.StatusBadRequest, "choose an uploaded photo")
+			return
+		}
+		_, err = h.db.ExecContext(r.Context(), `INSERT INTO countdown_holiday_photos(family_id, holiday_id, photo_url)
+			VALUES (?, ?, ?) ON CONFLICT(family_id, holiday_id) DO UPDATE SET photo_url = excluded.photo_url`, user.FamilyID, key, url)
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not save holiday photo")
+		return
+	}
+	h.hub.Broadcast("countdowns_updated", map[string]string{"familyId": user.FamilyID})
+	writeJSON(w, http.StatusOK, map[string]string{"photoUrl": url})
 }
 
 type FamilyTimer struct {

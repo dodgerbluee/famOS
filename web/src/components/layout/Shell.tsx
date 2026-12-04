@@ -72,17 +72,19 @@ export function Shell() {
 
               {menuOpen && (
                 <div role="menu" className="absolute right-0 top-full z-50 mt-2 min-w-[11rem] overflow-hidden rounded-dialog border border-border bg-panel-raised py-1 shadow-2xl">
-                  <button
-                    onClick={reloadLatestApp}
-                    className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-ink hover:bg-panel-hover transition-colors"
-                  >
-                    <svg className="w-4 h-4 text-text-dim" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="23 4 23 10 17 10" />
-                      <polyline points="1 20 1 14 7 14" />
-                      <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-                    </svg>
-                    Reload latest app
-                  </button>
+                  {user.role === 'kiosk' && (
+                    <button
+                      onClick={reloadLatestApp}
+                      className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-ink hover:bg-panel-hover transition-colors"
+                    >
+                      <svg className="w-4 h-4 text-text-dim" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="23 4 23 10 17 10" />
+                        <polyline points="1 20 1 14 7 14" />
+                        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                      </svg>
+                      Reload
+                    </button>
+                  )}
                   {hasPermission('settings.view') && (
                     <button
                       onClick={() => { setMenuOpen(false); navigate('/batch'); }}

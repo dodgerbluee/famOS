@@ -1,3 +1,4 @@
+import { refreshParticipation } from './lib/participation';
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -71,6 +72,7 @@ function QuerySync() {
         invalidateQueriesWithPrefix('/api/chore-templates');
         invalidateQueriesWithPrefix('/api/dashboard');
       }
+      if (msg.type === 'participation_updated') refreshParticipation();
       if (msg.type === 'notes_updated') invalidateQueriesWithPrefix('/api/notes');
       if (msg.type === 'countdowns_updated') invalidateQueriesWithPrefix('/api/countdowns');
       if (msg.type === 'timers_updated') invalidateQueriesWithPrefix('/api/timers');

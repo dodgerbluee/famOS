@@ -17,6 +17,8 @@ import (
 
 type FamilyHandler struct {
 	db             *db.DB
+	hub            *Hub
+	cash           *service.SandersCashService
 	vikunja        *service.VikunjaService
 	choreTemplates *service.ChoreTemplateService
 }
@@ -33,6 +35,8 @@ type FamilyMember struct {
 	CanLogin         bool   `json:"canLogin"`
 	Username         string `json:"username,omitempty"`
 	CreatedAt        string `json:"createdAt"`
+	CashEnabled      bool   `json:"cashEnabled"`
+	ChoresEnabled    bool   `json:"choresEnabled"`
 }
 
 type CreateFamilyMemberRequest struct {
@@ -49,7 +53,7 @@ func (h *FamilyHandler) List(w http.ResponseWriter, r *http.Request) {
 		go backfillVikunjaProjects(context.WithoutCancel(r.Context()), h.db, h.vikunja)
 	}
 
-	query := `SELECT id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at FROM family_members WHERE role != 'kiosk'`
+	query := `SELECT id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at, cash_enabled, chores_enabled FROM family_members WHERE role != 'kiosk'`
 	args := []any{}
 	if user := auth.UserFromContext(r.Context()); user != nil && user.FamilyID != "" {
 		query += ` AND family_id = ?`
@@ -68,7 +72,7 @@ func (h *FamilyHandler) List(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var m FamilyMember
 		var canLogin int
-		if err := rows.Scan(&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &canLogin, &m.Username, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &canLogin, &m.Username, &m.CreatedAt, &m.CashEnabled, &m.ChoresEnabled); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to scan family member")
 			return
 		}
@@ -83,20 +87,54 @@ func (h *FamilyHandler) Get(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var m FamilyMember
 	var canLogin int
-	query := `SELECT id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at FROM family_members WHERE id = ?`
+	query := `SELECT id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at, cash_enabled, chores_enabled FROM family_members WHERE id = ?`
 	args := []any{id}
 	if user := auth.UserFromContext(r.Context()); user != nil && user.FamilyID != "" {
 		query += ` AND family_id = ?`
 		args = append(args, user.FamilyID)
 	}
 	err := h.db.QueryRow(query, args...).
-		Scan(&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &canLogin, &m.Username, &m.CreatedAt)
+		Scan(&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &canLogin, &m.Username, &m.CreatedAt, &m.CashEnabled, &m.ChoresEnabled)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "family member not found")
 		return
 	}
 	m.CanLogin = canLogin == 1
 	writeJSON(w, http.StatusOK, m)
+}
+
+func (h *FamilyHandler) UpdateParticipation(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	var request struct {
+		CashEnabled   *bool `json:"cashEnabled"`
+		ChoresEnabled *bool `json:"choresEnabled"`
+	}
+	if err := readJSON(r, &request); err != nil || (request.CashEnabled == nil && request.ChoresEnabled == nil) {
+		writeError(w, http.StatusBadRequest, "choose Cash or Chores participation")
+		return
+	}
+	result, err := h.db.ExecContext(r.Context(), `UPDATE family_members
+		SET cash_enabled = COALESCE(?, cash_enabled), chores_enabled = COALESCE(?, chores_enabled)
+		WHERE id = ? AND family_id = ? AND role = 'kid'`,
+		request.CashEnabled, request.ChoresEnabled, chi.URLParam(r, "id"), user.FamilyID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not update participation")
+		return
+	}
+	if count, _ := result.RowsAffected(); count == 0 {
+		writeError(w, http.StatusNotFound, "kid not found")
+		return
+	}
+	h.hub.Broadcast("participation_updated", map[string]string{"familyId": user.FamilyID})
+	if request.CashEnabled != nil {
+		if accounts, err := h.cash.ListAccounts(); err == nil {
+			if accounts == nil {
+				accounts = []service.AccountWithMember{}
+			}
+			h.hub.Broadcast("sanders_cash_accounts", accounts)
+		}
+	}
+	h.Get(w, r)
 }
 
 func getOrCreateFamilyProject(ctx context.Context, database *db.DB, vikunja *service.VikunjaService) int64 {

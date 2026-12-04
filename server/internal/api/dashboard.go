@@ -264,7 +264,7 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 func listFamilyMembers(database *db.DB) ([]FamilyMember, error) {
-	rows, err := database.Query(`SELECT id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at FROM family_members WHERE role != 'kiosk' ORDER BY sort_order, name`)
+	rows, err := database.Query(`SELECT id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at, cash_enabled, chores_enabled FROM family_members WHERE role != 'kiosk' ORDER BY sort_order, name`)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +274,7 @@ func listFamilyMembers(database *db.DB) ([]FamilyMember, error) {
 	for rows.Next() {
 		var m FamilyMember
 		var canLogin int
-		if err := rows.Scan(&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &canLogin, &m.Username, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &canLogin, &m.Username, &m.CreatedAt, &m.CashEnabled, &m.ChoresEnabled); err != nil {
 			return nil, err
 		}
 		m.CanLogin = canLogin == 1

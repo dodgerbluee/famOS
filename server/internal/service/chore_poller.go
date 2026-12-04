@@ -26,7 +26,7 @@ func (s *ChorePollerService) Poll(ctx context.Context) error {
 	rows, err := s.db.Query(`
 		SELECT fm.id, fm.vikunja_project_id
 		FROM family_members fm
-		WHERE fm.role = 'kid' AND fm.vikunja_project_id > 0
+		WHERE fm.role = 'kid' AND fm.chores_enabled = TRUE AND fm.vikunja_project_id > 0
 	`)
 	if err != nil {
 		return err
@@ -83,7 +83,7 @@ func (s *ChorePollerService) Poll(ctx context.Context) error {
 
 			if rewardAmount > 0 {
 				var accountID string
-				err := s.db.QueryRow(`SELECT id FROM sanders_cash_accounts WHERE member_id = ?`, kid.memberID).Scan(&accountID)
+				err := s.db.QueryRow(`SELECT a.id FROM sanders_cash_accounts a JOIN family_members m ON m.id = a.member_id WHERE a.member_id = ? AND m.cash_enabled = TRUE`, kid.memberID).Scan(&accountID)
 				if err == nil {
 					s.cash.CreateTransaction(accountID, rewardAmount, "earn", "Chore completed: "+task.Title, "", "", "")
 				}

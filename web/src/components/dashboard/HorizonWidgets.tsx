@@ -141,7 +141,7 @@ export function FamilyProgressWidget({ members, templates, todayKey }: { members
   const { hasPermission } = useAuth();
   const timezone = useTimezone();
   const throughKey = taskDeadlineWindow(todayKey, timezone);
-  const kids = members.filter((member) => member.role === 'kid');
+  const kids = members.filter((member) => member.role === 'kid' && member.choresEnabled !== false);
   const parents = members.filter((member) => member.role === 'admin' || member.role === 'parent');
   return (
     <div className="horizon-family-stack">

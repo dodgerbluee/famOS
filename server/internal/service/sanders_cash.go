@@ -66,7 +66,7 @@ func (s *SandersCashService) ListAccounts() ([]AccountWithMember, error) {
 		SELECT a.id, a.member_id, a.balance, m.name, m.color
 		FROM sanders_cash_accounts a
 		JOIN family_members m ON m.id = a.member_id
-		WHERE m.role = 'kid'
+		WHERE m.role = 'kid' AND m.cash_enabled = TRUE
 		ORDER BY a.balance DESC, m.name
 	`)
 	if err != nil {
@@ -91,7 +91,7 @@ func (s *SandersCashService) GetAccount(memberID string) (*AccountWithMember, er
 		SELECT a.id, a.member_id, a.balance, m.name, m.color
 		FROM sanders_cash_accounts a
 		JOIN family_members m ON m.id = a.member_id
-		WHERE a.member_id = ?
+		WHERE a.member_id = ? AND m.cash_enabled = TRUE
 	`, memberID).Scan(&a.ID, &a.MemberID, &a.Balance, &a.MemberName, &a.MemberColor)
 	if err != nil {
 		return nil, err
@@ -110,15 +110,16 @@ func (s *SandersCashService) CreateTransaction(accountID string, amount int, txT
 	}
 	defer tx.Rollback()
 
-	if txType == "spend" {
-		var balance int
-		err := tx.QueryRow(`SELECT balance FROM sanders_cash_accounts WHERE id = ?`, accountID).Scan(&balance)
-		if err != nil {
-			return nil, err
+	var balance int
+	if err := tx.QueryRow(`SELECT a.balance FROM sanders_cash_accounts a
+		JOIN family_members m ON m.id = a.member_id WHERE a.id = ? AND m.cash_enabled = TRUE`, accountID).Scan(&balance); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("Cash account is unavailable or disabled")
 		}
-		if balance+amount < 0 {
-			return nil, fmt.Errorf("insufficient balance: have %d, need %d", balance, -amount)
-		}
+		return nil, err
+	}
+	if txType == "spend" && balance+amount < 0 {
+		return nil, fmt.Errorf("insufficient balance: have %d, need %d", balance, -amount)
 	}
 
 	id := uuid.New().String()
@@ -253,7 +254,7 @@ func (s *SandersCashService) GetTransactions(accountID string, limit int) ([]Tra
 
 func (s *SandersCashService) GetAccountByMemberID(memberID string) (*Account, error) {
 	var a Account
-	err := s.db.QueryRow(`SELECT id, member_id, balance FROM sanders_cash_accounts WHERE member_id = ?`, memberID).
+	err := s.db.QueryRow(`SELECT a.id, a.member_id, a.balance FROM sanders_cash_accounts a JOIN family_members m ON m.id = a.member_id WHERE a.member_id = ? AND m.cash_enabled = TRUE`, memberID).
 		Scan(&a.ID, &a.MemberID, &a.Balance)
 	if err != nil {
 		return nil, err

@@ -1,3 +1,4 @@
+import { useWebSocket } from '../hooks/useWebSocket';
 import { Select } from '../components/ui/Select';
 import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
@@ -8,6 +9,8 @@ import { invalidateQueriesWithPrefix } from '../lib/query';
 import { Dialog } from '../components/ui/Dialog';
 import { RecentActivity } from '../components/chores/RecentActivity';
 import { useCurrencyName } from '../hooks/useCurrencyName';
+
+const choreTitleOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 export function Chores() {
   const { user, hasPermission } = useAuth();
@@ -20,7 +23,8 @@ export function Chores() {
   const [actionError, setActionError] = useState('');
   const currencyName = useCurrencyName();
 
-  const kids = members.filter((m) => m.role === 'kid');
+  const kids = members.filter(member => member.role === 'kid' && member.choresEnabled !== false);
+  const orderedTemplates = [...templates].sort((a, b) => choreTitleOrder.compare(a.title, b.title) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   const editingTemplate = templates.find(template => template.id === editingId);
   const closeDialog = () => { setShowForm(false); setEditingId(null); };
 
@@ -30,6 +34,7 @@ export function Chores() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useWebSocket(message => { if (message.type === 'participation_updated') load(); });
 
   const handleComplete = (vikunjaTaskId: number) => {
     setActionError('');
@@ -42,7 +47,7 @@ export function Chores() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Remove this chore?')) return;
+    if (!window.confirm('Remove this chore from Horizon for everyone assigned?')) return;
     try {
       await api.delete(`/api/chore-templates/${id}`);
       closeDialog();
@@ -58,12 +63,12 @@ export function Chores() {
   const getTaskId = (tmpl: ChoreTemplate, memberId: string) =>
     tmpl.tasks?.find((t) => t.memberId === memberId)?.vikunjaTaskId;
 
-  const sharedTemplates = templates.filter((template) => template.isShared && (
+  const sharedTemplates = orderedTemplates.filter((template) => template.isShared && (
     !onlyUnfinished || kids.some(kid => template.assignedMembers.includes(kid.id) && !isCompletedBy(template, kid.id))
   ));
   const templatesByKid = kids.map((kid) => ({
     kid,
-    templates: templates.filter(template => !template.isShared && template.assignedMembers.includes(kid.id) && (
+    templates: orderedTemplates.filter(template => !template.isShared && template.assignedMembers.includes(kid.id) && (
       !onlyUnfinished || !isCompletedBy(template, kid.id)
     )),
   }));
@@ -104,11 +109,12 @@ export function Chores() {
           {canEdit ? (
             <ChoreForm
               kids={kids}
+              pausedKids={members.filter(member => member.role === 'kid' && member.choresEnabled === false)}
               editingTemplate={editingTemplate}
               currencyName={currencyName}
               onSave={() => { closeDialog(); load(); }}
               onCancel={closeDialog}
-              onDelete={editingTemplate && !editingTemplate.isAdHoc ? () => handleDelete(editingTemplate.id) : undefined}
+              onDelete={editingTemplate ? () => handleDelete(editingTemplate.id) : undefined}
             />
           ) : editingTemplate && (
             <div className="space-y-2">
@@ -123,7 +129,7 @@ export function Chores() {
 
       {sharedTemplates.length > 0 && (
         <section>
-          <h2 className="text-sm font-semibold text-text-dim uppercase tracking-wide mb-3">Everyone</h2>
+          <h2 className="text-sm font-semibold text-text-dim uppercase tracking-wide mb-3">Shared chores</h2>
           <div className="horizon-card-grid">
             {sharedTemplates.map((tmpl) => (
               <ChoreRow
@@ -227,14 +233,15 @@ function ChoreRow({
                   else onComplete(taskId);
                 }}
                 disabled={!taskId}
-                className="flex items-center justify-center w-8 h-8 rounded-full transition-all active:scale-90"
+                className={`flex min-h-8 items-center justify-center gap-1 rounded-full transition-all active:scale-90 ${template.isShared ? 'px-2 text-xs' : 'w-8'}`}
                 style={{
                   backgroundColor: done ? kid.color : 'transparent',
                   border: `2px solid ${kid.color}`,
-                  opacity: done ? 1 : taskId ? 0.4 : 0.2,
+                  opacity: taskId ? 1 : 0.4,
                 }}
                 title={`${kid.name}: ${done ? 'Done' : 'Not done'}`}
               >
+                {template.isShared && <span>{kid.name}</span>}
                 {done && <span className="text-white text-xs font-bold">✓</span>}
               </button>
             );
@@ -246,12 +253,13 @@ function ChoreRow({
   );
 }
 
-const CHORE_ICONS = ['📋', '🧹', '🛏️', '🧽', '🗑️', '🐕', '🍽️', '📚', '🧺', '🪴', '🚿', '🪥'];
+const CHORE_ICONS = ['📋', '🧹', '🛏️', '🧽', '🗑️', '🐕', '🍽️', '📚', '🧺', '🪴', '🚿', '🚽', '🪥'];
 
 function ChoreForm({
-  kids, editingTemplate, currencyName, onSave, onCancel, onDelete,
+  kids, pausedKids, editingTemplate, currencyName, onSave, onCancel, onDelete,
 }: {
   kids: FamilyMember[];
+  pausedKids: FamilyMember[];
   editingTemplate?: ChoreTemplate;
   currencyName: string;
   onSave: () => void;
@@ -275,6 +283,7 @@ function ChoreForm({
   };
 
   const allSelected = kids.length > 0 && kids.every((k) => assignedMembers.includes(k.id));
+  const pausedAssignees = pausedKids.filter(kid => assignedMembers.includes(kid.id));
 
   const handleSubmit = async () => {
     if (!title.trim() || assignedMembers.length === 0) return;
@@ -319,6 +328,8 @@ function ChoreForm({
             <button
               key={i}
               onClick={() => setIcon(i)}
+              aria-label={i === '🚽' ? 'Toilet' : i}
+              aria-pressed={i === icon}
               className={`w-9 h-9 rounded-lg text-lg flex items-center justify-center transition-colors ${
                 icon === i ? 'bg-primary-light/20 ring-1 ring-primary-light' : 'bg-surface-light'
               }`}
@@ -336,18 +347,21 @@ function ChoreForm({
 
       <div>
         <label className="text-text-dim text-xs uppercase tracking-wide block mb-1">Assign To</label>
+        <p className="mb-2 text-xs text-ink-muted">Select multiple kids to create one shared chore. Each kid checks off their own turn.</p>
         <div className="flex flex-wrap gap-2">
           <button
-            onClick={() => setAssignedMembers(allSelected ? [] : kids.map((k) => k.id))}
+            onClick={() => setAssignedMembers([...pausedAssignees.map(kid => kid.id), ...(allSelected ? [] : kids.map(kid => kid.id))])}
+            aria-pressed={allSelected}
             className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors min-h-[44px] ${
               allSelected ? 'bg-primary-light/20 text-primary-light ring-1 ring-primary-light' : 'bg-surface-light text-text-dim'
             }`}
           >
-            Everyone
+            All participating kids
           </button>
           {kids.map((kid) => (
             <button
               key={kid.id}
+              aria-pressed={assignedMembers.includes(kid.id)}
               onClick={() => toggleMember(kid.id)}
               className="px-3 py-1.5 rounded-lg text-sm font-medium transition-colors min-h-[44px]"
               style={{
@@ -360,6 +374,7 @@ function ChoreForm({
             </button>
           ))}
         </div>
+        {pausedAssignees.length > 0 && <p className="mt-2 text-xs text-ink-muted">Paused assignments kept for {pausedAssignees.map(kid => kid.name).join(', ')}.</p>}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

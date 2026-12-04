@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { api, type GatusStatus, type SeerrStatus } from '../../api/client';
 import { useQuery } from '../../lib/query';
 
@@ -13,7 +14,7 @@ export function HomelabSignal() {
   const pending = mediaError ? 0 : media?.pending ?? 0;
   if (!problems && !pending) return null;
   return (
-    <div aria-label="Homelab status" role="group" className="horizon-homelab-status flex items-center gap-1.5 text-xs text-ink-muted">
+    <Link to="/homelab" className="horizon-homelab-status flex items-center gap-1.5 rounded-md text-xs text-ink-muted hover:text-brand-soft hover:underline">
       <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45">
         <rect x="3" y="4" width="18" height="7" rx="2" />
         <rect x="3" y="13" width="18" height="7" rx="2" />
@@ -25,6 +26,6 @@ export function HomelabSignal() {
         {!!problems && <span>{problems} service {problems === 1 ? 'issue' : 'issues'}</span>}
         {!!pending && <span>{pending} pending media {pending === 1 ? 'request' : 'requests'}</span>}
       </div>
-    </div>
+    </Link>
   );
 }

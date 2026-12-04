@@ -65,6 +65,7 @@ export function Countdowns() {
   const [holidayOpen, setHolidayOpen] = useState(false);
   const [savingHolidays, setSavingHolidays] = useState(false);
   const [holidayError, setHolidayError] = useState('');
+  const [savingHolidayPhoto, setSavingHolidayPhoto] = useState<string | null>(null);
   const [draft, setDraft] = useState<CountdownDraft>(emptyDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -157,6 +158,29 @@ export function Countdowns() {
     }
   };
 
+  async function saveHolidayPhoto(id: string, file?: File) {
+    if (!data || savingHolidayPhoto) return;
+    setSavingHolidayPhoto(id);
+    setHolidayError('');
+    try {
+      const photoUrl = file ? (await api.upload('/api/uploads', file)).url : '';
+      const saved = await api.put<{ photoUrl: string }>(`/api/countdowns/preferences/holidays/${encodeURIComponent(id)}/photo`, { photoUrl });
+      const holidayPhotos = { ...data.holidayPhotos };
+      if (saved.photoUrl) holidayPhotos[id] = saved.photoUrl;
+      else delete holidayPhotos[id];
+      setQueryData('/api/countdowns', {
+        ...data,
+        holidayPhotos,
+        countdowns: data.countdowns.map(item => item.id === `holiday:${id}` ? { ...item, bannerUrl: saved.photoUrl } : item),
+      });
+      invalidateQuery('/api/countdowns');
+    } catch (error) {
+      setHolidayError(error instanceof Error ? error.message : 'Could not save holiday photo.');
+    } finally {
+      setSavingHolidayPhoto(null);
+    }
+  }
+
   return (
     <div className="mx-auto flex min-h-full w-full max-w-[1500px] flex-col p-[var(--page-gutter)] pb-8">
       <header className="horizon-page-header mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -231,12 +255,37 @@ export function Countdowns() {
             </div>
             {holidayError && <p role="alert" className="mb-3 text-sm text-negative">{holidayError}</p>}
             <div className="grid gap-1.5 sm:grid-cols-2">
-              {(data?.holidayOptions ?? []).map((holiday) => (
-                <label key={holiday.id} className="flex min-h-11 items-center gap-3 rounded-control border border-border-subtle bg-panel px-3 py-2 text-sm">
-                  <input type="checkbox" aria-label={holiday.label} disabled={savingHolidays} checked={data?.enabledHolidays.includes(holiday.id) ?? false} onChange={() => void toggleHoliday(holiday.id)} className="size-4 accent-brand" />
-                  <span aria-hidden="true">{holiday.icon}</span>{holiday.label}
-                </label>
-              ))}
+              {(data?.holidayOptions ?? []).map(holiday => {
+                const photo = data?.holidayPhotos?.[holiday.id];
+                const photoPending = savingHolidayPhoto === holiday.id;
+                return (
+                  <div key={holiday.id} className="space-y-1 rounded-control border border-border-subtle bg-panel px-3 py-2">
+                    <label className="flex min-h-9 items-center gap-2 text-sm">
+                      <input type="checkbox" aria-label={holiday.label} disabled={savingHolidays || Boolean(savingHolidayPhoto)} checked={data?.enabledHolidays.includes(holiday.id) ?? false} onChange={() => void toggleHoliday(holiday.id)} className="size-4 shrink-0 accent-brand" />
+                      <span aria-hidden="true">{holiday.icon}</span>{holiday.label}
+                    </label>
+                    <div className="flex flex-wrap items-center gap-x-2">
+                      {photo && <img src={photo} alt="" className="h-9 w-12 rounded-md bg-canvas object-contain" />}
+                      <label className="inline-flex min-h-9 cursor-pointer items-center rounded-control px-1 text-xs font-semibold text-brand-soft focus-within:ring-2 focus-within:ring-brand">
+                        {photoPending ? 'Saving…' : photo ? 'Change photo' : 'Add photo'}
+                        <input
+                          type="file"
+                          aria-label={`Choose photo for ${holiday.label}`}
+                          accept="image/*"
+                          disabled={savingHolidays || Boolean(savingHolidayPhoto)}
+                          className="sr-only"
+                          onChange={event => {
+                            const file = event.currentTarget.files?.[0];
+                            event.currentTarget.value = '';
+                            if (file) void saveHolidayPhoto(holiday.id, file);
+                          }}
+                        />
+                      </label>
+                      {photo && <button type="button" aria-label={`Remove photo for ${holiday.label}`} disabled={Boolean(savingHolidayPhoto) || savingHolidays} onClick={() => void saveHolidayPhoto(holiday.id)} className="min-h-9 px-1 text-xs text-ink-muted hover:text-negative">Remove</button>}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
