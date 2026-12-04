@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { api, type GatusStatus } from '../../api/client';
 import { Surface } from '../layout/Page';
 import { useQuery } from '../../lib/query';
@@ -15,41 +15,41 @@ export function GatusWidget() {
   const [filter, setFilter] = useState<GatusStatus['services'][number]['status'] | 'issues' | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  const [scroll, setScroll] = useState({ previous: false, next: false });
+  const [pageSize, setPageSize] = useState(1);
+  const [pageStart, setPageStart] = useState(0);
   const services = (data?.services ?? [])
     .filter(service => filter === 'issues' ? service.status !== 'healthy' : filter === null || service.status === filter)
     .sort((a, b) => byStatus[a.status].order - byStatus[b.status].order || a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
 
-  useEffect(() => {
+  const pageCount = Math.ceil(services.length / pageSize);
+  const page = Math.min(Math.floor(pageStart / pageSize), Math.max(0, pageCount - 1));
+  const start = page * pageSize;
+
+  useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const list = listRef.current;
     if (!viewport || !list) return;
-    const update = () => setScroll({
-      previous: viewport.scrollTop > 1,
-      next: viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 1,
-    });
+    const update = () => {
+      const style = window.getComputedStyle(list);
+      const columns = style.gridTemplateColumns.split(' ').length;
+      const rowHeight = parseFloat(style.gridAutoRows);
+      const gap = parseFloat(style.rowGap);
+      const rows = Math.max(1, Math.floor((viewport.clientHeight + gap) / (rowHeight + gap)));
+      setPageSize(columns * rows);
+    };
+    update();
     const observer = new ResizeObserver(update);
     observer.observe(viewport);
-    observer.observe(list);
-    viewport.addEventListener('scroll', update, { passive: true });
-    return () => {
-      observer.disconnect();
-      viewport.removeEventListener('scroll', update);
-    };
-  }, [services.length]);
-
-  function scrollPage(direction: -1 | 1) {
-    const viewport = viewportRef.current;
-    if (viewport) viewport.scrollBy({ top: direction * viewport.clientHeight });
-  }
+    return () => observer.disconnect();
+  }, [data, error, filter]);
 
   function toggleFilter(next: typeof filter) {
     setFilter(filter === next ? null : next);
-    if (viewportRef.current) viewportRef.current.scrollTop = 0;
+    setPageStart(0);
   }
 
   return (
-    <Surface className="flex min-h-0 min-w-0 flex-col overflow-hidden md:max-h-full">
+    <Surface className="flex min-h-0 min-w-0 flex-col overflow-hidden md:h-full">
       <div className="shrink-0 space-y-2.5 p-3 sm:px-4">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold text-ink">Services</h2>
@@ -92,22 +92,23 @@ export function GatusWidget() {
               </button>
               {services.length > 0 && (
                 <>
-                  <button type="button" aria-label="Previous services" disabled={!scroll.previous} onClick={() => scrollPage(-1)} className="grid size-9 place-items-center rounded-control border border-border-subtle text-lg disabled:opacity-35">‹</button>
-                  <button type="button" aria-label="Next services" disabled={!scroll.next} onClick={() => scrollPage(1)} className="grid size-9 place-items-center rounded-control border border-border-subtle text-lg disabled:opacity-35">›</button>
+                  <span className="px-1 text-xs tabular-nums text-ink-muted" aria-live="polite">{page + 1} / {pageCount}</span>
+                  <button type="button" aria-label="Previous services" disabled={page === 0} onClick={() => setPageStart(start - pageSize)} className="grid size-9 place-items-center rounded-control border border-border-subtle text-lg disabled:opacity-35">‹</button>
+                  <button type="button" aria-label="Next services" disabled={page + 1 >= pageCount} onClick={() => setPageStart(start + pageSize)} className="grid size-9 place-items-center rounded-control border border-border-subtle text-lg disabled:opacity-35">›</button>
                 </>
               )}
             </div>
           </div>
           {services.length ? (
-            <div ref={viewportRef} role="region" aria-label="Monitored services" tabIndex={0} className="max-h-[54dvh] min-h-0 overflow-y-auto md:max-h-none">
-              <ul ref={listRef} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.75rem),1fr))] gap-px bg-border-subtle">
-                {services.map(service => {
+            <div ref={viewportRef} role="region" aria-label="Monitored services" className="h-[clamp(3.75rem,45dvh,27rem)] overflow-clip md:h-auto md:min-h-[3.75rem] md:flex-1">
+              <ul ref={listRef} className="grid auto-rows-[3.75rem] grid-cols-[repeat(auto-fill,minmax(min(100%,10.75rem),1fr))] gap-px bg-border-subtle">
+                {services.slice(start, start + pageSize).map(service => {
                   const state = byStatus[service.status];
                   return (
-                    <li key={`${service.group}:${service.name}`} className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-panel px-3 py-2">
+                    <li key={`${service.group}:${service.name}`} className="flex min-w-0 items-center justify-between gap-2 bg-panel px-3 py-1">
                       <div className="min-w-0">
-                        <p className="break-words text-sm font-medium text-ink">{service.name}</p>
-                        {service.group && <p className="break-words text-xs text-ink-muted">{service.group}</p>}
+                        <p title={service.name} className="line-clamp-2 break-words text-sm font-medium leading-tight text-ink">{service.name}</p>
+                        {service.group && <p title={service.group} className="truncate text-xs text-ink-muted">{service.group}</p>}
                       </div>
                       <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-medium ${state.color}`}>
                         <i aria-hidden="true" className={`size-1.5 rounded-full ${state.dot}`} />
