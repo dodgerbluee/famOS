@@ -30,10 +30,8 @@ export function Screensaver() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [now, setNow] = useState(() => new Date());
   const [motionEnabled, setMotionEnabled] = useState(false);
-  const [motion, setMotion] = useState(false);
   const [motionReady, setMotionReady] = useState(false);
   const [motionError, setMotionError] = useState(false);
-  const motionRef = useRef(false);
   const [showInfo, setShowInfo] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(false);
   const [front, setFront] = useState<'a' | 'b'>('a');
@@ -56,6 +54,7 @@ export function Screensaver() {
   const motionURL = currentPhoto?.hasMotion
     ? `/api/immich/assets/${encodeURIComponent(currentPhoto.id)}/motion?source=${encodeURIComponent(currentPhoto.sourceId)}`
     : null;
+  const playing = visible && motionEnabled && Boolean(motionURL) && !motionError;
 
   useEffect(() => {
     setIdle(visible);
@@ -77,8 +76,6 @@ export function Screensaver() {
       inflightRef.current = false;
       setChromeVisible(false);
       setShowInfo(false);
-      motionRef.current = false;
-      setMotion(false);
       setMotionReady(false);
       setMotionError(false);
       return;
@@ -103,10 +100,6 @@ export function Screensaver() {
             continue;
           }
           if (session.aborted) return;
-          if (motionRef.current) {
-            retry = setTimeout(() => { void loadAlbum(); }, ALBUM_RETRY_MS);
-            return;
-          }
           photosRef.current = shuffled;
           setPhotos(shuffled);
           currentIndexRef.current = index;
@@ -115,6 +108,8 @@ export function Screensaver() {
           albumFetchedAt.current = Date.now();
           setSrcA(url);
           setFront('a');
+          setMotionReady(false);
+          setMotionError(false);
           return;
         }
       } catch {
@@ -136,41 +131,26 @@ export function Screensaver() {
 
   const scheduleNext = () => {
     if (rotateRef.current) clearTimeout(rotateRef.current);
-    if (motionRef.current) return;
     rotateRef.current = setTimeout(() => {
       void goNextRef.current();
     }, DISPLAY_INTERVAL);
   };
 
   useEffect(() => {
-    if (!active || motion || photos.length === 0) return;
+    if (!active || photos.length === 0) return;
 
     scheduleNext();
 
     return () => {
       if (rotateRef.current) clearTimeout(rotateRef.current);
     };
-  }, [active, motion, photos.length]);
+  }, [active, photos.length]);
 
   useEffect(() => {
-    if (!visible || !motionEnabled || !motionURL) return;
-    motionRef.current = true;
-    if (rotateRef.current) clearTimeout(rotateRef.current);
-    setMotionReady(false);
-    setMotionError(false);
-    setMotion(true);
-  }, [visible, motionEnabled, motionURL]);
-
-  useEffect(() => {
-    if (!motion) return;
-    const timeout = setTimeout(() => {
-      motionRef.current = false;
-      setMotion(false);
-      setMotionReady(false);
-      setMotionError(true);
-    }, 30_000);
+    if (!playing || motionReady) return;
+    const timeout = setTimeout(() => setMotionError(true), 15_000);
     return () => clearTimeout(timeout);
-  }, [motion]);
+  }, [playing, motionReady, motionURL]);
 
   const showPhoto = (asset: ImmichAsset, index: number) => {
     const url = immichAssetUrl(asset.id, asset.sourceId, 'preview');
@@ -184,6 +164,7 @@ export function Screensaver() {
     currentIndexRef.current = index;
     setCurrentIndex(index);
     lastShownRef.current = asset.id;
+    setMotionReady(false);
     setMotionError(false);
   };
 
@@ -211,7 +192,7 @@ export function Screensaver() {
         continue;
       }
       if (session.aborted) return;
-      if (photosRef.current !== album || motionRef.current) break;
+      if (photosRef.current !== album) break;
       if (nextAlbum !== album) {
         photosRef.current = nextAlbum;
         setPhotos(nextAlbum);
@@ -227,13 +208,6 @@ export function Screensaver() {
     goNextRef.current = () => changePhoto(1);
   });
 
-  const stopMotion = (failed = false) => {
-    motionRef.current = false;
-    setMotion(false);
-    setMotionReady(false);
-    setMotionError(failed);
-  };
-
   if (!visible) return null;
 
   const photoDate = currentPhoto?.createdAt ? new Date(currentPhoto.createdAt) : null;
@@ -242,13 +216,10 @@ export function Screensaver() {
   const time = clock.filter(({ type }) => type !== 'dayPeriod').map(({ value }) => value).join('').trim();
 
   const toggleMotion = () => {
-    if (motionEnabled) stopMotion();
+    setMotionReady(false);
+    setMotionError(false);
     setMotionEnabled(!motionEnabled);
-  };
-
-  const navigate = (direction: 1 | -1) => {
-    stopMotion();
-    void changePhoto(direction);
+    if (!motionEnabled && motionURL) scheduleNext();
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -301,26 +272,26 @@ export function Screensaver() {
         />
       </button>
 
-      {motion && motionURL && (
+      {playing && motionURL && (
         <video
           className={`pointer-events-none absolute inset-0 size-full object-contain ${motionReady ? 'bg-canvas' : 'opacity-0'}`}
           key={motionURL}
           src={motionURL}
           poster={photoURL}
           autoPlay
+          loop
           muted
           playsInline
           aria-hidden="true"
           onPlaying={() => setMotionReady(true)}
-          onEnded={() => stopMotion()}
-          onError={() => stopMotion(true)}
+          onError={() => setMotionError(true)}
         />
       )}
 
       {chromeVisible && photos.length > 1 && (
         <>
-          <PhotoArrow direction="previous" onClick={() => navigate(-1)} />
-          <PhotoArrow direction="next" onClick={() => navigate(1)} />
+          <PhotoArrow direction="previous" onClick={() => { void changePhoto(-1); }} />
+          <PhotoArrow direction="next" onClick={() => { void changePhoto(1); }} />
         </>
       )}
 
@@ -336,7 +307,7 @@ export function Screensaver() {
         </div>
 
         <div className="screensaver-actions">
-          {showInfo && chromeVisible && currentPhoto && !motionError && (
+          {showInfo && chromeVisible && currentPhoto && (
             <div id="screensaver-photo-info" className="screensaver-info">
               <div className="break-words font-semibold text-ink">{currentPhoto.sourceName || 'Immich Album'}</div>
               {photoDate && !Number.isNaN(photoDate.getTime()) && (
@@ -346,7 +317,7 @@ export function Screensaver() {
               )}
             </div>
           )}
-          {motionError && <p className="screensaver-info text-sm text-ink" role="status">Live Photo unavailable</p>}
+          {motionError && !showInfo && <p className="screensaver-info text-sm text-ink" role="status">Live Photo unavailable</p>}
           {(chromeVisible || motionURL || motionEnabled) && (
             <div className="screensaver-toolbar" role="group" aria-label="Photo controls">
               {(motionURL || motionEnabled) && (
@@ -362,7 +333,7 @@ export function Screensaver() {
                 </button>
               )}
               {chromeVisible && (
-                <button type="button" aria-label="Photo information" title="Photo information" aria-expanded={showInfo} aria-controls={showInfo && !motionError ? 'screensaver-photo-info' : undefined} onClick={() => { setMotionError(false); setShowInfo((value) => !value); }}>
+                <button type="button" aria-label="Photo information" title="Photo information" aria-expanded={showInfo} aria-controls={showInfo ? 'screensaver-photo-info' : undefined} onClick={() => setShowInfo((value) => !value)}>
                   <PhotoControlIcon name="info" />
                 </button>
               )}
