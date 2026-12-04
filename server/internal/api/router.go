@@ -184,6 +184,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 
 		r.Get("/api/immich/album", immichHandler.GetAlbum)
 		r.Get("/api/immich/assets/{id}", immichHandler.ProxyAsset)
+		r.Get("/api/immich/assets/{id}/motion", immichHandler.ProxyMotion)
 
 		r.Get("/api/uploads/{filename}", uploadsHandler.Serve)
 
