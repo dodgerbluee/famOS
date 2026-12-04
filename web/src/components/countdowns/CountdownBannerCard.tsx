@@ -2,15 +2,17 @@ import type { Countdown } from '../../api/client';
 import { countdownCategoryLabel, formatCountdownDate } from '../../lib/countdowns';
 import { CountdownEventImage } from './CountdownEventImage';
 
-export function CountdownBannerCard({ countdown, onEdit }: {
+export function CountdownBannerCard({ countdown, onEdit, nextLabel }: {
   countdown: Countdown;
   onEdit?: () => void;
+  nextLabel?: string;
 }) {
+  const className = `countdown-banner-card${nextLabel ? ' countdown-banner-card--featured' : ''}`;
   const content = (
     <>
       <span className="countdown-banner-media">
         <CountdownEventImage countdown={countdown} variant="banner" />
-        <span className="countdown-category">{countdownCategoryLabel(countdown.category)}</span>
+        <span className="countdown-category">{nextLabel ?? countdownCategoryLabel(countdown.category)}</span>
       </span>
       <span className="countdown-banner-details">
         <strong className="countdown-banner-title">{countdown.title}</strong>
@@ -20,6 +22,6 @@ export function CountdownBannerCard({ countdown, onEdit }: {
     </>
   );
 
-  if (onEdit) return <button type="button" onClick={onEdit} className="countdown-banner-card" title={`Edit ${countdown.title}`}>{content}</button>;
-  return <article className="countdown-banner-card" title={countdown.title}>{content}</article>;
+  if (onEdit) return <button type="button" onClick={onEdit} className={className} title={`Edit ${countdown.title}`}>{content}</button>;
+  return <article className={className} title={countdown.title}>{content}</article>;
 }

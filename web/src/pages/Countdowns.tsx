@@ -4,7 +4,7 @@ import { api, type CalendarEvent, type Countdown, type CountdownPayload, type Da
 import { CountdownBannerCard } from '../components/countdowns/CountdownBannerCard';
 import { CountdownListItem } from '../components/countdowns/CountdownListItem';
 import { CountdownViewToggle, type CountdownView } from '../components/countdowns/CountdownViewToggle';
-import { compareCountdownDates, defaultCountdownIcon, formatCountdownDate } from '../lib/countdowns';
+import { compareCountdownDates, defaultCountdownIcon } from '../lib/countdowns';
 import { useAuth } from '../contexts/AuthContext';
 import { invalidateQuery, setQueryData, useQuery } from '../lib/query';
 import { getDateKey, useTimezone } from '../lib/timezone';
@@ -176,13 +176,14 @@ export function Countdowns() {
       {nextUp.length > 0 && (
         <section aria-labelledby="next-countdowns" className="mb-4">
           <h2 id="next-countdowns" className="mb-2 text-lg font-semibold text-ink">Next Up</h2>
-          <ul className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          <ul className="countdown-banner-grid countdown-banner-grid--next">
             {nextUp.map(({ countdown, label }) => (
-              <li key={countdown.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 gap-y-1 rounded-card border border-border-subtle bg-panel px-3 py-2">
-                <span className="col-span-2 text-xs font-medium text-brand-soft">{label}</span>
-                <strong className="col-span-2 line-clamp-2 text-sm text-ink">{countdown.title}</strong>
-                <time dateTime={countdown.eventDate} className="text-xs text-ink-muted">{formatCountdownDate(countdown.eventDate, true)}</time>
-                <span className="countdown-banner-days">{countdown.daysAway}d</span>
+              <li key={countdown.id}>
+                <CountdownBannerCard
+                  countdown={countdown}
+                  nextLabel={label}
+                  onEdit={canManage && !countdown.automatic ? () => openEdit(countdown) : undefined}
+                />
               </li>
             ))}
           </ul>
