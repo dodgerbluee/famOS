@@ -8,6 +8,7 @@ import { api, type FamilyMember } from '../../api/client';
 import { useQuery } from '../../lib/query';
 import { appVersion, GITHUB_REPO, reloadLatestApp } from '../../lib/appVersion';
 import { HomelabSignal } from '../integrations/HomelabSignal';
+import { KioskKeyboard } from '../kiosk/KioskKeyboard';
 
 export type { ShellContext };
 
@@ -147,6 +148,7 @@ export function Shell() {
           </a>
         </footer>
       </div>
+      <KioskKeyboard />
     </div>
   );
 }
