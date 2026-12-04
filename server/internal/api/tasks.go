@@ -188,15 +188,19 @@ func (h *TasksHandler) Complete(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().In(h.loc)
 	kind := "task"
 	dateKey := now.Format(time.DateOnly)
+	choreTask := *task
 	if task.Recurring {
 		completions, err := service.ListRecurringCompletions(h.db, memberID, task.ProjectID)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to check task completion")
 			return
 		}
-		if completion, ok := completions[task.ID]; ok && completion.StillCurrent(*task, dateKey) {
-			writeJSON(w, http.StatusOK, map[string]string{"status": "completed"})
-			return
+		if completion, ok := completions[task.ID]; ok {
+			if completion.StillCurrent(*task, dateKey) {
+				writeJSON(w, http.StatusOK, map[string]string{"status": "completed"})
+				return
+			}
+			choreTask = completion.ChoreSchedule(*task, h.loc)
 		}
 	}
 	if task.Done {
@@ -207,7 +211,7 @@ func (h *TasksHandler) Complete(w http.ResponseWriter, r *http.Request) {
 		if due, parseErr := time.Parse(time.RFC3339, task.DueDate); parseErr == nil {
 			localDue := due.In(h.loc)
 			dateKey = localDue.Format("2006-01-02")
-			if role == "kid" {
+			if role == "kid" && !task.Recurring {
 				if dateKey > now.Format(time.DateOnly) {
 					writeError(w, http.StatusConflict, "This chore is scheduled for a future day.")
 					return
@@ -222,6 +226,13 @@ func (h *TasksHandler) Complete(w http.ResponseWriter, r *http.Request) {
 	}
 	if role == "kid" {
 		kind = "chore"
+		if task.Recurring {
+			dateKey = service.ChoreDayKey(choreTask, now)
+			if dateKey == "" {
+				writeError(w, http.StatusConflict, "This chore is outside its completion window.")
+				return
+			}
+		}
 	}
 	_ = h.activity.Snapshot(r.Context(), user.FamilyID)
 	updated, err := h.vikunja.SetTaskDone(r.Context(), *task, true, task.Schedule())
@@ -287,7 +298,7 @@ func (h *TasksHandler) Uncomplete(w http.ResponseWriter, r *http.Request) {
 			undoOccurrence = true
 		}
 	}
-	if role == "kid" {
+	if role == "kid" && wasDone {
 		day, err := time.ParseInLocation(time.DateOnly, dateKey, h.loc)
 		if err == nil && (dateKey > now.Format(time.DateOnly) || now.After(choreCompletionDeadline(day, h.loc))) {
 			writeError(w, http.StatusConflict, "This chore is outside its completion window.")
