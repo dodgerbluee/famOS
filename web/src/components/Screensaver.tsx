@@ -307,7 +307,7 @@ export function Screensaver() {
         </div>
 
         <div className="screensaver-actions">
-          {showInfo && chromeVisible && currentPhoto && (
+          {showInfo && currentPhoto && (
             <div id="screensaver-photo-info" className="screensaver-info">
               <div className="break-words font-semibold text-ink">{currentPhoto.sourceName || 'Immich Album'}</div>
               {photoDate && !Number.isNaN(photoDate.getTime()) && (
@@ -318,7 +318,7 @@ export function Screensaver() {
             </div>
           )}
           {motionError && !showInfo && <p className="screensaver-info text-sm text-ink" role="status">Live Photo unavailable</p>}
-          {(chromeVisible || motionURL || motionEnabled) && (
+          {(chromeVisible || motionURL || motionEnabled || showInfo) && (
             <div className="screensaver-toolbar" role="group" aria-label="Photo controls">
               {(motionURL || motionEnabled) && (
                 <button
@@ -332,11 +332,9 @@ export function Screensaver() {
                   <PhotoControlIcon name="live" />
                 </button>
               )}
-              {chromeVisible && (
-                <button type="button" aria-label="Photo information" title="Photo information" aria-expanded={showInfo} aria-controls={showInfo ? 'screensaver-photo-info' : undefined} onClick={() => setShowInfo((value) => !value)}>
-                  <PhotoControlIcon name="info" />
-                </button>
-              )}
+              <button type="button" aria-label="Photo information" title="Photo information" aria-expanded={showInfo} aria-controls={showInfo ? 'screensaver-photo-info' : undefined} onClick={() => setShowInfo((value) => !value)}>
+                <PhotoControlIcon name="info" />
+              </button>
             </div>
           )}
         </div>
