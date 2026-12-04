@@ -354,6 +354,10 @@ func spaHandler(staticDir string) http.HandlerFunc {
 		}
 		if _, err := fs.Stat(os.DirFS(staticDir), rel); err != nil {
 			w.Header().Set("Cache-Control", "no-cache")
+			if strings.HasPrefix(path, "/assets/") {
+				http.NotFound(w, r)
+				return
+			}
 			http.ServeFile(w, r, filepath.Join(staticDir, "index.html"))
 			return
 		}
