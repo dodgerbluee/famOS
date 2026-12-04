@@ -268,3 +268,98 @@ func TestFederalHolidayObservedDates(t *testing.T) {
 		}
 	}
 }
+
+func TestKidParticipationPersistsIndependently(t *testing.T) {
+	router, database := buildTestRouter(t)
+	familyID, otherFamilyID, kidID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	if _, err := database.Exec(`INSERT INTO families(id, name) VALUES (?, 'Home'), (?, 'Other')`, familyID, otherFamilyID); err != nil {
+		t.Fatal(err)
+	}
+	admin := boardSession(t, database, familyID, "admin")
+	other := boardSession(t, database, otherFamilyID, "admin")
+	if _, err := database.Exec(`INSERT INTO family_members (id, name, role, color, family_id)
+		VALUES (?, 'Child', 'kid', '#7c83ff', ?)`, kidID, familyID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Exec(`INSERT INTO sanders_cash_accounts (id, member_id, balance) VALUES (?, ?, 450)`, uuid.NewString(), kidID); err != nil {
+		t.Fatal(err)
+	}
+	memberPath := "/api/family/" + kidID
+	update := func(cookie *http.Cookie, fields map[string]bool) *httptest.ResponseRecorder {
+		return boardRequest(t, router, cookie, http.MethodPut, memberPath+"/participation", fields)
+	}
+	if rec := update(other, map[string]bool{"cashEnabled": false}); rec.Code != http.StatusNotFound {
+		t.Fatalf("other family update status: %d", rec.Code)
+	}
+	var member FamilyMember
+	rec := update(admin, map[string]bool{"cashEnabled": false})
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &member) != nil || member.CashEnabled || !member.ChoresEnabled {
+		t.Fatalf("disable Cash: %d %s", rec.Code, rec.Body)
+	}
+	if rec := boardRequest(t, router, admin, http.MethodGet, "/api/sanders-cash/accounts/"+kidID, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("paused account status: %d", rec.Code)
+	}
+	rec = update(admin, map[string]bool{"cashEnabled": true, "choresEnabled": false})
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &member) != nil || !member.CashEnabled || member.ChoresEnabled {
+		t.Fatalf("restore Cash and disable chores: %d %s", rec.Code, rec.Body)
+	}
+	var account struct{ Balance int }
+	rec = boardRequest(t, router, admin, http.MethodGet, "/api/sanders-cash/accounts/"+kidID, nil)
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &account) != nil || account.Balance != 450 {
+		t.Fatalf("restored account balance: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestHolidayPhotoIsFamilyScopedAndSurvivesDisablingHoliday(t *testing.T) {
+	router, database := buildTestRouter(t)
+	familyID, otherFamilyID := uuid.NewString(), uuid.NewString()
+	if _, err := database.Exec(`INSERT INTO families(id, name) VALUES (?, 'Home'), (?, 'Other')`, familyID, otherFamilyID); err != nil {
+		t.Fatal(err)
+	}
+	owner := boardSession(t, database, familyID, "admin")
+	other := boardSession(t, database, otherFamilyID, "admin")
+	const root = "/api/countdowns/preferences/holidays"
+	const photoURL = "/api/uploads/11111111-1111-4111-8111-111111111111.jpg"
+	setPhoto := func(value string) {
+		t.Helper()
+		rec := boardRequest(t, router, owner, http.MethodPut, root+"/christmas/photo", map[string]string{"photoUrl": value})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("set photo: %d %s", rec.Code, rec.Body)
+		}
+	}
+	get := func(cookie *http.Cookie) countdownResponse {
+		t.Helper()
+		rec := boardRequest(t, router, cookie, http.MethodGet, "/api/countdowns", nil)
+		var body countdownResponse
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil {
+			t.Fatalf("get countdowns: %d %s", rec.Code, rec.Body)
+		}
+		return body
+	}
+	setPhoto(photoURL)
+	if get(owner).HolidayPhotos["christmas"] != photoURL || get(other).HolidayPhotos["christmas"] != "" {
+		t.Fatal("holiday photo did not remain scoped to the family")
+	}
+	for _, keys := range [][]string{{}, {"christmas"}} {
+		rec := boardRequest(t, router, owner, http.MethodPut, root, map[string][]string{"enabled": keys})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("set enabled holidays: %d", rec.Code)
+		}
+		if get(owner).HolidayPhotos["christmas"] != photoURL {
+			t.Fatal("changing enabled holidays wiped the photo")
+		}
+	}
+	found := false
+	for _, item := range get(owner).Countdowns {
+		if item.ID == "holiday:christmas" {
+			found = item.BannerURL == photoURL && len(item.Avatars) == 0
+		}
+	}
+	if !found {
+		t.Fatal("Christmas countdown did not get the selected photo")
+	}
+	setPhoto("")
+	if get(owner).HolidayPhotos["christmas"] != "" {
+		t.Fatal("removed photo still returned")
+	}
+}

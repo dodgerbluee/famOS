@@ -86,6 +86,8 @@ export interface FamilyMember {
   birthday: string;
   vikunjaProjectId?: number;
   canLogin: boolean;
+  cashEnabled?: boolean;
+  choresEnabled?: boolean;
   username?: string;
   createdAt: string;
 }
@@ -128,11 +130,13 @@ export interface Countdown {
   daysAway: number;
   automatic: boolean;
   avatars?: CountdownAvatar[];
+  bannerUrl?: string;
 }
 
 export interface CountdownPayload {
   countdowns: Countdown[];
   enabledHolidays: string[];
+  holidayPhotos?: Record<string, string>;
   holidayOptions?: { id: string; label: string; icon: string; federal: boolean }[];
 }
 

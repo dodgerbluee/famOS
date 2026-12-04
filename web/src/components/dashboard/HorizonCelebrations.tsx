@@ -1,3 +1,4 @@
+import { CountdownEventImage } from '../countdowns/CountdownEventImage';
 import { useSyncExternalStore, type CSSProperties } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type { Countdown } from '../../api/client';
@@ -49,7 +50,9 @@ export function HorizonCelebrations({ items }: { items: Countdown[] }) {
           <Link key={item.id} to="/countdowns" className="horizon-celebration" data-theme={theme}>
             {item.category !== 'holiday' && item.avatars?.length
               ? <CountdownAvatars avatars={item.avatars} />
-              : <span className="horizon-celebration-symbol"><HorizonIcon name={icon} /></span>}
+              : item.category === 'holiday' && item.bannerUrl
+                ? <CountdownEventImage countdown={item} variant="avatar" />
+                : <span className="horizon-celebration-symbol"><HorizonIcon name={icon} /></span>}
             <span className="horizon-celebration-copy">
               <small>{label}</small>
               <strong>{item.title}</strong>

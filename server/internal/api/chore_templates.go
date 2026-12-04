@@ -1,6 +1,8 @@
 package api
 
 import (
+	"database/sql"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -86,8 +88,13 @@ func (h *ChoreTemplatesHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 func (h *ChoreTemplatesHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	if err := h.svc.DeleteTemplate(id); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to delete chore template")
+	user := auth.UserFromContext(r.Context())
+	if err := h.svc.DeleteTemplate(r.Context(), id, user.FamilyID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "chore not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "failed to remove chore")
+		}
 		return
 	}
 	h.broadcastTemplates()

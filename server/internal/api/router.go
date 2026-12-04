@@ -71,7 +71,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	}))
 
 	// Handlers
-	familyHandler := &FamilyHandler{db: database, vikunja: svc.Vikunja, choreTemplates: svc.ChoreTemplates}
+	familyHandler := &FamilyHandler{db: database, hub: hub, cash: svc.Cash, vikunja: svc.Vikunja, choreTemplates: svc.ChoreTemplates}
 	authHandler := &AuthHandler{db: database, cfg: cfg, vikunja: svc.Vikunja}
 	inviteHandler := NewInviteHandler(database, cfg, svc.Vikunja)
 	kioskHandler := NewKioskHandler(database, cfg)
@@ -218,6 +218,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequirePermission("countdowns.manage")).Put("/api/countdowns/{id}", familyBoardHandler.UpdateCountdown)
 		r.With(auth.RequirePermission("countdowns.manage")).Delete("/api/countdowns/{id}", familyBoardHandler.DeleteCountdown)
 		r.With(auth.RequirePermission("countdowns.manage")).Put("/api/countdowns/preferences/holidays", familyBoardHandler.UpdateHolidayPreferences)
+		r.With(auth.RequirePermission("countdowns.manage")).Put("/api/countdowns/preferences/holidays/{holidayId}/photo", familyBoardHandler.UpdateHolidayPhoto)
 		r.With(auth.RequirePermission("countdowns.view")).Get("/api/timers", familyBoardHandler.ListTimers)
 		r.With(auth.RequirePermission("countdowns.manage")).Post("/api/timers", familyBoardHandler.CreateTimer)
 		r.With(auth.RequirePermission("countdowns.manage")).Put("/api/timers/{id}", familyBoardHandler.UpdateTimer)
@@ -244,6 +245,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		// Family management
 		r.With(auth.RequirePermission("family.manage")).Post("/api/family", familyHandler.Create)
 		r.With(auth.RequirePermission("family.manage")).Put("/api/family/{id}", familyHandler.Update)
+		r.With(auth.RequirePermission("family.manage")).Put("/api/family/{id}/participation", familyHandler.UpdateParticipation)
 		r.With(auth.RequirePermission("family.manage")).Delete("/api/family/{id}", familyHandler.Delete)
 
 		// Sanders Cash writes

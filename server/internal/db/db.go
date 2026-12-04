@@ -105,6 +105,8 @@ func (d *DB) Migrate() error {
 
 	// Rebuild family_members if CHECK constraint needs expanding
 	rebuildFamilyMembersIfNeeded(d)
+	addColumnIfNotExists(d, "family_members", "cash_enabled", "BOOLEAN NOT NULL DEFAULT TRUE")
+	addColumnIfNotExists(d, "family_members", "chores_enabled", "BOOLEAN NOT NULL DEFAULT TRUE")
 
 	addColumnIfNotExists(d, "family_members", "oauth_provider", "TEXT DEFAULT ''")
 	addColumnIfNotExists(d, "family_members", "oauth_provider_id", "TEXT DEFAULT ''")
@@ -497,6 +499,13 @@ CREATE TABLE IF NOT EXISTS countdown_preferences (
 	family_id TEXT PRIMARY KEY REFERENCES families(id) ON DELETE CASCADE,
 	enabled_holidays TEXT NOT NULL DEFAULT '[]',
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS countdown_holiday_photos (
+	family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+	holiday_id TEXT NOT NULL,
+	photo_url TEXT NOT NULL,
+	PRIMARY KEY (family_id, holiday_id)
 );
 
 CREATE TABLE IF NOT EXISTS family_timers (
