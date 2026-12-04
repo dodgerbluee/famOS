@@ -89,7 +89,7 @@ export function Shell() {
                       className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-ink hover:bg-panel-hover"
                     >
                       <svg aria-hidden="true" className="size-4 text-text-dim" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M4 5h16v4H4zm0 5h16v4H4zm0 5h16v4H4z" /></svg>
-                      Batch Jobs
+                      Batch
                     </button>
                   )}
                   {hasPermission('settings.view') && (

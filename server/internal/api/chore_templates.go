@@ -33,6 +33,10 @@ func (h *ChoreTemplatesHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if req.Recurrence == "custom" {
+		writeError(w, http.StatusBadRequest, "choose a frequency")
+		return
+	}
 	if req.Title == "" {
 		writeError(w, http.StatusBadRequest, "title is required")
 		return

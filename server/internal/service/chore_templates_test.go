@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 type mockVikunjaClient struct {
 	createdTasks []CreateTaskParams
 	deletedTasks []int64
+	updatedTasks map[int64]string
 	nextTaskID   int64
 	projectTasks map[int64][]VikunjaTask
 }
@@ -22,13 +24,29 @@ func (m *mockVikunjaClient) CreateTask(ctx context.Context, params CreateTaskPar
 	return m.nextTaskID, nil
 }
 
-func (m *mockVikunjaClient) UpdateChoreTask(context.Context, int64, string, int64) error {
+func (m *mockVikunjaClient) UpdateChoreTask(_ context.Context, id int64, title string, _ int64) error {
+	if m.updatedTasks == nil {
+		m.updatedTasks = make(map[int64]string)
+	}
+	m.updatedTasks[id] = title
 	return nil
 }
 
 func (m *mockVikunjaClient) DeleteTask(ctx context.Context, taskID int64) error {
 	m.deletedTasks = append(m.deletedTasks, taskID)
 	return nil
+}
+
+func (m *mockVikunjaClient) GetTask(_ context.Context, id int64) (*VikunjaTask, error) {
+	for projectID, tasks := range m.projectTasks {
+		for _, task := range tasks {
+			if task.ID == id {
+				task.ProjectID = projectID
+				return &task, nil
+			}
+		}
+	}
+	return nil, sql.ErrNoRows
 }
 
 func (m *mockVikunjaClient) GetTasksForProject(ctx context.Context, projectID int64) ([]VikunjaTask, error) {
@@ -256,6 +274,10 @@ func (m *dbTouchingVikunja) DeleteTask(ctx context.Context, taskID int64) error 
 	return m.inner.DeleteTask(ctx, taskID)
 }
 
+func (m *dbTouchingVikunja) GetTask(ctx context.Context, id int64) (*VikunjaTask, error) {
+	return m.inner.GetTask(ctx, id)
+}
+
 func (m *dbTouchingVikunja) GetTasksForProject(ctx context.Context, projectID int64) ([]VikunjaTask, error) {
 	var n int
 	if err := m.db.QueryRow(`SELECT COUNT(*) FROM family_members`).Scan(&n); err != nil {
@@ -314,5 +336,27 @@ func TestUpdateChoreReassignsVikunjaTask(t *testing.T) {
 	}
 	if len(mock.deletedTasks) != 1 || mock.deletedTasks[0] != 101 {
 		t.Fatalf("wrong tasks removed: %v", mock.deletedTasks)
+	}
+}
+
+func TestEditImportedVikunjaChore(t *testing.T) {
+	svc, mock, _ := setupTemplateTest(t)
+	ctx := context.Background()
+	mock.projectTasks = map[int64][]VikunjaTask{100: {{ID: 42, Title: "Sweep", Recurring: true, RepeatAfter: 86400}}}
+	updated, err := svc.UpdateTemplate(ctx, "vikunja:42", "fam1", CreateTemplateRequest{
+		Title: "Sweep the kitchen", Icon: "🧹", Recurrence: "daily", AssignedMembers: []string{"kid1", "kid2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mock.updatedTasks[42] != updated.Title || len(mock.createdTasks) != 1 || mock.createdTasks[0].ProjectID != 200 {
+		t.Fatalf("wrong task update or assignment: %v %+v", mock.updatedTasks, mock.createdTasks)
+	}
+	chores, err := svc.ListTemplatesWithStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chores) != 1 || chores[0].IsAdHoc || chores[0].Icon != "🧹" || chores[0].Tasks[0].VikunjaTaskID != 42 {
+		t.Fatalf("adopted task rendered incorrectly: %+v", chores)
 	}
 }

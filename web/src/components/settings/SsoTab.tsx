@@ -201,7 +201,7 @@ function ProviderModal({
 
         <div>
           <label className="block text-sm text-text-dim mb-1">Provider type</label>
-          <Select className={inputClass} value={providerType} onChange={(e) => setProviderType(e.target.value as 'authentik' | 'generic_oidc')} disabled={saving}>
+          <Select className={inputClass} value={providerType} onValueChange={(value) => setProviderType(value as 'authentik' | 'generic_oidc')} disabled={saving}>
             <option value="authentik">Authentik</option>
             <option value="generic_oidc">Generic OIDC</option>
           </Select>

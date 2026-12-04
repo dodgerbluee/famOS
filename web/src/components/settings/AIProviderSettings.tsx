@@ -242,7 +242,7 @@ export function AIProviderSettings() {
             <label className="block text-sm text-text-dim mb-1">Provider Type</label>
             <Select
               value={newKind}
-              onChange={(e) => { setNewKind(e.target.value as ProviderKind); setTestResult(null); }}
+              onValueChange={(value) => { setNewKind(value as ProviderKind); setTestResult(null); }}
               className="w-full bg-surface text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
             >
               <option value="ollama">Ollama (or Open WebUI proxy)</option>

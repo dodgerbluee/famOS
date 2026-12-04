@@ -34,7 +34,7 @@ export function Settings() {
       </header>
 
       <div className="grid gap-4 min-[1100px]:grid-cols-[220px_minmax(0,1fr)]">
-        <Select aria-label="Settings section" value={activeTab} onChange={event => setActiveTab(event.target.value as Tab)} className="w-full px-3 md:hidden">
+        <Select aria-label="Settings section" value={activeTab} onValueChange={(value) => setActiveTab(value as Tab)} className="w-full px-3 md:hidden">
           {visible.map(tab => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
         </Select>
         <div className="scrollbar-hide -mx-4 hidden gap-1.5 overflow-x-auto px-4 pb-1 md:flex min-[1100px]:sticky min-[1100px]:top-4 min-[1100px]:mx-0 min-[1100px]:h-fit min-[1100px]:flex-col min-[1100px]:overflow-visible min-[1100px]:p-0">

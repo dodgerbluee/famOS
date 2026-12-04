@@ -5,7 +5,6 @@ import { formatCalendarLabel } from '../../lib/calendarDisplay';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import { formatDate, useTimezone } from '../../lib/timezone';
 
-const SOURCE_COLORS = ['#f38ba8', '#89b4fa', '#a6e3a1', '#f9e2af', '#f5c2e7', '#fab387', '#94e2d5', '#cba6f7'];
 
 interface EditPopupProps {
   source: CalendarSource;
@@ -23,7 +22,7 @@ const EMPTY_FORM = {
   calendarName: '',
   username: '',
   password: '',
-  color: SOURCE_COLORS[0],
+  color: '#7c83ff',
   syncInterval: 5,
   active: true,
 };
@@ -78,12 +77,10 @@ function SourceEditPopup({ source, form, setForm, onSave, onDelete, onClose }: E
           </div>
 
           <div>
-            <label className="block text-sm text-text-dim mb-1">Color</label>
-            <div className="flex gap-2">
-              {SOURCE_COLORS.map((c) => (
-                <button key={c} type="button" onClick={() => setForm({ ...form, color: c })} className={`w-8 h-8 rounded-full transition-transform ${form.color === c ? 'scale-125 ring-2 ring-white' : ''}`} style={{ backgroundColor: c }} />
-              ))}
-            </div>
+            <label className="flex min-h-11 items-center gap-3 text-sm text-ink-muted">
+                  <input type="color" value={form.color} onChange={event => setForm({ ...form, color: event.target.value })} className="h-10 w-14 cursor-pointer rounded-control border border-border bg-panel p-1" />
+                  Calendar color <span className="font-mono text-xs text-ink-muted">{form.color}</span>
+                </label>
           </div>
 
           <button type="submit" className="w-full bg-accent-green text-bg font-bold py-3 rounded-xl min-h-[48px]">Save Changes</button>
@@ -284,12 +281,10 @@ export function SourceManager() {
               </div>
 
               <div>
-                <label className="block text-sm text-text-dim mb-1">Color</label>
-                <div className="flex gap-2">
-                  {SOURCE_COLORS.map((c) => (
-                    <button key={c} type="button" onClick={() => setForm({ ...form, color: c })} className={`w-8 h-8 rounded-full transition-transform ${form.color === c ? 'scale-125 ring-2 ring-white' : ''}`} style={{ backgroundColor: c }} />
-                  ))}
-                </div>
+                <label className="flex min-h-11 items-center gap-3 text-sm text-ink-muted">
+                  <input type="color" value={form.color} onChange={event => setForm({ ...form, color: event.target.value })} className="h-10 w-14 cursor-pointer rounded-control border border-border bg-panel p-1" />
+                  Calendar color <span className="font-mono text-xs text-ink-muted">{form.color}</span>
+                </label>
               </div>
 
               {addError && <p role="alert" className="text-sm text-negative">{addError}</p>}
