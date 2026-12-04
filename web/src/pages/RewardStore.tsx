@@ -109,7 +109,7 @@ export function RewardStore() {
             />
             <Select
               value={newReward.category}
-              onChange={(e) => setNewReward({ ...newReward, category: e.target.value })}
+              onValueChange={(value) => setNewReward({ ...newReward, category: value })}
               className="flex-1 bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none"
             >
               <option value="">Category</option>

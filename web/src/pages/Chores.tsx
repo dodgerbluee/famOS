@@ -100,15 +100,15 @@ export function Chores() {
       <RecentActivity members={kids} kind="chore" />
 
       {showForm && (canEdit || editingTemplate) && (
-        <Dialog title={editingTemplate ? (canEdit && !editingTemplate.isAdHoc ? 'Edit chore' : 'Chore details') : 'New chore'} onClose={closeDialog}>
-          {canEdit && !editingTemplate?.isAdHoc ? (
+        <Dialog title={editingTemplate ? (canEdit ? 'Edit chore' : 'Chore details') : 'New chore'} onClose={closeDialog}>
+          {canEdit ? (
             <ChoreForm
               kids={kids}
               editingTemplate={editingTemplate}
               currencyName={currencyName}
               onSave={() => { closeDialog(); load(); }}
               onCancel={closeDialog}
-              onDelete={editingTemplate ? () => handleDelete(editingTemplate.id) : undefined}
+              onDelete={editingTemplate && !editingTemplate.isAdHoc ? () => handleDelete(editingTemplate.id) : undefined}
             />
           ) : editingTemplate && (
             <div className="space-y-2">
@@ -367,9 +367,10 @@ function ChoreForm({
           <label className="text-text-dim text-xs uppercase tracking-wide block mb-1">Frequency</label>
           <Select
             value={recurrence}
-            onChange={(e) => setRecurrence(e.target.value)}
+            onValueChange={(value) => setRecurrence(value)}
             className="w-full bg-surface-light text-text-bright rounded-lg px-3 py-2 text-sm outline-none min-h-[44px]"
           >
+            {editingTemplate?.recurrence === 'custom' && <option value="custom">Keep existing schedule</option>}
             <option value="daily">Daily</option>
             <option value="weekly">Weekly</option>
             <option value="once">One-time</option>

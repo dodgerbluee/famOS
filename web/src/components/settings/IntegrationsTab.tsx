@@ -317,14 +317,10 @@ export function IntegrationsTab() {
                 </div>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() => setCashPresets([...cashPresets, { reason: '', amount: 500 }])}
-              className="text-primary-light text-sm font-medium min-h-[44px]"
-            >
-              + Add Reward
-            </button>
-            {saveBtn(saveCashPresets, cashSaving, cashSaved, 'Save Rewards')}
+            <div className="flex flex-wrap justify-end gap-2 border-t border-border-subtle pt-3">
+              <button type="button" onClick={() => setCashPresets([...cashPresets, { reason: '', amount: 500 }])} className="min-h-11 rounded-control border border-border px-4 text-sm font-semibold text-ink hover:bg-panel-hover">+ Add Reward</button>
+              <button type="button" onClick={saveCashPresets} disabled={cashSaving} className="min-h-11 rounded-control bg-brand-strong px-4 text-sm font-semibold text-white disabled:opacity-50">{cashSaving ? 'Saving…' : cashSaved ? 'Saved' : 'Save Rewards'}</button>
+            </div>
           </div>
         );
 
@@ -575,7 +571,7 @@ export function IntegrationsTab() {
         <Dialog title="Add integration" onClose={() => { setAdding(false); setActive(addType); }}>
           <label className="mb-4 block text-sm text-ink-muted">
             Service
-            <Select value={addType} onChange={event => setAddType(event.target.value as Section)} className="mt-1 w-full px-3">
+            <Select value={addType} onValueChange={(value) => setAddType(value as Section)} className="mt-1 w-full px-3">
               {SECTIONS.filter(section => section.id !== 'family' && section.id !== 'sanders-cash').map(section => (
                 <option key={section.id} value={section.id}>{section.label}</option>
               ))}

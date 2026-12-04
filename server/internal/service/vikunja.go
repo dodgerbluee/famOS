@@ -45,6 +45,7 @@ type VikunjaTask struct {
 	Description string   `json:"description,omitempty"`
 	Done        bool     `json:"done"`
 	Recurring   bool     `json:"recurring,omitempty"`
+	RepeatAfter int64    `json:"-"`
 	Priority    int      `json:"priority"`
 	DueDate     string   `json:"dueDate,omitempty"`
 	CreatedAt   string   `json:"createdAt,omitempty"`
@@ -249,6 +250,7 @@ func apiTaskToTask(t vikunjaAPITaskWithLabels) VikunjaTask {
 		Description: t.Description,
 		Done:        t.Done,
 		Recurring:   t.RepeatAfter > 0 || t.RepeatMode == VikunjaMonthlyRepeatMode,
+		RepeatAfter: t.RepeatAfter,
 		Priority:    t.Priority,
 		ProjectID:   t.ProjectID,
 		BucketID:    t.BucketID,
@@ -533,9 +535,12 @@ func (s *VikunjaService) GetCompletedTasks(ctx context.Context, projectID int64)
 }
 
 func (s *VikunjaService) UpdateChoreTask(ctx context.Context, taskID int64, title string, repeatAfter int64) error {
-	resp, err := s.doRequest(ctx, http.MethodPost, fmt.Sprintf("/api/v1/tasks/%d", taskID), map[string]any{
-		"title": title, "repeat_after": repeatAfter,
-	})
+	body := map[string]any{"title": title}
+	if repeatAfter >= 0 {
+		body["repeat_after"] = repeatAfter
+		body["repeat_mode"] = 0
+	}
+	resp, err := s.doRequest(ctx, http.MethodPost, fmt.Sprintf("/api/v1/tasks/%d", taskID), body)
 	if err != nil {
 		return err
 	}

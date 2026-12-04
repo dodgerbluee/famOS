@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,7 @@ type VikunjaClient interface {
 	CreateTask(ctx context.Context, params CreateTaskParams) (int64, error)
 	DeleteTask(ctx context.Context, taskID int64) error
 	UpdateChoreTask(ctx context.Context, taskID int64, title string, repeatAfter int64) error
+	GetTask(ctx context.Context, taskID int64) (*VikunjaTask, error)
 	GetTasksForProject(ctx context.Context, projectID int64) ([]VikunjaTask, error)
 }
 
@@ -82,6 +84,8 @@ func recurrenceToRepeatAfter(recurrence string) int64 {
 		return 86400
 	case "weekly":
 		return 604800
+	case "custom":
+		return -1
 	default:
 		return 0
 	}
@@ -210,7 +214,7 @@ func (s *ChoreTemplateService) ListTemplatesWithStatus(ctx context.Context) ([]C
 			}
 
 			for _, task := range s.loadProjectTasks(ctx, projectTasks, projectID) {
-				if taskHasLabel(task, tmpl.VikunjaLabel) && taskVisibleOnChores(task, now, s.loc) {
+				if taskMatchesTemplate(task, tmpl.ID, tmpl.VikunjaLabel) && taskVisibleOnChores(task, now, s.loc) {
 					tws.Tasks = append(tws.Tasks, MemberTaskStatus{
 						MemberID:      memberID,
 						VikunjaTaskID: task.ID,
@@ -256,6 +260,24 @@ func (s *ChoreTemplateService) loadProjectTasks(ctx context.Context, cache map[i
 	return tasks
 }
 
+func taskMatchesTemplate(task VikunjaTask, id, label string) bool {
+	return taskHasLabel(task, label) || id == fmt.Sprintf("vikunja:%d", task.ID)
+}
+
+func importedRecurrence(task VikunjaTask) string {
+	switch task.RepeatAfter {
+	case 86400:
+		return "daily"
+	case 604800:
+		return "weekly"
+	default:
+		if task.Recurring {
+			return "custom"
+		}
+		return "once"
+	}
+}
+
 func (s *ChoreTemplateService) adHocKidTasks(ctx context.Context, projectTasks map[int64][]VikunjaTask, now time.Time) ([]ChoreTemplateWithStatus, error) {
 	rows, err := s.db.Query(`
 		SELECT id, COALESCE(vikunja_project_id, 0)
@@ -285,15 +307,34 @@ func (s *ChoreTemplateService) adHocKidTasks(ctx context.Context, projectTasks m
 		return nil, err
 	}
 
+	adopted := map[string]bool{}
+	imports, err := s.db.Query(`SELECT id FROM chore_templates WHERE id LIKE 'vikunja:%'`)
+	if err != nil {
+		return nil, err
+	}
+	for imports.Next() {
+		var id string
+		if err := imports.Scan(&id); err != nil {
+			imports.Close()
+			return nil, err
+		}
+		adopted[id] = true
+	}
+	imports.Close()
+	if err := imports.Err(); err != nil {
+		return nil, err
+	}
 	var result []ChoreTemplateWithStatus
 	for _, kid := range kids {
 		for _, task := range s.loadProjectTasks(ctx, projectTasks, kid.projectID) {
-			if taskHasTemplateLabel(task) || !taskVisibleOnChores(task, now, s.loc) {
+			id := fmt.Sprintf("vikunja:%d", task.ID)
+			if adopted[id] || taskHasTemplateLabel(task) || !taskVisibleOnChores(task, now, s.loc) {
 				continue
 			}
 			result = append(result, ChoreTemplateWithStatus{
 				ChoreTemplate: ChoreTemplate{
-					ID:              fmt.Sprintf("vikunja:%d", task.ID),
+					ID:              id,
+					Recurrence:      importedRecurrence(task),
 					Title:           task.Title,
 					Icon:            "📋",
 					AssignedMembers: []string{kid.memberID},
@@ -348,15 +389,54 @@ func taskHasTemplateLabel(task VikunjaTask) bool {
 	return false
 }
 
+// Register the original Vikunja task as a managed chore the first time an
+// adult edits it. Its original task ID and completion state stay intact.
+func (s *ChoreTemplateService) adoptImportedChore(ctx context.Context, id, familyID string) error {
+	rawID, ok := strings.CutPrefix(id, "vikunja:")
+	if !ok {
+		return sql.ErrNoRows
+	}
+	taskID, err := strconv.ParseInt(rawID, 10, 64)
+	if err != nil || taskID <= 0 {
+		return sql.ErrNoRows
+	}
+	task, err := s.vikunja.GetTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if task == nil || task.ProjectID <= 0 || taskHasTemplateLabel(*task) {
+		return sql.ErrNoRows
+	}
+	var memberID string
+	if err := s.db.QueryRowContext(ctx, `SELECT id FROM family_members
+		WHERE family_id = ? AND role = 'kid' AND vikunja_project_id = ?`, familyID, task.ProjectID).Scan(&memberID); err != nil {
+		return err
+	}
+	members, _ := json.Marshal([]string{memberID})
+	_, err = s.db.ExecContext(ctx, `INSERT INTO chore_templates
+		(id, title, icon, recurrence, assigned_members, vikunja_label)
+		VALUES (?, ?, '📋', ?, ?, ?)`, id, task.Title, importedRecurrence(*task), string(members), "template:"+id)
+	return err
+}
+
 func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID string, req CreateTemplateRequest) (*ChoreTemplate, error) {
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
 
 	var label, createdAt, previousMembers, previousTitle, previousRecurrence string
-	err := s.db.QueryRowContext(ctx, `
-		SELECT vikunja_label, created_at, assigned_members, title, recurrence
-		FROM chore_templates WHERE id = ? AND active = TRUE`, id).
-		Scan(&label, &createdAt, &previousMembers, &previousTitle, &previousRecurrence)
+	readTemplate := func() error {
+		return s.db.QueryRowContext(ctx, `
+			SELECT vikunja_label, created_at, assigned_members, title, recurrence
+			FROM chore_templates WHERE id = ? AND active = TRUE`, id).
+			Scan(&label, &createdAt, &previousMembers, &previousTitle, &previousRecurrence)
+	}
+	err := readTemplate()
+	if err == sql.ErrNoRows && strings.HasPrefix(id, "vikunja:") {
+		err = s.adoptImportedChore(ctx, id, familyID)
+		if err == nil {
+			err = readTemplate()
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -413,6 +493,16 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 	}
 
 	repeatAfter := recurrenceToRepeatAfter(req.Recurrence)
+	if repeatAfter < 0 {
+		if previousRecurrence != "custom" || len(previous) != len(assigned) {
+			return nil, fmt.Errorf("choose a frequency before changing assignments on this chore")
+		}
+		for _, previousID := range previous {
+			if !assigned[previousID] {
+				return nil, fmt.Errorf("choose a frequency before changing assignments on this chore")
+			}
+		}
+	}
 	now := time.Now().In(s.loc)
 	dueDate := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, s.loc).Format(time.RFC3339)
 	labels := []string{label}
@@ -429,7 +519,7 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 		}
 		var found bool
 		for _, task := range tasks {
-			if !taskHasLabel(task, label) {
+			if !taskMatchesTemplate(task, id, label) {
 				continue
 			}
 			found = true
@@ -440,6 +530,9 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 			}
 		}
 		if !found {
+			if repeatAfter < 0 {
+				return nil, fmt.Errorf("original recurring task is unavailable")
+			}
 			_, err := s.vikunja.CreateTask(ctx, CreateTaskParams{ProjectID: projectID, Title: req.Title, RepeatAfter: repeatAfter, DueDate: dueDate, Labels: labels})
 			if err != nil {
 				return nil, err
@@ -455,7 +548,7 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 			return nil, err
 		}
 		for _, task := range tasks {
-			if taskHasLabel(task, label) && !task.Done {
+			if taskMatchesTemplate(task, id, label) && !task.Done {
 				if err := s.vikunja.DeleteTask(ctx, task.ID); err != nil {
 					return nil, err
 				}

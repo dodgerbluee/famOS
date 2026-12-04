@@ -23,7 +23,7 @@ function Dropdown({ value, options, onChange, disabled, placeholder }: {
   placeholder?: string;
 }) {
   return (
-    <Select value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} className="w-full px-3 text-sm">
+    <Select value={value} onValueChange={(value) => onChange(value)} disabled={disabled} className="w-full px-3 text-sm">
       {!value && <option value="">{placeholder ?? 'Select…'}</option>}
       {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </Select>

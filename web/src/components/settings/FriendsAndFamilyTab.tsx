@@ -28,7 +28,7 @@ export function FriendsAndFamilyTab() {
     <section className="space-y-4 rounded-card border border-border-subtle bg-panel p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-ink">Friends and Family</h2>
-        <button type="button" onClick={() => setEditing('new')} className="min-h-11 rounded-control bg-primary-light px-4 text-sm font-medium text-surface">+ Add Person</button>
+        <button type="button" onClick={() => setEditing('new')} className="min-h-11 rounded-control border border-brand/40 bg-brand/15 px-4 text-sm font-semibold text-brand-soft hover:bg-brand/25">+ Add Person</button>
       </div>
       <p className="text-sm text-ink-muted">Photos appear on countdowns and Home announcements when an event title includes a person’s name or nickname.</p>
       {error && <p role="alert" className="text-negative">Could not load friends and family.</p>}
@@ -149,8 +149,8 @@ function PersonForm({ person, members, onCancel, onSaved }: {
       <fieldset disabled={pending} className="space-y-3">
         <label className="block text-sm font-medium text-ink">
           Link a household member
-          <Select value={memberId} onChange={(event) => {
-            const id = event.target.value;
+          <Select value={memberId} onValueChange={(value) => {
+            const id = value;
             const member = members.find((entry) => entry.id === id);
             setMemberId(id);
             if (member && !name.trim()) setName(member.name);

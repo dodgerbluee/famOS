@@ -30,11 +30,11 @@ export function Weather() {
   const aq = weather.airQuality;
 
   return (
-    <div className="flex min-h-full flex-col gap-4 p-[var(--page-gutter)]">
+    <div className="weather-page flex min-h-full flex-col gap-3 p-[var(--page-gutter)]">
       <h1 className="text-2xl font-bold tracking-tight">Weather</h1>
       <section aria-labelledby="weather-today" className="overflow-hidden rounded-card border border-border-subtle bg-panel">
         <div className="grid items-stretch md:grid-cols-2">
-          <div className="flex min-w-0 items-center gap-4 px-4 py-3 sm:px-5">
+          <div className="weather-now flex min-w-0 items-center gap-4 px-4 py-3 sm:px-5">
             <span className="weather-current-icon grid size-14 shrink-0 place-items-center rounded-card bg-panel-raised text-warning sm:size-16">
               <HorizonWeatherIcon condition={weather.condition} />
             </span>
@@ -66,7 +66,7 @@ export function Weather() {
             <h3 className="px-1 text-sm font-semibold text-ink">Hourly forecast</h3>
             <div className="weather-hourly py-2" tabIndex={0} role="region" aria-label="Hourly forecast">
               {weather.hourly.slice(0, 24).map(hour => (
-                <div key={hour.time} className="flex min-w-0 flex-col items-center gap-1 border-r border-border-subtle/60 px-1 last:border-r-0">
+                <div key={hour.time} className="weather-hour flex min-w-0 flex-col items-center gap-1 border-r border-border-subtle/60 px-1 last:border-r-0">
                   <time dateTime={hour.time} className="whitespace-nowrap text-xs text-ink-muted">{formatDate(hour.time, timezone, { hour: 'numeric' })}</time>
                   <span title={hour.condition} className="weather-forecast-icon">
                     <HorizonWeatherIcon condition={hour.condition} />
@@ -79,10 +79,12 @@ export function Weather() {
             </div>
           </div>
         )}
+      </section>
 
-        <div className="space-y-2 border-t border-border-subtle p-3 sm:px-5">
-          <h3 className="text-sm font-semibold text-ink">Current conditions</h3>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <section aria-labelledby="weather-readings" className="min-w-0 space-y-2 rounded-card border border-border-subtle bg-panel p-3">
+          <h2 id="weather-readings" className="text-sm font-semibold text-ink">Current conditions</h2>
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
             <ConditionTile label="Humidity" value={`${weather.humidity}%`} sub={weather.humidity > 70 ? 'Muggy' : weather.humidity < 30 ? 'Dry' : 'Comfortable'} />
             <ConditionTile label="Wind" value={`${Math.round(weather.windSpeed)}`} unit="mph" sub={weather.windSpeed > 20 ? 'Gusty' : weather.windSpeed > 10 ? 'Moderate' : 'Light'} />
             <ConditionTile
@@ -111,45 +113,44 @@ export function Weather() {
               </>
             )}
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section aria-labelledby="weather-week" className="weather-forecast flex flex-col rounded-2xl border border-border-subtle px-4 py-4 sm:px-5">
-        <h2 id="weather-week" className="mb-3 text-base font-semibold text-ink">7-day forecast</h2>
-        <div className="divide-y divide-border-subtle/55">
-          {(weather.daily || []).map((d) => {
-            const dayLabel = formatDate(d.date + 'T12:00', timezone, { weekday: 'short' });
-            return (
-              <div key={d.date} className="flex items-center gap-2 py-1.5 sm:gap-3">
-                <span className="w-9 shrink-0 text-sm font-medium text-text-bright">{dayLabel}</span>
-                <span className="weather-forecast-icon grid size-6 shrink-0 place-items-center" title={d.condition}>
-                  <HorizonWeatherIcon condition={d.condition} />
-                  <span className="sr-only">{d.condition}</span>
-                </span>
-                <span className="weather-forecast-low w-8 shrink-0 text-right text-sm font-medium tabular-nums"><span className="sr-only">Low </span>{Math.round(d.low)}°</span>
-                <div aria-hidden="true" className="weather-forecast-track mx-1 h-1.5 flex-1 overflow-hidden rounded-full">
-                  <div
-                    className="weather-forecast-range h-full rounded-full"
-                    style={{ width: `${Math.min(100, Math.max(15, ((d.high - d.low) / 40) * 100))}%` }}
-                  />
+        <section aria-labelledby="weather-week" className="weather-forecast min-w-0 rounded-card border border-border-subtle p-3">
+          <h2 id="weather-week" className="mb-1 text-sm font-semibold text-ink">7-day forecast</h2>
+          <div className="divide-y divide-border-subtle/55">
+            {(weather.daily || []).map((d) => {
+              const dayLabel = formatDate(d.date + 'T12:00', timezone, { weekday: 'short' });
+              return (
+                <div key={d.date} className="weather-forecast-row flex items-center gap-2 py-1 sm:gap-3">
+                  <span className="w-9 shrink-0 text-sm font-medium text-text-bright">{dayLabel}</span>
+                  <span className="weather-forecast-icon grid size-6 shrink-0 place-items-center" title={d.condition}>
+                    <HorizonWeatherIcon condition={d.condition} />
+                    <span className="sr-only">{d.condition}</span>
+                  </span>
+                  <span className="weather-forecast-low w-8 shrink-0 text-right text-sm font-medium tabular-nums"><span className="sr-only">Low </span>{Math.round(d.low)}°</span>
+                  <div aria-hidden="true" className="weather-forecast-track mx-1 h-1.5 flex-1 overflow-hidden rounded-full">
+                    <div
+                      className="weather-forecast-range h-full rounded-full"
+                      style={{ width: `${Math.min(100, Math.max(15, ((d.high - d.low) / 40) * 100))}%` }}
+                    />
+                  </div>
+                  <span className="weather-forecast-high w-8 shrink-0 text-sm font-medium tabular-nums"><span className="sr-only">High </span>{Math.round(d.high)}°</span>
+                  <span className="weather-forecast-precip w-9 shrink-0 text-right text-xs tabular-nums">
+                    {d.precipProb > 0 && <><span className="sr-only">Chance of precipitation </span>{d.precipProb}%</>}
+                  </span>
                 </div>
-                <span className="weather-forecast-high w-8 shrink-0 text-sm font-medium tabular-nums"><span className="sr-only">High </span>{Math.round(d.high)}°</span>
-                <span className="weather-forecast-precip w-9 shrink-0 text-right text-xs tabular-nums">
-                  {d.precipProb > 0 && <><span className="sr-only">Chance of precipitation </span>{d.precipProb}%</>}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
+              );
+            })}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
 
 function ConditionTile({ label, value, unit, sub, accent }: { label: string; value: string; unit?: string; sub: string; accent?: string }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-control border border-border-subtle bg-panel-raised/50 px-3 py-2">
+    <div className="weather-reading flex min-w-0 flex-col gap-1 rounded-control border border-border-subtle bg-panel-raised/50 px-3 py-2">
       <p className="text-text-dim text-[11px] font-semibold uppercase tracking-widest">{label}</p>
       <div>
         <p className={`text-lg font-semibold leading-tight ${accent || 'text-text-bright'}`}>
