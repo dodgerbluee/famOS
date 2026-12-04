@@ -28,7 +28,7 @@ func NewActivityService(database *db.DB, vikunja *VikunjaService, loc *time.Loca
 }
 
 func (s *ActivityService) Snapshot(ctx context.Context, familyID string) error {
-	rows, err := s.db.Query(`SELECT id, role, COALESCE(vikunja_project_id, 0) FROM family_members WHERE family_id = ? AND role != 'kiosk'`, familyID)
+	rows, err := s.db.Query(`SELECT id, role, COALESCE(vikunja_project_id, 0) FROM family_members WHERE family_id = ? AND role != 'kiosk' AND (role != 'kid' OR chores_enabled = TRUE)`, familyID)
 	if err != nil {
 		return err
 	}
@@ -178,6 +178,6 @@ func (s *ActivityService) List(ctx context.Context, familyID string, days int) (
 }
 
 func (s *ActivityService) MemberForProject(familyID string, projectID int64) (memberID, role string, err error) {
-	err = s.db.QueryRow(`SELECT id, role FROM family_members WHERE family_id = ? AND vikunja_project_id = ?`, familyID, projectID).Scan(&memberID, &role)
+	err = s.db.QueryRow(`SELECT id, role FROM family_members WHERE family_id = ? AND vikunja_project_id = ? AND (role != 'kid' OR chores_enabled = TRUE)`, familyID, projectID).Scan(&memberID, &role)
 	return
 }

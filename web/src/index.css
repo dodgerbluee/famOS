@@ -1529,3 +1529,21 @@ button.horizon-select > span { display: block; overflow: hidden; text-overflow: 
   .weather-page .weather-reading { gap: 0.1rem; padding-block: 0.22rem; }
   .weather-page .weather-reading p { line-height: 1.15; }
 }
+
+.horizon-celebration .countdown-event-image--avatar { --countdown-avatar-size: 2.75rem; }
+.countdown-event-image[data-holiday-photo='true'] img { object-fit: contain; }
+
+@media (min-width: 48rem) and (max-height: 820px) {
+  .fixed-horizon-home { --home-hero-height: clamp(7.25rem, 16dvh, 9rem); gap: 0.38rem; padding-bottom: 0.38rem; }
+  .fixed-horizon-week-band .horizon-week-grid { min-height: 4.8rem; }
+  .fixed-horizon-home .horizon-celebration { padding-block: 0.38rem; }
+  .fixed-horizon-family .horizon-person { padding-block: 0.42rem; }
+  .fixed-horizon-family .horizon-family-stack { gap: 0.45rem; }
+  .app-canvas[data-home='true'] .horizon-dock-desktop .horizon-dock-link { height: 3.4rem; }
+}
+@media (min-width: 78rem) and (max-width: 81.999rem) and (max-height: 820px) {
+  .app-canvas[data-home='true'] .horizon-bottom { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .app-canvas[data-home='true'] .horizon-dock-desktop { grid-area: 1 / 2; max-width: 100%; margin-bottom: 0; }
+  .app-canvas[data-home='true'] .horizon-homelab-status { grid-area: 1 / 1; align-self: end; }
+  .app-canvas[data-home='true'] .horizon-version { grid-area: 1 / 3; place-self: end; }
+}

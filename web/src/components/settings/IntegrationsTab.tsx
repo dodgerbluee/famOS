@@ -4,16 +4,15 @@ import { useEffect, useState } from 'react';
 import { api, type Camera } from '../../api/client';
 import { AIProviderSettings } from './AIProviderSettings';
 import { ImmichSourcesSettings } from './ImmichSourcesSettings';
-import { useCurrencyName, invalidateCurrencyNameCache } from '../../hooks/useCurrencyName';
+import { invalidateCurrencyNameCache } from '../../hooks/useCurrencyName';
 
 type Settings = Record<string, string>;
-import type { RewardPreset } from '../sanders-cash/AwardModal';
+import { KidParticipation } from './KidParticipation';
 
-type Section = 'family' | 'sanders-cash' | 'frigate' | 'mqtt' | 'gatus' | 'overseerr' | 'vikunja' | 'immich' | 'weather' | 'ai';
+type Section = 'family' | 'frigate' | 'mqtt' | 'gatus' | 'overseerr' | 'vikunja' | 'immich' | 'weather' | 'ai';
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'family', label: 'Family' },
-  { id: 'sanders-cash', label: 'Cash' },
   { id: 'frigate', label: 'Frigate' },
   { id: 'mqtt', label: 'MQTT' },
   { id: 'gatus', label: 'Gatus' },
@@ -37,12 +36,10 @@ function parseCameraFitModes(raw: string): Record<string, 'cover' | 'contain'> {
 }
 
 export function IntegrationsTab() {
-  const currencyName = useCurrencyName();
   const [adding, setAdding] = useState(false);
   const [addType, setAddType] = useState<Section>('frigate');
   const [active, setActive] = useState<Section>('family');
   const [familyName, setFamilyName] = useState('');
-  const [currencyNameOverride, setCurrencyNameOverride] = useState('');
   const [familySaving, setFamilySaving] = useState(false);
   const [familySaved, setFamilySaved] = useState(false);
   const [frigateUrl, setFrigateUrl] = useState('');
@@ -79,20 +76,9 @@ export function IntegrationsTab() {
   const [motionAlertCameras, setMotionAlertCameras] = useState<string[]>([]);
   const [availableCameras, setAvailableCameras] = useState<Camera[]>([]);
   const [cameraFitModes, setCameraFitModes] = useState<Record<string, 'cover' | 'contain'>>({});
-  const [cashPresets, setCashPresets] = useState<RewardPreset[]>([
-    { reason: 'Great job!', amount: 500 },
-    { reason: 'Chores done', amount: 500 },
-    { reason: 'Being kind', amount: 1000 },
-    { reason: 'Good grades', amount: 2000 },
-    { reason: 'Helping out', amount: 500 },
-  ]);
-  const [cashSaving, setCashSaving] = useState(false);
-  const [cashSaved, setCashSaved] = useState(false);
-
   useEffect(() => {
     api.get<Settings>('/api/settings').then((s) => {
       setFamilyName(s.family_name || '');
-      setCurrencyNameOverride(s.currency_name || '');
       setFrigateUrl(s.frigate_url || '');
       setFrigateUser(s.frigate_username || '');
       setFrigatePass(s.frigate_password || '');
@@ -118,12 +104,6 @@ export function IntegrationsTab() {
         if (Array.isArray(ids)) setVikunjaExcludedProjects(ids);
       } catch { /* use default */ }
       setScreensaverTimeout(s.screensaver_timeout || '300');
-      if (s.sanders_cash_presets) {
-        try {
-          const parsed = JSON.parse(s.sanders_cash_presets) as RewardPreset[];
-          if (parsed.length > 0) setCashPresets(parsed);
-        } catch { /* use defaults */ }
-      }
     }).catch(() => {});
 
     api.get<Camera[]>('/api/cameras').then(setAvailableCameras).catch(() => {});
@@ -211,27 +191,12 @@ export function IntegrationsTab() {
     </button>
   );
 
-  const saveCashPresets = async () => {
-    setCashSaving(true);
-    setCashSaved(false);
-    try {
-      await api.put('/api/settings', {
-        sanders_cash_presets: JSON.stringify(cashPresets.filter((p) => p.reason.trim())),
-      });
-      setCashSaved(true);
-      setTimeout(() => setCashSaved(false), 3000);
-    } finally {
-      setCashSaving(false);
-    }
-  };
-
   const saveFamily = async () => {
     setFamilySaving(true);
     setFamilySaved(false);
     try {
       await api.put('/api/settings', {
         family_name: familyName,
-        currency_name: currencyNameOverride,
       });
       invalidateCurrencyNameCache();
       setFamilySaved(true);
@@ -264,63 +229,7 @@ export function IntegrationsTab() {
               <input type="text" value={familyName} onChange={(e) => setFamilyName(e.target.value)} placeholder="e.g. Sanders" className={inputClass} />
               <p className="text-text-dim text-xs mt-1">Used to derive the currency name (e.g. "Sanders Cash").</p>
             </div>
-            <div>
-              <label className="block text-sm text-text-dim mb-1">Currency Name (optional)</label>
-              <input type="text" value={currencyNameOverride} onChange={(e) => setCurrencyNameOverride(e.target.value)} placeholder={familyName ? `${familyName} Cash` : 'Family Cash'} className={inputClass} />
-              <p className="text-text-dim text-xs mt-1">Leave blank to auto-derive from family name. Currently: {currencyName}</p>
-            </div>
             {saveBtn(saveFamily, familySaving, familySaved, 'Save Family')}
-          </div>
-        );
-
-      case 'sanders-cash':
-        return (
-          <div className="space-y-4">
-            <h3 className="text-lg font-semibold text-text-bright">Quick Rewards</h3>
-            <p className="text-text-dim text-sm">Configure quick-select reasons and their default amounts for the Award modal.</p>
-            <div className="space-y-2">
-              {cashPresets.map((preset, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={preset.reason}
-                    onChange={(e) => {
-                      const updated = [...cashPresets];
-                      updated[i] = { ...updated[i], reason: e.target.value };
-                      setCashPresets(updated);
-                    }}
-                    placeholder="Reason"
-                    className={`flex-1 ${inputClass}`}
-                  />
-                  <div className="relative w-24 shrink-0">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-dim font-bold">$</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={(preset.amount / 100).toFixed(2)}
-                      onChange={(e) => {
-                        const updated = [...cashPresets];
-                        updated[i] = { ...updated[i], amount: Math.round((parseFloat(e.target.value) || 0) * 100) };
-                        setCashPresets(updated);
-                      }}
-                      className={`pl-7 ${inputClass}`}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setCashPresets(cashPresets.filter((_, j) => j !== i))}
-                    className="text-accent-red text-lg min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0"
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-            <div className="flex flex-wrap justify-end gap-2 border-t border-border-subtle pt-3">
-              <button type="button" onClick={() => setCashPresets([...cashPresets, { reason: '', amount: 500 }])} className="min-h-11 rounded-control border border-border px-4 text-sm font-semibold text-ink hover:bg-panel-hover">+ Add Reward</button>
-              <button type="button" onClick={saveCashPresets} disabled={cashSaving} className="min-h-11 rounded-control bg-brand-strong px-4 text-sm font-semibold text-white disabled:opacity-50">{cashSaving ? 'Saving…' : cashSaved ? 'Saved' : 'Save Rewards'}</button>
-            </div>
           </div>
         );
 
@@ -504,6 +413,7 @@ export function IntegrationsTab() {
               <p className="text-text-dim text-xs mt-1">Toggle projects on/off. Disabled projects won't appear in the Tasks widget.</p>
             </div>
             {saveBtn(saveAll, saving, saved, 'Save Settings')}
+            <KidParticipation feature="choresEnabled" />
           </div>
         );
 
@@ -572,7 +482,7 @@ export function IntegrationsTab() {
           <label className="mb-4 block text-sm text-ink-muted">
             Service
             <Select value={addType} onValueChange={(value) => setAddType(value as Section)} className="mt-1 w-full px-3">
-              {SECTIONS.filter(section => section.id !== 'family' && section.id !== 'sanders-cash').map(section => (
+              {SECTIONS.filter(section => section.id !== 'family').map(section => (
                 <option key={section.id} value={section.id}>{section.label}</option>
               ))}
             </Select>

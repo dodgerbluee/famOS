@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type GatusStatus } from '../../api/client';
 import { Surface } from '../layout/Page';
 import { useQuery } from '../../lib/query';
@@ -13,24 +13,44 @@ const byStatus = Object.fromEntries(states.map(state => [state.key, state])) as 
 export function GatusWidget() {
   const { data, error } = useQuery<GatusStatus>('/api/gatus/status', () => api.get('/api/gatus/status'), { refetchInterval: 60_000 });
   const [filter, setFilter] = useState<GatusStatus['services'][number]['status'] | 'issues' | null>(null);
-  const [pageIndex, setPageIndex] = useState(0);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const [scroll, setScroll] = useState({ previous: false, next: false });
   const services = (data?.services ?? [])
     .filter(service => filter === 'issues' ? service.status !== 'healthy' : filter === null || service.status === filter)
     .sort((a, b) => byStatus[a.status].order - byStatus[b.status].order || a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
 
-  const rowsPerPage = 12;
-  const lastPage = Math.max(0, Math.ceil(services.length / rowsPerPage) - 1);
-  const page = Math.min(pageIndex, lastPage);
-  const pageServices = services.slice(page * rowsPerPage, (page + 1) * rowsPerPage);
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const list = listRef.current;
+    if (!viewport || !list) return;
+    const update = () => setScroll({
+      previous: viewport.scrollTop > 1,
+      next: viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 1,
+    });
+    const observer = new ResizeObserver(update);
+    observer.observe(viewport);
+    observer.observe(list);
+    viewport.addEventListener('scroll', update, { passive: true });
+    return () => {
+      observer.disconnect();
+      viewport.removeEventListener('scroll', update);
+    };
+  }, [services.length]);
+
+  function scrollPage(direction: -1 | 1) {
+    const viewport = viewportRef.current;
+    if (viewport) viewport.scrollBy({ top: direction * viewport.clientHeight });
+  }
 
   function toggleFilter(next: typeof filter) {
     setFilter(filter === next ? null : next);
-    setPageIndex(0);
+    if (viewportRef.current) viewportRef.current.scrollTop = 0;
   }
 
   return (
-    <Surface className="min-w-0 overflow-hidden">
-      <div className="space-y-4 p-4 sm:p-5">
+    <Surface className="flex min-h-0 min-w-0 flex-col overflow-hidden md:max-h-full">
+      <div className="shrink-0 space-y-2.5 p-3 sm:px-4">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold text-ink">Services</h2>
           {data && !error && <span className="text-xs text-ink-muted">{data.total} monitored</span>}
@@ -59,45 +79,46 @@ export function GatusWidget() {
       </div>
       {!error && data && (
         <>
-          <div className="flex items-center justify-between gap-3 border-y border-border-subtle bg-panel-raised/45 px-4 py-1.5 sm:px-5">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-y border-border-subtle bg-panel-raised/45 px-3 py-1 sm:px-4">
             <h3 className="text-xs font-semibold text-ink-muted">Service health</h3>
-            <button
-              type="button"
-              aria-pressed={filter === 'issues'}
-              onClick={() => toggleFilter('issues')}
-              className="min-h-9 rounded-control px-2.5 text-xs font-medium text-ink-muted hover:bg-panel-hover aria-pressed:bg-brand/15 aria-pressed:text-brand-soft"
-            >
-              Issues only
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-pressed={filter === 'issues'}
+                onClick={() => toggleFilter('issues')}
+                className="min-h-9 rounded-control px-2.5 text-xs font-medium text-ink-muted hover:bg-panel-hover aria-pressed:bg-brand/15 aria-pressed:text-brand-soft"
+              >
+                Issues only
+              </button>
+              {services.length > 0 && (
+                <>
+                  <button type="button" aria-label="Previous services" disabled={!scroll.previous} onClick={() => scrollPage(-1)} className="grid size-9 place-items-center rounded-control border border-border-subtle text-lg disabled:opacity-35">‹</button>
+                  <button type="button" aria-label="Next services" disabled={!scroll.next} onClick={() => scrollPage(1)} className="grid size-9 place-items-center rounded-control border border-border-subtle text-lg disabled:opacity-35">›</button>
+                </>
+              )}
+            </div>
           </div>
           {services.length ? (
-            <ul className="grid grid-cols-1 gap-px bg-border-subtle sm:grid-cols-2 xl:grid-cols-3">
-              {pageServices.map(service => {
-                const state = byStatus[service.status];
-                return (
-                  <li key={`${service.group}:${service.name}`} className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-panel px-3 py-2">
-                    <div className="min-w-0">
-                      <p className="break-words text-sm font-medium text-ink">{service.name}</p>
-                      {service.group && <p className="break-words text-xs text-ink-muted">{service.group}</p>}
-                    </div>
-                    <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-medium ${state.color}`}>
-                      <i aria-hidden="true" className={`size-1.5 rounded-full ${state.dot}`} />
-                      {state.label}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : <p className="p-4 text-sm text-ink-muted sm:px-5">{filter ? 'No services match this status.' : 'No services are being monitored.'}</p>}
-          {lastPage > 0 && (
-            <div className="flex items-center justify-between border-t border-border-subtle px-3 py-1.5 text-xs text-ink-muted">
-              <span>{page * rowsPerPage + 1}–{Math.min(services.length, (page + 1) * rowsPerPage)} of {services.length}</span>
-              <div className="flex gap-1">
-                <button type="button" aria-label="Previous services" disabled={page === 0} onClick={() => setPageIndex(page - 1)} className="grid size-9 place-items-center rounded-control border border-border-subtle text-lg disabled:opacity-35">‹</button>
-                <button type="button" aria-label="Next services" disabled={page === lastPage} onClick={() => setPageIndex(page + 1)} className="grid size-9 place-items-center rounded-control border border-border-subtle text-lg disabled:opacity-35">›</button>
-              </div>
+            <div ref={viewportRef} role="region" aria-label="Monitored services" tabIndex={0} className="max-h-[54dvh] min-h-0 overflow-y-auto md:max-h-none">
+              <ul ref={listRef} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.75rem),1fr))] gap-px bg-border-subtle">
+                {services.map(service => {
+                  const state = byStatus[service.status];
+                  return (
+                    <li key={`${service.group}:${service.name}`} className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-panel px-3 py-2">
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-medium text-ink">{service.name}</p>
+                        {service.group && <p className="break-words text-xs text-ink-muted">{service.group}</p>}
+                      </div>
+                      <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-medium ${state.color}`}>
+                        <i aria-hidden="true" className={`size-1.5 rounded-full ${state.dot}`} />
+                        {state.label}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
-          )}
+          ) : <p className="p-4 text-sm text-ink-muted sm:px-5">{filter ? 'No services match this status.' : 'No services are being monitored.'}</p>}
         </>
       )}
     </Surface>

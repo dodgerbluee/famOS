@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -100,6 +101,17 @@ func (s *ChoreTemplateService) CreateTemplate(ctx context.Context, req CreateTem
 		req.Recurrence = "daily"
 	}
 
+	projects := make(map[string]int64, len(req.AssignedMembers))
+	for _, memberID := range req.AssignedMembers {
+		var projectID int64
+		err := s.db.QueryRowContext(ctx, `SELECT COALESCE(vikunja_project_id, 0) FROM family_members
+			WHERE id = ? AND role = 'kid' AND chores_enabled = TRUE`, memberID).Scan(&projectID)
+		if err != nil || projectID == 0 {
+			return nil, fmt.Errorf("assign only to participating kids with a Vikunja project")
+		}
+		projects[memberID] = projectID
+	}
+
 	membersJSON, err := json.Marshal(req.AssignedMembers)
 	if err != nil {
 		return nil, err
@@ -118,19 +130,13 @@ func (s *ChoreTemplateService) CreateTemplate(ctx context.Context, req CreateTem
 	dueDate := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, s.loc).Format(time.RFC3339)
 
 	for _, memberID := range req.AssignedMembers {
-		var projectID int64
-		err := s.db.QueryRow(`SELECT vikunja_project_id FROM family_members WHERE id = ?`, memberID).Scan(&projectID)
-		if err != nil {
-			return nil, fmt.Errorf("lookup vikunja project for member %s: %w", memberID, err)
-		}
-
 		labels := []string{label}
 		if isShared {
 			labels = append(labels, "shared")
 		}
 
 		_, err = s.vikunja.CreateTask(ctx, CreateTaskParams{
-			ProjectID:   projectID,
+			ProjectID:   projects[memberID],
 			Title:       req.Title,
 			RepeatAfter: repeatAfter,
 			DueDate:     dueDate,
@@ -205,7 +211,7 @@ func (s *ChoreTemplateService) ListTemplatesWithStatus(ctx context.Context) ([]C
 		for _, memberID := range tmpl.AssignedMembers {
 			if _, ok := memberProjects[memberID]; !ok {
 				var pid int64
-				s.db.QueryRow(`SELECT vikunja_project_id FROM family_members WHERE id = ?`, memberID).Scan(&pid)
+				s.db.QueryRow(`SELECT vikunja_project_id FROM family_members WHERE id = ? AND chores_enabled = TRUE`, memberID).Scan(&pid)
 				memberProjects[memberID] = pid
 			}
 			projectID := memberProjects[memberID]
@@ -282,7 +288,7 @@ func (s *ChoreTemplateService) adHocKidTasks(ctx context.Context, projectTasks m
 	rows, err := s.db.Query(`
 		SELECT id, COALESCE(vikunja_project_id, 0)
 		FROM family_members
-		WHERE role = 'kid'
+		WHERE role = 'kid' AND chores_enabled = TRUE
 	`)
 	if err != nil {
 		return nil, err
@@ -409,7 +415,7 @@ func (s *ChoreTemplateService) adoptImportedChore(ctx context.Context, id, famil
 	}
 	var memberID string
 	if err := s.db.QueryRowContext(ctx, `SELECT id FROM family_members
-		WHERE family_id = ? AND role = 'kid' AND vikunja_project_id = ?`, familyID, task.ProjectID).Scan(&memberID); err != nil {
+		WHERE family_id = ? AND role = 'kid' AND chores_enabled = TRUE AND vikunja_project_id = ?`, familyID, task.ProjectID).Scan(&memberID); err != nil {
 		return err
 	}
 	members, _ := json.Marshal([]string{memberID})
@@ -461,8 +467,9 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 			continue
 		}
 		var projectID int64
-		err := s.db.QueryRowContext(ctx, `SELECT COALESCE(vikunja_project_id, 0)
-			FROM family_members WHERE id = ? AND family_id = ? AND role = 'kid'`, memberID, familyID).Scan(&projectID)
+		var choresEnabled bool
+		err := s.db.QueryRowContext(ctx, `SELECT COALESCE(vikunja_project_id, 0), chores_enabled
+			FROM family_members WHERE id = ? AND family_id = ? AND role = 'kid'`, memberID, familyID).Scan(&projectID, &choresEnabled)
 		if err == sql.ErrNoRows && !assigned[memberID] {
 			// A former member can have been removed since the chore was assigned.
 			var belongsToAnotherFamily bool
@@ -476,6 +483,9 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 		}
 		if err != nil {
 			return nil, err
+		}
+		if assigned[memberID] && !choresEnabled && !slices.Contains(previous, memberID) {
+			return nil, fmt.Errorf("enable chores for this kid before assigning a new chore")
 		}
 		if projectID == 0 && assigned[memberID] {
 			return nil, fmt.Errorf("assign only to kids with a Vikunja project")
@@ -583,8 +593,33 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 	}, nil
 }
 
-func (s *ChoreTemplateService) DeleteTemplate(id string) error {
-	_, err := s.db.Exec(`UPDATE chore_templates SET active = FALSE WHERE id = ?`, id)
+func (s *ChoreTemplateService) DeleteTemplate(ctx context.Context, id, familyID string) error {
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
+
+	var exists bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM chore_templates WHERE id = ?)`, id).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists && strings.HasPrefix(id, "vikunja:") {
+		if err := s.adoptImportedChore(ctx, id, familyID); err != nil {
+			return err
+		}
+	}
+
+	result, err := s.db.ExecContext(ctx, `UPDATE chore_templates SET active = FALSE
+		WHERE id = ? AND EXISTS (
+			SELECT 1 FROM json_each(chore_templates.assigned_members) assigned
+			JOIN family_members member ON member.id = assigned.value
+			WHERE member.family_id = ?
+		)`, id, familyID)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count == 0 {
+		return sql.ErrNoRows
+	}
 	return err
 }
 

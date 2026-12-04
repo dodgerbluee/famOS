@@ -360,3 +360,16 @@ func TestEditImportedVikunjaChore(t *testing.T) {
 		t.Fatalf("adopted task rendered incorrectly: %+v", chores)
 	}
 }
+
+func TestRemoveImportedChoreFromHorizon(t *testing.T) {
+	svc, mock, _ := setupTemplateTest(t)
+	ctx := context.Background()
+	mock.projectTasks = map[int64][]VikunjaTask{100: {{ID: 42, Title: "Clean the bathroom"}}}
+	if err := svc.DeleteTemplate(ctx, "vikunja:42", "fam1"); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := svc.ListTemplatesWithStatus(ctx)
+	if err != nil || len(listed) != 0 || len(mock.deletedTasks) != 0 {
+		t.Fatalf("remove should hide the imported chore while retaining the original: %+v %v", listed, err)
+	}
+}
