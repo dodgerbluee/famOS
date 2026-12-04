@@ -11,7 +11,7 @@ import {
   type VikunjaTaskSimple,
   type WeatherData,
 } from '../../api/client';
-import { CountdownBannerCard } from '../countdowns/CountdownBannerCard';
+import { CountdownListItem } from '../countdowns/CountdownListItem';
 import { compareCountdownDates } from '../../lib/countdowns';
 import { HorizonIcon, HorizonWeatherIcon } from './HorizonIcon';
 import { useAuth } from '../../contexts/AuthContext';
@@ -165,7 +165,7 @@ export function HorizonCountdowns({ items }: { items: Countdown[] }) {
   return (
     <div className="horizon-countdowns">
       {[...items].sort(compareCountdownDates).slice(0, 3).map(item => (
-        <CountdownBannerCard key={item.id} countdown={item} compact to="/countdowns" />
+        <CountdownListItem key={item.id} countdown={item} compact to="/countdowns" />
       ))}
     </div>
   );
