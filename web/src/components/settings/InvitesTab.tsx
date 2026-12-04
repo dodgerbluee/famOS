@@ -57,7 +57,7 @@ export function InvitesTab() {
             <label className="block text-sm text-text-dim mb-1">Role</label>
             <Select
               value={role}
-              onChange={(e) => setRole(e.target.value as 'parent' | 'kid')}
+              onValueChange={(value) => setRole(value as 'parent' | 'kid')}
               className="w-full bg-surface-lighter text-text-bright rounded-lg px-3 py-2 outline-none"
             >
               <option value="parent">Parent</option>

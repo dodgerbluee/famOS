@@ -1479,3 +1479,53 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   .horizon-countdown-preview[data-has-timeline='true'] { grid-template-columns: minmax(0, 1fr); }
   .horizon-countdown-feature { grid-template-rows: auto auto; }
 }
+
+button.horizon-select {
+  min-width: 0;
+  font-size: inherit;
+  text-align: left;
+}
+button.horizon-select > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.horizon-select-options {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-panel-raised);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.42);
+  padding: 0.28rem;
+  color: var(--color-ink);
+}
+.horizon-select-options button {
+  display: flex;
+  min-height: 2.6rem;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.45rem;
+  text-align: left;
+}
+.horizon-select-options button[aria-selected='true'] { background: rgb(162 138 255 / 0.13); color: var(--color-brand-soft); }
+.horizon-select-options button:is(:hover, :focus-visible) { background: var(--color-panel-hover); outline-offset: -2px; }
+.horizon-select-options button:disabled { opacity: 0.5; }
+
+@media (min-width: 70rem) {
+  .weather-hourly { grid-auto-columns: minmax(0, 1fr); }
+}
+@media (min-width: 64rem) and (max-height: 830px) {
+  .weather-page { padding-block: 0.55rem; gap: 0.5rem; }
+  .weather-page h1 { line-height: 1.08; }
+  .weather-page .weather-now { padding-block: 0.35rem; }
+  .weather-page .weather-current-icon { width: 3rem; height: 3rem; }
+  .weather-page .weather-hourly { padding-block: 0.24rem; }
+  .weather-page .weather-hour { gap: 0.08rem; }
+  .weather-page .weather-hour svg { width: 1.05rem; height: 1.05rem; }
+  .weather-page .weather-forecast-row { padding-block: 0.12rem; }
+  .weather-page .weather-reading { gap: 0.1rem; padding-block: 0.22rem; }
+  .weather-page .weather-reading p { line-height: 1.15; }
+}

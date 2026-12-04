@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { api, type FamilyNote } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { getQueryData, setQueryData, useQuery } from '../lib/query';
@@ -62,7 +62,7 @@ function PenColorWheel({ onColor, onClose }: { onColor: (color: string) => void;
 
 function DrawingCanvas({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [strokes, setStrokes] = useState<Stroke[]>(() => parseStrokes(value));
+  const strokes = useMemo(() => parseStrokes(value), [value]);
   const [color, setColor] = useState(colors[0]);
   const [eraser, setEraser] = useState(false);
   const [eraserSize, setEraserSize] = useState(28);
@@ -117,7 +117,6 @@ function DrawingCanvas({ value, onChange }: { value: string; onChange: (value: s
     active.current.points.push(pointFor(event));
     const next = [...strokes, active.current];
     active.current = null;
-    setStrokes(next);
     onChange(JSON.stringify(next));
   };
 
@@ -128,7 +127,7 @@ function DrawingCanvas({ value, onChange }: { value: string; onChange: (value: s
         <button onClick={() => { setEraser(true); setPickerOpen(false); }} aria-label="Eraser" aria-pressed={eraser} className={`flex size-9 shrink-0 items-center justify-center rounded-control ${eraser ? 'bg-brand/20 text-brand-soft' : 'text-ink-muted'}`}>
           <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m7 21-4-4a2 2 0 0 1 0-2.8L13.2 4a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8L9.8 21Z" /><path d="m6.5 10.5 7 7M7 21h10" /></svg>
         </button>
-        <button onClick={() => { const next = strokes.slice(0, -1); setStrokes(next); onChange(JSON.stringify(next)); }} aria-label="Undo" className="flex size-9 shrink-0 items-center justify-center rounded-control text-xl text-ink-muted">↶</button>
+        <button onClick={() => { const next = strokes.slice(0, -1); onChange(JSON.stringify(next)); }} aria-label="Undo" className="flex size-9 shrink-0 items-center justify-center rounded-control text-xl text-ink-muted">↶</button>
         <div className="flex shrink-0 flex-col items-center gap-1 py-1">
           <span className="text-[10px] text-ink-muted">{eraser ? 'Eraser' : 'Pen'} size</span>
           <input key={eraser ? 'eraser-size' : 'pen-size'} aria-label={eraser ? 'Eraser size' : 'Pen size'} type="range" min={eraser ? 8 : 1} max={eraser ? 64 : 24} value={eraser ? eraserSize : penSize} onChange={(event) => (eraser ? setEraserSize : setPenSize)(Number(event.target.value))} className="h-14 w-5 cursor-pointer accent-brand" style={{ writingMode: 'vertical-lr', direction: 'rtl' }} />
@@ -190,15 +189,18 @@ export function Notes() {
   const { user, hasPermission } = useAuth();
   const memberId = user?.memberId ?? '';
   const notesKey = memberId ? `/api/notes:${memberId}` : null;
-  const { data: notes = [], error, loading } = useQuery<FamilyNote[]>(notesKey, () => api.get('/api/notes'), { staleTime: 10_000 });
-  const [draft, setDraft] = useState(() => emptyNote(memberId));
+  const { data: notes = [], error, loading } = useQuery<FamilyNote[]>(notesKey, () => api.get('/api/notes'), { staleTime: 10_000, refetchInterval: 30_000 });
+  const [localDraft, setDraft] = useState(() => emptyNote(memberId));
   const [filter, setFilter] = useState<Filter>('all');
   const [editorRevision, setEditorRevision] = useState(0);
   const [mode, setMode] = useState<'draw' | 'type'>('draw');
   const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [editorOpen, setEditorOpen] = useState(true);
   const [notice, setNotice] = useState('');
   const [saveError, setSaveError] = useState('');
+  const savedDraft = !dirty && !saving && localDraft.id ? notes.find(note => note.id === localDraft.id) : undefined;
+  const draft = savedDraft ?? localDraft;
   const canEdit = hasPermission('notes.edit');
   const canSave = Boolean(draft.id || draft.title.trim() || draft.content.trim() || (draft.drawing && draft.drawing !== '[]'));
   const visible = notes.filter((note) => filter === 'archived' ? note.archived : !note.archived && (filter !== 'pinned' || note.pinned));
@@ -210,6 +212,7 @@ export function Notes() {
 
   function select(note: FamilyNote) {
     setDraft(note);
+    setDirty(false);
     setMode(note.drawing && note.drawing !== '[]' ? 'draw' : 'type');
     setEditorOpen(true);
     resetMessages();
@@ -217,6 +220,7 @@ export function Notes() {
 
   function create() {
     setDraft(emptyNote(memberId));
+    setDirty(false);
     setEditorRevision((revision) => revision + 1);
     setMode('draw');
     setEditorOpen(true);
@@ -224,7 +228,8 @@ export function Notes() {
   }
 
   function updateDraft(changes: Partial<FamilyNote>) {
-    setDraft((current) => ({ ...current, ...changes }));
+    setDraft({ ...draft, ...changes });
+    setDirty(true);
     resetMessages();
   }
 
@@ -241,8 +246,9 @@ export function Notes() {
       updated.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
       setQueryData(notesKey, updated);
       setDraft(saved);
+      setDirty(false);
       setFilter(saved.archived ? 'archived' : filter === 'pinned' && saved.pinned ? 'pinned' : 'all');
-      setNotice(saved.archived ? 'Saved to Archive' : 'Saved');
+      setNotice(saved.archived ? 'Saved to Archive' : 'Saved to your account');
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Could not save note.');
     } finally {
@@ -268,12 +274,14 @@ export function Notes() {
 
   return (
     <div className="flex h-full min-h-[24rem] flex-col gap-2 p-2 sm:px-[var(--page-gutter)]">
-      <header className="horizon-page-header flex shrink-0 items-center justify-between gap-2 pb-2">
-        <h1 className="text-xl font-bold text-ink">Notes</h1>
-        {canEdit && <button type="button" disabled={saving} onClick={create} className="min-h-10 rounded-control bg-brand-strong px-3 text-sm font-semibold text-white">+ New note</button>}
-      </header>
+      <h1 className="sr-only">Notes</h1>
       <div className="grid min-h-0 flex-1 gap-2 md:grid-cols-[clamp(10rem,18vw,14rem)_minmax(0,1fr)]">
         <aside className={`${editorOpen ? 'hidden md:flex' : 'flex'} min-h-0 flex-col rounded-control border border-border-subtle bg-panel p-2`}>
+          <div className="mb-2 flex items-center justify-between gap-2 px-1">
+            <h2 className="font-semibold text-ink">Notes</h2>
+            <span className="text-xs text-ink-muted">Private to {user?.name}</span>
+            {canEdit && <button type="button" disabled={saving} onClick={create} className="min-h-10 rounded-control border border-brand/35 bg-brand/10 px-2 text-xs font-semibold text-brand-soft md:hidden">＋ New note</button>}
+          </div>
           <div className="mb-2 flex flex-wrap gap-1" role="group" aria-label="Notes filter">
             {(['all', 'pinned', 'archived'] as const).map((item) => <button type="button" key={item} aria-pressed={filter === item} onClick={() => setFilter(item)} className={`min-h-8 rounded-lg px-2 text-xs font-semibold capitalize ${filter === item ? 'bg-brand/15 text-brand-soft' : 'text-ink-muted'}`}>{item}</button>)}
           </div>
@@ -291,10 +299,11 @@ export function Notes() {
         <section className={`${editorOpen ? 'flex' : 'hidden md:flex'} min-h-0 flex-col overflow-hidden rounded-control border border-border-subtle bg-panel`} aria-label="Note editor">
           <div className="flex shrink-0 items-center gap-1 border-b border-border-subtle p-1.5 sm:gap-2">
             <button type="button" onClick={() => setEditorOpen(false)} aria-label="Show notes list" className="grid size-10 shrink-0 place-items-center rounded-control text-xl text-ink-muted md:hidden">←</button>
-            <input value={draft.title} aria-label="Note title" disabled={!canEdit || saving} onChange={(event) => updateDraft({ title: event.target.value })} placeholder="Untitled note" className="min-w-0 flex-1 bg-transparent px-1 text-base font-semibold text-ink outline-none placeholder:text-ink-faint" />
+            <input value={draft.title} aria-label="Note title" disabled={!canEdit || saving} onChange={(event) => updateDraft({ title: event.target.value })} placeholder="Note title" maxLength={160} className="min-h-10 min-w-0 flex-1 rounded-control border border-border-subtle bg-canvas/45 px-2 text-base font-semibold text-ink placeholder:text-ink-muted" />
             <div className="flex rounded-control bg-panel-hover p-0.5">
               {(['draw', 'type'] as const).map((item) => <button type="button" key={item} aria-pressed={mode === item} onClick={() => setMode(item)} className={`min-h-8 rounded-lg px-2 text-xs font-semibold capitalize ${mode === item ? 'bg-panel-raised text-ink' : 'text-ink-muted'}`}>{item}</button>)}
             </div>
+            {canEdit && <button type="button" disabled={saving} onClick={create} aria-label="New note" className="min-h-10 shrink-0 rounded-control border border-brand/35 bg-brand/10 px-2 text-sm font-semibold text-brand-soft hover:bg-brand/20"><span aria-hidden="true">＋</span><span className="hidden sm:inline"> New note</span></button>}
           </div>
           {mode === 'draw' ? (
             <div className={`flex min-h-0 flex-1 ${!canEdit || saving ? 'pointer-events-none' : ''}`} inert={!canEdit || saving}>

@@ -75,6 +75,17 @@ func TestFamilyBoardRequiresAuthAndKeepsNotesPrivate(t *testing.T) {
 		t.Fatalf("populated list = %#v, err=%v", ownerNotes, err)
 	}
 
+	token, err := auth.CreateSession(database, "test-secret", note.CreatedBy, "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondDevice := &http.Cookie{Name: "session", Value: token}
+	secondList := boardRequest(t, router, secondDevice, http.MethodGet, "/api/notes", nil)
+	var synced []FamilyNote
+	if secondList.Code != http.StatusOK || json.Unmarshal(secondList.Body.Bytes(), &synced) != nil || len(synced) != 1 || synced[0].ID != note.ID || synced[0].Title != note.Title {
+		t.Fatalf("same account on second device did not find the saved note: %d %s", secondList.Code, secondList.Body.String())
+	}
+
 	for _, viewer := range []*http.Cookie{b, sameFamily} {
 		list := boardRequest(t, router, viewer, http.MethodGet, "/api/notes", nil)
 		var notes []FamilyNote

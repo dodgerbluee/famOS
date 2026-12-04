@@ -8,7 +8,7 @@ import { isRecurringTaskUpcoming, taskDateKey, taskDeadlineWindow } from '../lib
 import { invalidateQueriesWithPrefix, useQuery } from '../lib/query';
 import { formatDate, getDateKey, useTimezone } from '../lib/timezone';
 
-const taskViews = [{ value: 'one-time', label: 'One-time' }, { value: 'recurring', label: 'Recurring' }] as const;
+const taskViews = [{ value: 'recurring', label: 'Recurring' }, { value: 'one-time', label: 'One-time' }] as const;
 
 export function Tasks() {
   const { user, hasPermission } = useAuth();
@@ -170,7 +170,7 @@ export function Tasks() {
           </div>
           <label className="block text-sm text-ink-muted">
             Repeats
-            <Select value={repeat} onChange={(event) => setRepeat(event.target.value)} className="mt-1 block w-full rounded-control border border-border-subtle bg-panel-raised px-3 py-2 text-ink">
+            <Select value={repeat} onValueChange={(value) => setRepeat(value)} className="mt-1 block w-full rounded-control border border-border-subtle bg-panel-raised px-3 py-2 text-ink">
               <option value="none">Never</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
             </Select>
           </label>
@@ -198,12 +198,12 @@ export function Tasks() {
         )}
 
         {upcoming.length > 0 && (
-          <section>
-            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-text-dim">Upcoming</h2>
-            <div className="space-y-2">
+          <details>
+            <summary className="cursor-pointer rounded-control border border-border-subtle bg-panel px-3 py-2 text-sm font-semibold text-ink-muted">Upcoming recurring tasks ({upcoming.length})</summary>
+            <div className="mt-2 space-y-2">
               {upcoming.map((task) => <TaskRow key={task.id} task={task} onToggle={handleToggle} />)}
             </div>
-          </section>
+          </details>
         )}
 
         {completed.length > 0 && (
