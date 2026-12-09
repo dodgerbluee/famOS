@@ -21,6 +21,7 @@ type Scheduler struct {
 	engine      *ai.Engine
 	batch       *service.BatchService
 	chorePoller *service.ChorePollerService
+	chores      *service.ChoreTemplateService
 	activity    *service.ActivityService
 	db          *db.DB
 	broadcast   BroadcastFunc
@@ -34,6 +35,7 @@ func NewScheduler(
 	engine *ai.Engine,
 	batch *service.BatchService,
 	chorePoller *service.ChorePollerService,
+	chores *service.ChoreTemplateService,
 	activity *service.ActivityService,
 	database *db.DB,
 	broadcast BroadcastFunc,
@@ -46,6 +48,7 @@ func NewScheduler(
 		engine:      engine,
 		batch:       batch,
 		chorePoller: chorePoller,
+		chores:      chores,
 		activity:    activity,
 		db:          database,
 		broadcast:   broadcast,
@@ -117,7 +120,21 @@ func (s *Scheduler) runCalendarSync(ctx context.Context) {
 	}
 }
 
+func (s *Scheduler) reconcileChores(ctx context.Context) {
+	if s.chores == nil {
+		return
+	}
+	changed, err := s.chores.ReconcileSchedules(ctx)
+	if err != nil {
+		log.Printf("chore schedule reconciliation: %v", err)
+	}
+	if changed {
+		s.broadcast("chore_templates_updated", nil)
+	}
+}
+
 func (s *Scheduler) runChorePoller(ctx context.Context) {
+	s.reconcileChores(ctx)
 	if err := s.chorePoller.Poll(ctx); err != nil {
 		log.Printf("initial chore poller error: %v", err)
 	}
@@ -134,6 +151,7 @@ func (s *Scheduler) runChorePoller(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			s.reconcileChores(ctx)
 			if err := s.chorePoller.Poll(ctx); err != nil {
 				log.Printf("chore poller error: %v", err)
 			}
