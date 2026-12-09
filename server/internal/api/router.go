@@ -281,6 +281,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequirePermission("chores.complete")).Post("/api/chores/{id}/uncomplete", choresHandler.Uncomplete)
 
 		// Chore templates
+		r.With(auth.RequirePermission("chores.manage")).Get("/api/chore-templates/history", choreTemplatesHandler.History)
 		r.With(auth.RequirePermission("chores.manage")).Post("/api/chore-templates", choreTemplatesHandler.Create)
 		r.With(auth.RequirePermission("chores.manage")).Put("/api/chore-templates/{id}", choreTemplatesHandler.Update)
 		r.With(auth.RequirePermission("chores.manage")).Delete("/api/chore-templates/{id}", choreTemplatesHandler.Delete)

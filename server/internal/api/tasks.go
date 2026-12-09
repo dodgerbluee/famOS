@@ -259,6 +259,17 @@ func (h *TasksHandler) Complete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if role == "kid" && !task.Recurring {
+		_, err := h.db.ExecContext(r.Context(), `INSERT INTO chore_occurrence_completions (member_id, task_id, date_key, completed_at)
+			VALUES (?, ?, ?, ?) ON CONFLICT(member_id, task_id, date_key) DO UPDATE SET completed_at = excluded.completed_at`,
+			memberID, task.ID, dateKey, now.Format(time.RFC3339Nano))
+		if err != nil {
+			_, _ = h.vikunja.SetTaskDone(r.Context(), *task, false, task.Schedule())
+			writeError(w, http.StatusInternalServerError, "failed to save chore completion")
+			return
+		}
+	}
+
 	_ = h.activity.RecordCompletion(user.FamilyID, memberID, kind, dateKey)
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "completed"})
@@ -326,9 +337,24 @@ func (h *TasksHandler) Uncomplete(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "failed to uncomplete task")
 			return
 		}
+		var historyErr error
 		if undoOccurrence {
-			_ = service.RemoveRecurringCompletion(h.db, memberID, task.ID)
+			historyErr = service.RemoveRecurringCompletion(h.db, memberID, task.ID)
+		} else if role == "kid" && !task.Recurring {
+			historyDate := dateKey
+			if task.DueDate == "" {
+				if doneAt, err := time.Parse(time.RFC3339, task.DoneAt); err == nil {
+					historyDate = doneAt.In(h.loc).Format(time.DateOnly)
+				}
+			}
+			_, historyErr = h.db.ExecContext(r.Context(), `DELETE FROM chore_occurrence_completions
+				WHERE member_id = ? AND task_id = ? AND date_key = ?`, memberID, task.ID, historyDate)
 		}
+		if historyErr != nil {
+			writeError(w, http.StatusInternalServerError, "failed to update chore history")
+			return
+		}
+
 		kind := "task"
 		if role == "kid" {
 			kind = "chore"
