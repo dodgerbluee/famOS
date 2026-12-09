@@ -44,6 +44,7 @@ type VikunjaTask struct {
 	Title       string          `json:"title"`
 	Description string          `json:"description,omitempty"`
 	Done        bool            `json:"done"`
+	DoneAt      string          `json:"-"`
 	Recurring   bool            `json:"recurring,omitempty"`
 	RepeatAfter int64           `json:"-"`
 	RepeatMode  int             `json:"-"`
@@ -254,6 +255,7 @@ func apiTaskToTask(t vikunjaAPITaskWithLabels) VikunjaTask {
 		Title:       t.Title,
 		Description: t.Description,
 		Done:        t.Done,
+		DoneAt:      t.DoneAt,
 		Recurring:   t.RepeatAfter > 0 || t.RepeatMode == VikunjaMonthlyRepeatMode,
 		RepeatAfter: t.RepeatAfter,
 		RepeatMode:  t.RepeatMode,

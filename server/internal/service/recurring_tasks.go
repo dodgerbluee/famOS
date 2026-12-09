@@ -36,9 +36,13 @@ func (c RecurringCompletion) StillCurrent(task VikunjaTask, today string) bool {
 }
 
 func (c RecurringCompletion) ChoreSchedule(task VikunjaTask, loc *time.Location) VikunjaTask {
-	if task.DueDate == "" && task.StartDate == "" {
+	task = NormalizeChoreRepeat(task)
+	if task.DueDate != c.Next.Due || task.StartDate != c.Next.Start {
+		return task
+	}
+	if (task.DueDate == "" && task.StartDate == "") || fixedCalendarInterval(task) > 0 {
 		if next, err := time.ParseInLocation(time.DateOnly, c.NextDateKey, loc); err == nil {
-			task.StartDate = next.Format(time.RFC3339)
+			task.DueDate = next.Format(time.RFC3339)
 		}
 	}
 	return task
@@ -79,6 +83,11 @@ func SaveRecurringCompletion(database *db.DB, memberID string, before, after Vik
 	if err != nil || (kid && next.In(now.Location()).Format(time.DateOnly) <= dateKey) {
 		next = advanceRecurringDate(now, before)
 	}
+	if interval := fixedCalendarInterval(NormalizeChoreRepeat(before)); kid && interval > 0 {
+		if occurrence, err := time.ParseInLocation(time.DateOnly, dateKey, now.Location()); err == nil {
+			next = occurrence.AddDate(0, 0, interval)
+		}
+	}
 	nextKey := next.In(now.Location()).Format(time.DateOnly)
 	original, err := json.Marshal(before.Schedule())
 	if err != nil {
@@ -88,18 +97,47 @@ func SaveRecurringCompletion(database *db.DB, memberID string, before, after Vik
 	if err != nil {
 		return err
 	}
-	_, err = database.Exec(`INSERT INTO recurring_task_completions
+	tx, err := database.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`INSERT INTO recurring_task_completions
 		(member_id, project_id, task_id, date_key, original_schedule, next_schedule, next_date_key)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(member_id, task_id) DO UPDATE SET project_id = excluded.project_id, date_key = excluded.date_key,
 		original_schedule = excluded.original_schedule, next_schedule = excluded.next_schedule, next_date_key = excluded.next_date_key`,
 		memberID, before.ProjectID, before.ID, dateKey, original, updated, nextKey)
-	return err
+	if err != nil {
+		return err
+	}
+	if kid {
+		_, err = tx.Exec(`INSERT OR IGNORE INTO chore_occurrence_completions (member_id, task_id, date_key, completed_at) VALUES (?, ?, ?, ?)`,
+			memberID, before.ID, dateKey, now.Format(time.RFC3339Nano))
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func RemoveRecurringCompletion(database *db.DB, memberID string, taskID int64) error {
-	_, err := database.Exec(`DELETE FROM recurring_task_completions WHERE member_id = ? AND task_id = ?`, memberID, taskID)
-	return err
+	tx, err := database.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`DELETE FROM chore_occurrence_completions
+		WHERE member_id = ? AND task_id = ? AND date_key = (
+			SELECT date_key FROM recurring_task_completions WHERE member_id = ? AND task_id = ?
+		)`, memberID, taskID, memberID, taskID)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM recurring_task_completions WHERE member_id = ? AND task_id = ?`, memberID, taskID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func advanceRecurringDate(date time.Time, task VikunjaTask) time.Time {
@@ -132,9 +170,40 @@ func ChoreDayKey(task VikunjaTask, now time.Time) string {
 		}
 	}
 	if task.DueDate == "" && task.StartDate == "" {
+		normalized := NormalizeChoreRepeat(task)
+		if _, err := time.Parse(time.RFC3339, task.CreatedAt); err == nil && task.Recurring &&
+			(task.RepeatMode == VikunjaMonthlyRepeatMode || fixedCalendarInterval(normalized) > 1) {
+			return ""
+		}
 		return now.Format(time.DateOnly)
 	}
 	return ""
+}
+
+func fixedCalendarInterval(task VikunjaTask) int {
+	if task.RepeatMode == 0 && task.RepeatAfter > 0 && task.RepeatAfter%86400 == 0 {
+		return int(task.RepeatAfter / 86400)
+	}
+	return 0
+}
+
+func taskPreviouslyDueOn(task VikunjaTask, day time.Time) bool {
+	interval := fixedCalendarInterval(NormalizeChoreRepeat(task))
+	created, err := time.Parse(time.RFC3339, task.CreatedAt)
+	if interval == 0 || task.Done || err != nil || day.Format(time.DateOnly) < created.In(day.Location()).Format(time.DateOnly) {
+		return false
+	}
+	anchor := task.DueDate
+	if anchor == "" {
+		anchor = task.StartDate
+	}
+	due, err := time.Parse(time.RFC3339, anchor)
+	if err != nil {
+		return false
+	}
+	dueDay, _ := time.Parse(time.DateOnly, due.In(day.Location()).Format(time.DateOnly))
+	target, _ := time.Parse(time.DateOnly, day.Format(time.DateOnly))
+	return target.Before(dueDay) && (dueDay.Unix()-target.Unix())/86400%int64(interval) == 0
 }
 
 func taskDueOn(task VikunjaTask, day time.Time) bool {
@@ -142,6 +211,10 @@ func taskDueOn(task VikunjaTask, day time.Time) bool {
 	anchor := task.DueDate
 	if anchor == "" && task.Recurring {
 		anchor = task.StartDate
+	}
+	if anchor == "" && !task.Done && task.Recurring &&
+		(task.RepeatMode == VikunjaMonthlyRepeatMode || fixedCalendarInterval(task) > 1) {
+		anchor = task.CreatedAt
 	}
 	due, err := time.Parse(time.RFC3339, anchor)
 	if err != nil {

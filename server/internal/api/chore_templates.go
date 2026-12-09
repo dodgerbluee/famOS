@@ -39,6 +39,31 @@ func (h *ChoreTemplatesHandler) List(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, templates)
 }
 
+func (h *ChoreTemplatesHandler) History(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	var end time.Time
+	if value := r.URL.Query().Get("end"); value != "" {
+		var err error
+		end, err = h.svc.ParseDay(value)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid history end date")
+			return
+		}
+	}
+	result, err := h.svc.ChoreHistory(r.Context(), user.FamilyID, r.URL.Query().Get("id"), end)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "chore not found")
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load chore history")
+	} else {
+		writeJSON(w, http.StatusOK, result)
+	}
+}
+
 func (h *ChoreTemplatesHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req service.CreateTemplateRequest
 	if err := readJSON(r, &req); err != nil {

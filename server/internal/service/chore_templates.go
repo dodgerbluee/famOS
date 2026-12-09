@@ -118,25 +118,33 @@ func (s *ChoreTemplateService) CreateTemplate(ctx context.Context, req CreateTem
 		return nil, err
 	}
 
-	_, err = s.db.Exec(`
-		INSERT INTO chore_templates (id, title, icon, recurrence, reward_amount, is_shared, assigned_members, vikunja_label)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	`, id, req.Title, req.Icon, req.Recurrence, req.RewardAmount, isShared, string(membersJSON), label)
-	if err != nil {
-		return nil, fmt.Errorf("insert chore template: %w", err)
-	}
-
 	repeatAfter := recurrenceToRepeatAfter(req.Recurrence)
 	now := time.Now().In(s.loc)
 	dueDate := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, s.loc).Format(time.RFC3339)
 
+	taskIDs := make(map[string]int64, len(projects))
+	saved := false
+	defer func() {
+		if saved || len(taskIDs) == 0 {
+			return
+		}
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+		defer cancel()
+		for _, taskID := range taskIDs {
+			_ = s.vikunja.DeleteTask(cleanup, taskID)
+		}
+	}()
+
 	for _, memberID := range req.AssignedMembers {
+		if _, exists := taskIDs[memberID]; exists {
+			continue
+		}
 		labels := []string{label}
 		if isShared {
 			labels = append(labels, "shared")
 		}
 
-		_, err = s.vikunja.CreateTask(ctx, CreateTaskParams{
+		taskID, err := s.vikunja.CreateTask(ctx, CreateTaskParams{
 			ProjectID:   projects[memberID],
 			Title:       req.Title,
 			RepeatAfter: repeatAfter,
@@ -146,7 +154,32 @@ func (s *ChoreTemplateService) CreateTemplate(ctx context.Context, req CreateTem
 		if err != nil {
 			return nil, fmt.Errorf("create vikunja task for member %s: %w", memberID, err)
 		}
+		taskIDs[memberID] = taskID
 	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO chore_templates (id, title, icon, recurrence, reward_amount, is_shared, assigned_members, vikunja_label)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, id, req.Title, req.Icon, req.Recurrence, req.RewardAmount, isShared, string(membersJSON), label)
+	if err != nil {
+		return nil, fmt.Errorf("insert chore template: %w", err)
+	}
+
+	for memberID, taskID := range taskIDs {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO chore_template_tasks (template_id, member_id, vikunja_task_id)
+			VALUES (?, ?, ?)`, id, memberID, taskID); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	saved = true
 
 	return &ChoreTemplate{
 		ID:              id,
@@ -162,10 +195,20 @@ func (s *ChoreTemplateService) CreateTemplate(ctx context.Context, req CreateTem
 }
 
 func (s *ChoreTemplateService) ListTemplates() ([]ChoreTemplate, error) {
+	return s.listTemplates("", false)
+}
+
+func (s *ChoreTemplateService) listTemplates(familyID string, includeArchived bool) ([]ChoreTemplate, error) {
 	rows, err := s.db.Query(`
 		SELECT id, title, icon, recurrence, reward_amount, is_shared, assigned_members, vikunja_label, active, created_at
-		FROM chore_templates WHERE active = TRUE ORDER BY created_at
-	`)
+		FROM chore_templates
+		WHERE (? OR active = TRUE) AND (? = '' OR EXISTS (
+			SELECT 1 FROM json_each(assigned_members) assigned
+			JOIN family_members member ON member.id = assigned.value
+			WHERE member.family_id = ?
+		))
+		ORDER BY created_at
+	`, includeArchived, familyID, familyID)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +230,28 @@ func (s *ChoreTemplateService) ListTemplates() ([]ChoreTemplate, error) {
 	if templates == nil {
 		templates = []ChoreTemplate{}
 	}
-	return templates, nil
+	return templates, rows.Err()
+}
+
+func (s *ChoreTemplateService) templateTaskLinks() (map[string]map[string]int64, error) {
+	rows, err := s.db.Query(`SELECT template_id, member_id, vikunja_task_id FROM chore_template_tasks`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	links := map[string]map[string]int64{}
+	for rows.Next() {
+		var templateID, memberID string
+		var taskID int64
+		if err := rows.Scan(&templateID, &memberID, &taskID); err != nil {
+			return nil, err
+		}
+		if links[templateID] == nil {
+			links[templateID] = map[string]int64{}
+		}
+		links[templateID][memberID] = taskID
+	}
+	return links, rows.Err()
 }
 
 func (s *ChoreTemplateService) ListTemplatesWithStatus(ctx context.Context) ([]ChoreTemplateWithStatus, error) {
@@ -204,18 +268,57 @@ func (s *ChoreTemplateService) ListTemplatesForDay(ctx context.Context, day time
 		return nil, err
 	}
 
+	links, err := s.templateTaskLinks()
+	if err != nil {
+		return nil, err
+	}
+	linkedIDs := map[int64]bool{}
+	for _, members := range links {
+		for _, taskID := range members {
+			linkedIDs[taskID] = true
+		}
+	}
+
 	memberProjects := make(map[string]int64)
 	projectTasks := make(map[int64][]VikunjaTask)
 	now := time.Now().In(s.loc)
-	preview := !day.IsZero() && day.Format(time.DateOnly) != now.Format(time.DateOnly)
-	if !preview {
+	if day.IsZero() {
 		day = now
+	}
+	day = day.In(s.loc)
+	dayKey := day.Format(time.DateOnly)
+	today := now.Format(time.DateOnly)
+	preview := dayKey != today
+	history := map[string]map[int64]bool{}
+	if dayKey < today {
+		rows, err := s.db.QueryContext(ctx, `SELECT member_id, task_id FROM chore_occurrence_completions WHERE date_key = ?`, dayKey)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var memberID string
+			var taskID int64
+			if err := rows.Scan(&memberID, &taskID); err != nil {
+				return nil, err
+			}
+			if history[memberID] == nil {
+				history[memberID] = map[int64]bool{}
+			}
+			history[memberID][taskID] = true
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 	}
 	completions := make(map[string]map[int64]RecurringCompletion)
 	status := func(memberID string, task VikunjaTask) (bool, bool, error) {
+		if history[memberID][task.ID] {
+			return true, true, nil
+		}
 		if !task.Recurring {
 			if preview {
-				return taskDueOn(task, day), task.Done, nil
+				return taskDueOn(task, day), dayKey < today && task.Done, nil
 			}
 			return taskVisibleOnChores(task, now, s.loc), task.Done, nil
 		}
@@ -227,23 +330,21 @@ func (s *ChoreTemplateService) ListTemplatesForDay(ctx context.Context, day time
 			completions[memberID] = saved
 		}
 		if completion, ok := completions[memberID][task.ID]; ok {
-			dayKey := day.Format(time.DateOnly)
 			if completion.DateKey == dayKey && completion.StillCurrent(task, dayKey) {
 				return true, true, nil
 			}
-			if !preview && ChoreDayKey(task, now) == "" && completion.StillCurrent(task, dayKey) {
-				if original, err := time.Parse(time.RFC3339, completion.Original.Due); err == nil {
-					original = original.In(s.loc)
-					graceEnds := time.Date(original.Year(), original.Month(), original.Day()+1, 3, 0, 0, 0, s.loc)
-					if now.Before(graceEnds) {
-						return true, true, nil
-					}
-				}
+			effective := completion.ChoreSchedule(task, s.loc)
+			if !preview && now.Hour() < 3 && completion.DateKey == now.AddDate(0, 0, -1).Format(time.DateOnly) &&
+				ChoreDayKey(effective, now) == "" && completion.StillCurrent(task, dayKey) {
+				return true, true, nil
 			}
-			task = completion.ChoreSchedule(task, s.loc)
+			task = effective
 		}
 		if preview {
-			return taskDueOn(task, day), task.Done, nil
+			if created, err := time.Parse(time.RFC3339, task.CreatedAt); err == nil && dayKey < created.In(s.loc).Format(time.DateOnly) {
+				return false, false, nil
+			}
+			return taskDueOn(task, day) || (dayKey < today && taskPreviouslyDueOn(task, day)), dayKey < today && task.Done, nil
 		}
 		return ChoreDayKey(task, now) != "", task.Done, nil
 	}
@@ -260,7 +361,10 @@ func (s *ChoreTemplateService) ListTemplatesForDay(ctx context.Context, day time
 		for _, memberID := range tmpl.AssignedMembers {
 			if _, ok := memberProjects[memberID]; !ok {
 				var pid int64
-				s.db.QueryRow(`SELECT vikunja_project_id FROM family_members WHERE id = ? AND chores_enabled = TRUE`, memberID).Scan(&pid)
+				err := s.db.QueryRowContext(ctx, `SELECT COALESCE(vikunja_project_id, 0) FROM family_members WHERE id = ? AND chores_enabled = TRUE`, memberID).Scan(&pid)
+				if err != nil && err != sql.ErrNoRows {
+					return nil, err
+				}
 				memberProjects[memberID] = pid
 			}
 			projectID := memberProjects[memberID]
@@ -268,8 +372,16 @@ func (s *ChoreTemplateService) ListTemplatesForDay(ctx context.Context, day time
 				continue
 			}
 
-			for _, task := range s.loadProjectTasks(ctx, projectTasks, projectID) {
-				if !taskMatchesTemplate(task, tmpl.ID, tmpl.VikunjaLabel) {
+			tasks, err := s.loadProjectTasks(ctx, projectTasks, projectID)
+			if err != nil {
+				return nil, err
+			}
+			linkedID := links[tmpl.ID][memberID]
+			linkedTaskPresent := linkedID != 0 && slices.ContainsFunc(tasks, func(task VikunjaTask) bool {
+				return task.ID == linkedID
+			})
+			for _, task := range tasks {
+				if task.ID != linkedID && (linkedTaskPresent || !taskMatchesTemplate(task, tmpl.ID, tmpl.VikunjaLabel)) {
 					continue
 				}
 				visible, done, err := status(memberID, task)
@@ -301,7 +413,7 @@ func (s *ChoreTemplateService) ListTemplatesForDay(ctx context.Context, day time
 		}
 	}
 
-	adHoc, err := s.adHocKidTasks(ctx, projectTasks, status)
+	adHoc, err := s.adHocKidTasks(ctx, projectTasks, templates, linkedIDs, status)
 	if err != nil {
 		return nil, err
 	}
@@ -313,19 +425,19 @@ func (s *ChoreTemplateService) ListTemplatesForDay(ctx context.Context, day time
 	return result, nil
 }
 
-func (s *ChoreTemplateService) loadProjectTasks(ctx context.Context, cache map[int64][]VikunjaTask, projectID int64) []VikunjaTask {
+func (s *ChoreTemplateService) loadProjectTasks(ctx context.Context, cache map[int64][]VikunjaTask, projectID int64) ([]VikunjaTask, error) {
 	if projectID == 0 {
-		return nil
+		return nil, nil
 	}
 	if tasks, ok := cache[projectID]; ok {
-		return tasks
+		return tasks, nil
 	}
 	tasks, err := s.vikunja.GetTasksForProject(ctx, projectID)
 	if err != nil {
-		tasks = []VikunjaTask{}
+		return nil, fmt.Errorf("load chores for Vikunja project %d: %w", projectID, err)
 	}
 	cache[projectID] = tasks
-	return tasks
+	return tasks, nil
 }
 
 func taskMatchesTemplate(task VikunjaTask, id, label string) bool {
@@ -394,7 +506,7 @@ func choreScheduleLabel(task VikunjaTask) string {
 	return label
 }
 
-func (s *ChoreTemplateService) adHocKidTasks(ctx context.Context, projectTasks map[int64][]VikunjaTask, status func(string, VikunjaTask) (bool, bool, error)) ([]ChoreTemplateWithStatus, error) {
+func (s *ChoreTemplateService) adHocKidTasks(ctx context.Context, projectTasks map[int64][]VikunjaTask, templates []ChoreTemplate, linkedIDs map[int64]bool, status func(string, VikunjaTask) (bool, bool, error)) ([]ChoreTemplateWithStatus, error) {
 	rows, err := s.db.Query(`
 		SELECT id, COALESCE(vikunja_project_id, 0)
 		FROM family_members
@@ -442,9 +554,13 @@ func (s *ChoreTemplateService) adHocKidTasks(ctx context.Context, projectTasks m
 	}
 	var result []ChoreTemplateWithStatus
 	for _, kid := range kids {
-		for _, task := range s.loadProjectTasks(ctx, projectTasks, kid.projectID) {
+		tasks, err := s.loadProjectTasks(ctx, projectTasks, kid.projectID)
+		if err != nil {
+			return nil, err
+		}
+		for _, task := range tasks {
 			id := fmt.Sprintf("vikunja:%d", task.ID)
-			if adopted[id] || taskHasTemplateLabel(task) {
+			if linkedIDs[task.ID] || adopted[id] || !adHocChoreAllowed(task, kid.memberID, templates) {
 				continue
 			}
 			visible, done, err := status(kid.memberID, task)
@@ -513,6 +629,26 @@ func taskHasTemplateLabel(task VikunjaTask) bool {
 	return false
 }
 
+// A cloned task in another child's project can carry the original template label.
+func adHocChoreAllowed(task VikunjaTask, memberID string, templates []ChoreTemplate) bool {
+	if !taskHasTemplateLabel(task) {
+		return true
+	}
+	if task.Done {
+		return false
+	}
+	clone := false
+	for _, template := range templates {
+		if taskHasLabel(task, template.VikunjaLabel) {
+			if slices.Contains(template.AssignedMembers, memberID) {
+				return false
+			}
+			clone = true
+		}
+	}
+	return clone
+}
+
 // Register the original Vikunja task as a managed chore the first time an
 // adult edits it. Its original task ID and completion state stay intact.
 func (s *ChoreTemplateService) adoptImportedChore(ctx context.Context, id, familyID string) error {
@@ -528,13 +664,20 @@ func (s *ChoreTemplateService) adoptImportedChore(ctx context.Context, id, famil
 	if err != nil {
 		return err
 	}
-	if task == nil || task.ProjectID <= 0 || taskHasTemplateLabel(*task) {
+	if task == nil || task.ProjectID <= 0 {
 		return sql.ErrNoRows
 	}
 	var memberID string
 	if err := s.db.QueryRowContext(ctx, `SELECT id FROM family_members
 		WHERE family_id = ? AND role = 'kid' AND chores_enabled = TRUE AND vikunja_project_id = ?`, familyID, task.ProjectID).Scan(&memberID); err != nil {
 		return err
+	}
+	templates, err := s.ListTemplates()
+	if err != nil {
+		return err
+	}
+	if !adHocChoreAllowed(*task, memberID, templates) {
+		return sql.ErrNoRows
 	}
 	members, _ := json.Marshal([]string{memberID})
 	_, err = s.db.ExecContext(ctx, `INSERT INTO chore_templates
@@ -631,6 +774,10 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 			}
 		}
 	}
+	links, err := s.templateTaskLinks()
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now().In(s.loc)
 	dueDate := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, s.loc).Format(time.RFC3339)
 	labels := []string{label}
@@ -647,7 +794,7 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 		}
 		var found bool
 		for _, task := range tasks {
-			if !taskMatchesTemplate(task, id, label) {
+			if task.ID != links[id][memberID] && !taskMatchesTemplate(task, id, label) {
 				continue
 			}
 			found = true
@@ -665,8 +812,14 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 			if repeatAfter < 0 {
 				return nil, fmt.Errorf("original recurring task is unavailable")
 			}
-			_, err := s.vikunja.CreateTask(ctx, CreateTaskParams{ProjectID: projectID, Title: req.Title, RepeatAfter: repeatAfter, DueDate: dueDate, Labels: labels})
+			taskID, err := s.vikunja.CreateTask(ctx, CreateTaskParams{ProjectID: projectID, Title: req.Title, RepeatAfter: repeatAfter, DueDate: dueDate, Labels: labels})
 			if err != nil {
+				return nil, err
+			}
+			if _, err := s.db.ExecContext(ctx, `INSERT INTO chore_template_tasks (template_id, member_id, vikunja_task_id)
+				VALUES (?, ?, ?) ON CONFLICT(template_id, member_id) DO UPDATE SET vikunja_task_id = excluded.vikunja_task_id`,
+				id, memberID, taskID); err != nil {
+				_ = s.vikunja.DeleteTask(context.WithoutCancel(ctx), taskID)
 				return nil, err
 			}
 		}
@@ -680,7 +833,7 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 			return nil, err
 		}
 		for _, task := range tasks {
-			if taskMatchesTemplate(task, id, label) && !task.Done {
+			if (task.ID == links[id][memberID] || taskMatchesTemplate(task, id, label)) && !task.Done {
 				if err := s.vikunja.DeleteTask(ctx, task.ID); err != nil {
 					return nil, err
 				}
