@@ -58,11 +58,15 @@ func (s *ChorePollerService) Poll(ctx context.Context) error {
 		}
 
 		for _, task := range tasks {
-			templateID := ""
-			for _, label := range task.Labels {
-				if strings.HasPrefix(label, "template:") {
-					templateID = strings.TrimPrefix(label, "template:")
-					break
+			var templateID string
+			err := s.db.QueryRowContext(ctx, `SELECT template_id FROM chore_template_tasks
+				WHERE member_id = ? AND vikunja_task_id = ?`, kid.memberID, task.ID).Scan(&templateID)
+			if err != nil {
+				for _, label := range task.Labels {
+					if strings.HasPrefix(label, "template:") {
+						templateID = strings.TrimPrefix(label, "template:")
+						break
+					}
 				}
 			}
 			if templateID == "" {
@@ -76,7 +80,8 @@ func (s *ChorePollerService) Poll(ctx context.Context) error {
 			}
 
 			var rewardAmount int
-			err := s.db.QueryRow(`SELECT reward_amount FROM chore_templates WHERE id = ? AND active = TRUE`, templateID).Scan(&rewardAmount)
+			err = s.db.QueryRow(`SELECT reward_amount FROM chore_templates WHERE id = ? AND active = TRUE
+				AND EXISTS (SELECT 1 FROM json_each(assigned_members) WHERE value = ?)`, templateID, kid.memberID).Scan(&rewardAmount)
 			if err != nil {
 				continue
 			}

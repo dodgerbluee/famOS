@@ -23,6 +23,7 @@ const Homelab = lazy(() => import('./pages/Homelab').then((m) => ({ default: m.H
 const Weather = lazy(() => import('./pages/Weather').then((m) => ({ default: m.Weather })));
 const BatchProcesses = lazy(() => import('./pages/BatchProcesses').then((m) => ({ default: m.BatchProcesses })));
 const Chores = lazy(() => import('./pages/Chores').then((m) => ({ default: m.Chores })));
+const ChoreManagement = lazy(() => import('./pages/ChoreManagement').then(m => ({ default: m.ChoreManagement })));
 const Tasks = lazy(() => import('./pages/Tasks').then((m) => ({ default: m.Tasks })));
 const Activity = lazy(() => import('./pages/Activity').then((m) => ({ default: m.Activity })));
 const Notes = lazy(() => import('./pages/Notes').then((m) => ({ default: m.Notes })));
@@ -179,6 +180,7 @@ export default function App() {
                 <Route path="/homelab" element={<Homelab />} />
                 <Route path="/chores" element={<Chores />} />
                 <Route path="/tasks" element={<Tasks />} />
+                <Route path="/chores/manage" element={<ChoreManagement />} />
                 <Route path="/chores/activity" element={<Activity key="chores" kind="chore" />} />
                 <Route path="/tasks/activity" element={<Activity key="tasks" kind="task" />} />
                 <Route path="/activity" element={<Navigate to="/chores/activity" replace />} />

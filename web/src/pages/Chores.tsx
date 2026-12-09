@@ -18,15 +18,16 @@ export function Chores() {
   const timezone = useTimezone();
   const today = getDateKey(new Date(), timezone);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  const preview = selectedDay !== null && selectedDay > today;
+  const preview = selectedDay !== null && selectedDay !== today;
   const day = fromDateKey(preview ? selectedDay : today, timezone);
-  const canEdit = !preview && user?.role !== 'kiosk' && hasPermission('chores.manage');
+  const canManage = user?.role !== 'kiosk' && hasPermission('chores.manage');
+  const canEdit = !preview && canManage;
   const choresPath = `/api/chore-templates?date=${preview ? selectedDay : today}`;
   const { data: templates = [], loading, error, refetch: load } = useQuery<ChoreTemplate[]>(choresPath, () => api.get(choresPath), { refetchInterval: 60_000 });
   const { data: members = [], refetch: loadMembers } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'));
   const moveDay = (direction: -1 | 1) => {
     const next = getDateKey(addDaysInTimezone(day, direction, timezone), timezone);
-    setSelectedDay(next > today ? next : null);
+    setSelectedDay(next === today ? null : next);
     setActionError('');
     closeDialog();
   };
@@ -104,6 +105,7 @@ export function Chores() {
             Only unfinished
           </button>
           <Link to="/chores/activity" className="flex min-h-[44px] items-center rounded-xl border border-border-subtle bg-surface-light px-4 text-sm font-medium text-text-bright hover:bg-surface-lighter">Activity</Link>
+          {canManage && <Link to="/chores/manage" className="flex min-h-11 items-center rounded-xl border border-border-subtle bg-panel px-4 text-sm font-medium text-ink hover:bg-panel-hover">Manage chores</Link>}
           {canEdit && <button
             onClick={() => { setEditingId(null); setShowForm(true); }}
             className="bg-primary-light text-surface px-4 py-2 rounded-xl text-sm font-medium active:scale-95 transition-transform min-h-[44px] shrink-0"
@@ -116,11 +118,11 @@ export function Chores() {
       {actionError && <p className="rounded-control border border-negative/20 bg-negative/10 px-3 py-2 text-sm text-negative">{actionError}</p>}
 
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Chore day navigation">
-        <button type="button" aria-label="Previous chore day" disabled={!preview} onClick={() => moveDay(-1)} className="size-11 rounded-control border border-border-subtle bg-panel text-lg disabled:opacity-35">‹</button>
+        <button type="button" aria-label="Previous chore day" onClick={() => moveDay(-1)} className="size-11 rounded-control border border-border-subtle bg-panel text-lg disabled:opacity-35">‹</button>
         <p aria-live="polite" className="px-2 font-semibold text-ink">{preview ? formatDate(day, timezone, { weekday: 'short', month: 'short', day: 'numeric' }) : 'Today'}</p>
         <button type="button" aria-label="Next chore day" onClick={() => moveDay(1)} className="size-11 rounded-control border border-border-subtle bg-panel text-lg">›</button>
         {preview && <button type="button" onClick={() => { setSelectedDay(null); closeDialog(); }} className="min-h-11 rounded-control px-3 text-sm text-brand-soft hover:bg-panel-hover">Back to today</button>}
-        {preview && <span className="text-sm text-ink-muted">Preview only</span>}
+        {preview && <span className="text-sm text-ink-muted">Read only</span>}
       </div>
 
       {!preview && kids.length > 0 && (
@@ -281,7 +283,7 @@ function ChoreRow({
 
 const CHORE_ICONS = ['📋', '🧹', '🛏️', '🧽', '🗑️', '🐕', '🍽️', '📚', '🧺', '🪴', '🚿', '🚽', '🪥'];
 
-function ChoreForm({
+export function ChoreForm({
   kids, pausedKids, editingTemplate, currencyName, onSave, onCancel, onDelete,
 }: {
   kids: FamilyMember[];

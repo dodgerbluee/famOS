@@ -61,6 +61,8 @@ func (d *DB) Migrate() error {
 		return err
 	}
 
+	addColumnIfNotExists(d, "chore_occurrence_completions", "completed_at", "TEXT NOT NULL DEFAULT ''")
+
 	// Sanders Cash photo migrations
 	addColumnIfNotExists(d, "sanders_cash_transactions", "photo_url", "TEXT DEFAULT ''")
 	addColumnIfNotExists(d, "redemptions", "photo_url", "TEXT DEFAULT ''")
@@ -614,6 +616,21 @@ CREATE TABLE IF NOT EXISTS recurring_task_completions (
 	next_date_key TEXT NOT NULL,
 	PRIMARY KEY (member_id, task_id)
 );
+
+CREATE TABLE IF NOT EXISTS chore_occurrence_completions (
+	member_id TEXT NOT NULL REFERENCES family_members(id) ON DELETE CASCADE,
+	task_id INTEGER NOT NULL,
+	date_key TEXT NOT NULL,
+	completed_at TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (member_id, task_id, date_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_chore_occurrence_date ON chore_occurrence_completions(date_key);
+
+INSERT OR IGNORE INTO chore_occurrence_completions (member_id, task_id, date_key)
+SELECT r.member_id, r.task_id, r.date_key
+FROM recurring_task_completions r JOIN family_members m ON m.id = r.member_id
+WHERE m.role = 'kid';
 
 CREATE TABLE IF NOT EXISTS work_activity_daily (
 	family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,

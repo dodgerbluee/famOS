@@ -393,3 +393,86 @@ func TestChoreScheduleLabelsDescribeVikunjaRepeatRules(t *testing.T) {
 		}
 	}
 }
+
+func TestChoreDayKeepsBothChildrenAndEarlierCheckoffs(t *testing.T) {
+	svc, mock, database := setupTemplateTest(t)
+	svc.loc = time.UTC
+	ctx := context.Background()
+	tmpl, err := svc.CreateTemplate(ctx, CreateTemplateRequest{
+		Title: "Make the bed", Recurrence: "daily", AssignedMembers: []string{"kid1", "kid2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	today, err := svc.ParseDay(time.Now().UTC().Format(time.DateOnly))
+	if err != nil {
+		t.Fatal(err)
+	}
+	date := func(offset int) string { return today.AddDate(0, 0, offset).Format(time.RFC3339) }
+	first := VikunjaTask{ID: 1, ProjectID: 100, Title: tmpl.Title, Recurring: true, RepeatAfter: 86400, DueDate: date(-2), CreatedAt: date(-3)}
+	second := first
+	second.ID, second.ProjectID = 2, 200
+
+	advanced := first
+	advanced.DueDate = date(-1)
+	if err := SaveRecurringCompletion(database, "kid1", first, advanced, today.AddDate(0, 0, -2).Format(time.DateOnly), today.AddDate(0, 0, -2), true); err != nil {
+		t.Fatal(err)
+	}
+	latest := advanced
+	latest.DueDate = date(2) // Vikunja's latest due date has moved ahead of the calendar schedule.
+	if err := SaveRecurringCompletion(database, "kid1", advanced, latest, today.AddDate(0, 0, -1).Format(time.DateOnly), today.AddDate(0, 0, -1), true); err != nil {
+		t.Fatal(err)
+	}
+
+	mock.projectTasks = map[int64][]VikunjaTask{100: {latest}, 200: {second}}
+	for _, offset := range []int{-2, -1, 0, 1} {
+		listed, err := svc.ListTemplatesForDay(ctx, today.AddDate(0, 0, offset))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(listed) != 1 || listed[0].ID != tmpl.ID || !listed[0].IsShared || len(listed[0].Tasks) != 2 {
+			t.Fatalf("day %+d should contain the shared chore for both kids, got %+v", offset, listed)
+		}
+		if listed[0].Tasks[0].Done != (offset < 0) || listed[0].Tasks[1].Done {
+			t.Fatalf("day %+d has wrong completion status: %+v", offset, listed[0].Tasks)
+		}
+	}
+	if err := RemoveRecurringCompletion(database, "kid1", first.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, offset := range []int{-2, -1} {
+		listed, err := svc.ListTemplatesForDay(ctx, today.AddDate(0, 0, offset))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(listed) != 1 || len(listed[0].Tasks) != 2 || listed[0].Tasks[0].Done != (offset == -2) {
+			t.Fatalf("undo should remove only the latest completion, got %+v for day %+d", listed, offset)
+		}
+	}
+}
+
+func TestChoreCloneInAnotherKidsProjectKeepsItsOwnSchedule(t *testing.T) {
+	svc, mock, _ := setupTemplateTest(t)
+	svc.loc = time.UTC
+	ctx := context.Background()
+	tmpl, err := svc.CreateTemplate(ctx, CreateTemplateRequest{
+		Title: "Pack backpack", AssignedMembers: []string{"kid1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1)
+	lastWeek := tomorrow.AddDate(0, 0, -7).Format(time.RFC3339)
+	mock.projectTasks = map[int64][]VikunjaTask{
+		200: {{ID: 12, ProjectID: 200, Title: tmpl.Title, CreatedAt: lastWeek,
+			Recurring: true, RepeatAfter: 604800, Labels: []string{tmpl.VikunjaLabel}}},
+	}
+	listed, err := svc.ListTemplatesForDay(ctx, tomorrow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || !listed[0].IsAdHoc || listed[0].Tasks[0].MemberID != "kid2" {
+		t.Fatalf("expected the cloned weekly chore for kid2, got %+v", listed)
+	}
+}
