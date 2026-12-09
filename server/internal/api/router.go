@@ -70,6 +70,15 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		MaxAge:           300,
 	}))
 
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/ws" {
+				w.Header().Set("Cache-Control", "private, no-store")
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+
 	// Handlers
 	familyHandler := &FamilyHandler{db: database, hub: hub, cash: svc.Cash, vikunja: svc.Vikunja, choreTemplates: svc.ChoreTemplates}
 	authHandler := &AuthHandler{db: database, cfg: cfg, vikunja: svc.Vikunja}
@@ -120,35 +129,36 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 
 	// Middleware
 	authMw := auth.AuthMiddleware(database, cfg.SessionSecret)
-	optAuth := auth.OptionalAuth(database, cfg.SessionSecret)
 
-	// ── Public routes (no auth) ──
+	sessionIsActive := func(r *http.Request) bool {
+		user := auth.UserFromContext(r.Context())
+		return user != nil && auth.SessionActive(database, user.SessionID)
+	}
 
-	r.Get("/api/health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	r.Get("/api/config", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"timezone": cfg.Timezone})
-	})
-
+	// Session bootstrap and credential exchanges.
 	r.Get("/api/setup/status", authHandler.SetupStatus)
 	r.Post("/api/setup", authHandler.Setup)
 	r.Post("/api/auth/login", authHandler.Login)
-	r.Post("/api/auth/pin-verify", authHandler.PinVerify)
 	r.Get("/api/auth/oauth/providers", oauthHandler.Providers)
 	r.Get("/api/auth/oauth/login", oauthHandler.Login)
 	r.Get("/api/auth/oauth/callback", oauthHandler.Callback)
 	r.Post("/api/auth/oauth/link", oauthHandler.Link)
-	r.Get("/api/invites/{token}", inviteHandler.Validate)
 	r.Post("/api/invites/accept", inviteHandler.Accept)
 	r.Post("/api/kiosks/pending", kioskHandler.StartPending)
 	r.Get("/api/kiosks/pending/{token}", kioskHandler.PendingStatus)
 	r.Post("/api/kiosks/claim", kioskHandler.Claim)
 
-	// ── Optional auth routes (kiosk-accessible reads) ──
+	// App data is available only to authenticated family and kiosk sessions.
 
 	r.Group(func(r chi.Router) {
-		r.Use(optAuth)
+		r.Use(authMw)
+
+		r.Get("/api/health", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		})
+		r.Get("/api/config", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]string{"timezone": cfg.Timezone})
+		})
 
 		r.Get("/api/family", familyHandler.List)
 		r.Get("/api/family/{id}", familyHandler.Get)
@@ -192,16 +202,11 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.Get("/api/dashboard", dashboardHandler.Get)
 
 		r.Get("/ws", func(w http.ResponseWriter, r *http.Request) {
-			ServeWS(hub, w, r)
+			ServeWS(hub, w, r, sessionIsActive)
 		})
-	})
-
-	// ── Authenticated routes ──
-
-	r.Group(func(r chi.Router) {
-		r.Use(authMw)
 
 		r.Get("/api/auth/me", authHandler.Me)
+		r.Post("/api/auth/pin-verify", authHandler.PinVerify)
 		r.Post("/api/auth/logout", authHandler.Logout)
 
 		// Private family board. Reads and writes require a valid family or
@@ -239,7 +244,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.Get("/api/cameras/frigate/open", camerasHandler.OpenFrigate)
 		r.Get("/api/cameras/status", camerasHandler.GetStatus)
 		r.Get("/api/cameras/{name}/snapshot", camerasHandler.GetSnapshot)
-		r.Get("/api/cameras/{name}/stream", StreamProxy(svc.Frigate))
+		r.Get("/api/cameras/{name}/stream", StreamProxy(svc.Frigate, sessionIsActive))
 		r.Get("/api/cameras/events", camerasHandler.ListEvents)
 		r.Get("/api/cameras/events/{eventId}/thumbnail", camerasHandler.GetEventThumbnail)
 

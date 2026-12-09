@@ -53,7 +53,7 @@ func (h *CamerasHandler) GetSnapshot(w http.ResponseWriter, r *http.Request) {
 		contentType = "image/jpeg"
 	}
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Write(data)
 }
 
@@ -68,7 +68,7 @@ func (h *CamerasHandler) GetEventThumbnail(w http.ResponseWriter, r *http.Reques
 		contentType = "image/jpeg"
 	}
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", "max-age=3600")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Write(data)
 }
 

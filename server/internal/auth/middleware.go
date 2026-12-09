@@ -28,22 +28,6 @@ func AuthMiddleware(database *db.DB, secret string) func(http.Handler) http.Hand
 	}
 }
 
-func OptionalAuth(database *db.DB, secret string) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			cookie, err := r.Cookie("session")
-			if err == nil {
-				user, err := ValidateSession(database, secret, cookie.Value)
-				if err == nil {
-					ctx := WithUser(r.Context(), user)
-					r = r.WithContext(ctx)
-				}
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
 func RequirePermission(perm string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

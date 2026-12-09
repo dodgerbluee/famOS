@@ -196,6 +196,13 @@ func ValidateSession(database *db.DB, secret, token string) (*UserInfo, error) {
 	}, nil
 }
 
+func SessionActive(database *db.DB, sessionID string) bool {
+	var expiresAt time.Time
+	err := database.QueryRow(`SELECT s.expires_at FROM sessions s
+		JOIN family_members m ON m.id = s.member_id WHERE s.id = ?`, sessionID).Scan(&expiresAt)
+	return err == nil && time.Now().Before(expiresAt)
+}
+
 func DeleteSession(database *db.DB, tokenHash string) {
 	database.Exec(`DELETE FROM sessions WHERE token_hash = ?`, tokenHash)
 }

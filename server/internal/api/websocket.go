@@ -9,9 +9,8 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
-}
+// Gorilla checks that browser WebSocket origins match the request host.
+var upgrader = websocket.Upgrader{}
 
 type WSMessage struct {
 	Type    string          `json:"type"`
@@ -19,9 +18,10 @@ type WSMessage struct {
 }
 
 type Client struct {
-	hub  *Hub
-	conn *websocket.Conn
-	send chan []byte
+	hub             *Hub
+	conn            *websocket.Conn
+	send            chan []byte
+	sessionIsActive func() bool
 }
 
 type Hub struct {
@@ -56,7 +56,7 @@ func (h *Hub) Run() {
 			}
 			h.mu.Unlock()
 		case message := <-h.broadcast:
-			h.mu.RLock()
+			h.mu.Lock()
 			for client := range h.clients {
 				select {
 				case client.send <- message:
@@ -65,7 +65,7 @@ func (h *Hub) Run() {
 					delete(h.clients, client)
 				}
 			}
-			h.mu.RUnlock()
+			h.mu.Unlock()
 		}
 	}
 }
@@ -87,14 +87,15 @@ func mustMarshal(v any) json.RawMessage {
 	return b
 }
 
-func ServeWS(hub *Hub, w http.ResponseWriter, r *http.Request) {
+func ServeWS(hub *Hub, w http.ResponseWriter, r *http.Request, sessionIsActive func(*http.Request) bool) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("websocket upgrade error: %v", err)
 		return
 	}
 
-	client := &Client{hub: hub, conn: conn, send: make(chan []byte, 256)}
+	client := &Client{hub: hub, conn: conn, send: make(chan []byte, 256),
+		sessionIsActive: func() bool { return sessionIsActive(r) }}
 	hub.register <- client
 
 	go client.writePump()
@@ -117,6 +118,9 @@ func (c *Client) readPump() {
 func (c *Client) writePump() {
 	defer c.conn.Close()
 	for msg := range c.send {
+		if !c.sessionIsActive() {
+			return
+		}
 		if err := c.conn.WriteMessage(websocket.TextMessage, msg); err != nil {
 			break
 		}

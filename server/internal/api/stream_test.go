@@ -106,7 +106,7 @@ func readChunk(t *testing.T, conn *websocket.Conn) {
 func openStream(t *testing.T, client *frigate.Client) {
 	t.Helper()
 	router := chi.NewRouter()
-	router.Get("/api/cameras/{name}/stream", StreamProxy(client))
+	router.Get("/api/cameras/{name}/stream", StreamProxy(client, func(*http.Request) bool { return true }))
 	appSrv := httptest.NewServer(router)
 	t.Cleanup(appSrv.Close)
 

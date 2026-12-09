@@ -66,8 +66,8 @@ func TestDashboardGet_ReturnsBoundedJSONWithoutIntegrations(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if rec.Header().Get("Cache-Control") != "private, max-age=10" {
-		t.Fatalf("expected short private cache, got %q", rec.Header().Get("Cache-Control"))
+	if rec.Header().Get("Cache-Control") != "private, no-store" {
+		t.Fatalf("expected private no-store cache, got %q", rec.Header().Get("Cache-Control"))
 	}
 
 	var body DashboardResponse

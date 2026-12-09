@@ -5,18 +5,22 @@ const TimezoneContext = createContext('UTC');
 
 type DateLike = Date | string | number;
 
-export function TimezoneProvider({ children }: { children: ReactNode }) {
+export function TimezoneProvider({ children, sessionKey }: { children: ReactNode; sessionKey?: string }) {
   const [timezone, setTimezone] = useState('UTC');
 
   useEffect(() => {
+    setTimezone('UTC');
+    if (!sessionKey) return;
+    let current = true;
     api.get<{ timezone: string }>('/api/config')
       .then((config) => {
-        if (config.timezone) {
+        if (current && config.timezone) {
           setTimezone(config.timezone);
         }
       })
       .catch(() => {});
-  }, []);
+    return () => { current = false; };
+  }, [sessionKey]);
 
   return (
     <TimezoneContext.Provider value={timezone}>
