@@ -46,7 +46,7 @@ func (h *ImmichHandler) ProxyAsset(w http.ResponseWriter, r *http.Request) {
 	if contentType != "" {
 		w.Header().Set("Content-Type", contentType)
 	}
-	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("Cache-Control", "private, no-store")
 	io.Copy(w, body)
 }
 

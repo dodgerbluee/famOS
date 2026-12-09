@@ -195,8 +195,14 @@ func (h *AuthHandler) PinVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	user := auth.UserFromContext(r.Context())
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
 	var pinHash, role string
-	err := h.db.QueryRow(`SELECT pin_hash, role FROM family_members WHERE id = ?`, req.MemberID).Scan(&pinHash, &role)
+	err := h.db.QueryRow(`SELECT pin_hash, role FROM family_members WHERE id = ? AND family_id = ?`,
+		req.MemberID, user.FamilyID).Scan(&pinHash, &role)
 	if err != nil || pinHash == "" {
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return

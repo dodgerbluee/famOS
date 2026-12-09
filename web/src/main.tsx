@@ -2,7 +2,6 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App'
-import { TimezoneProvider } from './lib/timezone'
 import { clearReloadParameter, recoverFromStaleAssets, reloadLatestApp } from './lib/appVersion'
 import { ErrorBoundary } from './components/ErrorBoundary'
 
@@ -19,9 +18,7 @@ createRoot(document.getElementById('root')!).render(
         </div>
       </main>
     }>
-      <TimezoneProvider>
-        <App />
-      </TimezoneProvider>
+      <App />
     </ErrorBoundary>
   </StrictMode>,
 )

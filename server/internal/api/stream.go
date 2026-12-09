@@ -14,7 +14,7 @@ import (
 	"github.com/sandershome/server/internal/frigate"
 )
 
-func StreamProxy(client *frigate.Client) http.HandlerFunc {
+func StreamProxy(client *frigate.Client, sessionIsActive func(*http.Request) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cameraName := chi.URLParam(r, "name")
 
@@ -78,8 +78,18 @@ func StreamProxy(client *frigate.Client) http.HandlerFunc {
 			}
 		}()
 
-		<-done
-		log.Printf("stream: session ended for %s", cameraName)
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				if !sessionIsActive(r) {
+					return
+				}
+			}
+		}
 	}
 }
 
