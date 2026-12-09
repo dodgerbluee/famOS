@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"net/http"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -18,7 +17,7 @@ type TasksHandler struct {
 	activity *service.ActivityService
 	db       *db.DB
 	loc      *time.Location
-	updateMu sync.Mutex
+	chores   *service.ChoreTemplateService
 }
 
 func choreCompletionDeadline(due time.Time, loc *time.Location) time.Time {
@@ -26,8 +25,8 @@ func choreCompletionDeadline(due time.Time, loc *time.Location) time.Time {
 	return time.Date(localDue.Year(), localDue.Month(), localDue.Day()+1, 3, 0, 0, 0, loc)
 }
 
-func NewTasksHandler(vikunja *service.VikunjaService, activity *service.ActivityService, database *db.DB, loc *time.Location) *TasksHandler {
-	return &TasksHandler{vikunja: vikunja, activity: activity, db: database, loc: loc}
+func NewTasksHandler(vikunja *service.VikunjaService, activity *service.ActivityService, database *db.DB, loc *time.Location, chores *service.ChoreTemplateService) *TasksHandler {
+	return &TasksHandler{vikunja: vikunja, activity: activity, db: database, loc: loc, chores: chores}
 }
 
 func (h *TasksHandler) ListMyTasks(w http.ResponseWriter, r *http.Request) {
@@ -168,8 +167,8 @@ func (h *TasksHandler) Complete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	h.updateMu.Lock()
-	defer h.updateMu.Unlock()
+	unlock := h.chores.LockTaskChanges()
+	defer unlock()
 	task, err := h.vikunja.GetTask(r.Context(), taskID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "task not found")
@@ -288,8 +287,8 @@ func (h *TasksHandler) Uncomplete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	h.updateMu.Lock()
-	defer h.updateMu.Unlock()
+	unlock := h.chores.LockTaskChanges()
+	defer unlock()
 	task, err := h.vikunja.GetTask(r.Context(), taskID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "task not found")

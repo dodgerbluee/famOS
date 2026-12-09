@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -865,6 +866,83 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 		Active:          true,
 		CreatedAt:       createdAt,
 	}, nil
+}
+
+// LockTaskChanges serializes schedule repair with check-offs and template edits.
+func (s *ChoreTemplateService) LockTaskChanges() func() {
+	s.editMu.Lock()
+	return s.editMu.Unlock
+}
+
+// ReconcileSchedules repairs drift on existing, identifiable Vikunja copies of
+// active chores with a configured daily or weekly schedule.
+func (s *ChoreTemplateService) ReconcileSchedules(ctx context.Context) (bool, error) {
+	unlock := s.LockTaskChanges()
+	defer unlock()
+	templates, err := s.ListTemplates()
+	if err != nil {
+		return false, err
+	}
+	links, err := s.templateTaskLinks()
+	if err != nil {
+		return false, err
+	}
+	projects := map[string]int64{}
+	tasksByProject := map[int64][]VikunjaTask{}
+	projectErrors := map[int64]error{}
+	now := time.Now().In(s.loc)
+	var changed bool
+	var failures error
+	for _, tmpl := range templates {
+		if tmpl.Recurrence != "daily" && tmpl.Recurrence != "weekly" {
+			continue
+		}
+		for _, memberID := range tmpl.AssignedMembers {
+			if err := ctx.Err(); err != nil {
+				return changed, errors.Join(failures, err)
+			}
+			projectID, loaded := projects[memberID]
+			if !loaded {
+				err := s.db.QueryRowContext(ctx, `SELECT COALESCE(vikunja_project_id, 0) FROM family_members
+					WHERE id = ? AND role = 'kid' AND chores_enabled = TRUE`, memberID).Scan(&projectID)
+				if err != nil && err != sql.ErrNoRows {
+					failures = errors.Join(failures, err)
+				}
+				projects[memberID] = projectID
+			}
+			if projectID == 0 || projectErrors[projectID] != nil {
+				continue
+			}
+			tasks, err := s.loadProjectTasks(ctx, tasksByProject, projectID)
+			if err != nil {
+				projectErrors[projectID] = err
+				failures = errors.Join(failures, err)
+				continue
+			}
+			linkedID := links[tmpl.ID][memberID]
+			var candidates []VikunjaTask
+			for _, task := range tasks {
+				if task.ID == linkedID || tmpl.ID == fmt.Sprintf("vikunja:%d", task.ID) {
+					candidates = []VikunjaTask{task}
+					break
+				}
+				if taskHasLabel(task, tmpl.VikunjaLabel) {
+					candidates = append(candidates, task)
+				}
+			}
+			if len(candidates) != 1 || !choreScheduleMismatch(candidates[0], tmpl.Recurrence) {
+				continue
+			}
+			task := candidates[0]
+			req := CreateTemplateRequest{Title: task.Title, Recurrence: tmpl.Recurrence}
+			if err := s.syncChoreTask(ctx, memberID, task, req, tmpl.Recurrence, now); err != nil {
+				failures = errors.Join(failures, err)
+				continue
+			}
+			changed = true
+		}
+	}
+	return changed, failures
 }
 
 func (s *ChoreTemplateService) syncChoreTask(ctx context.Context, memberID string, task VikunjaTask, req CreateTemplateRequest, previousRecurrence string, now time.Time) error {
