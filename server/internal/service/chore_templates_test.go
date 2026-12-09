@@ -537,3 +537,35 @@ func TestSavingDailyChoreRepairsCompletedOneTimeTaskAndMissingCopy(t *testing.T)
 		}
 	}
 }
+
+func TestReconcileSchedulesRepairsDriftForOneChild(t *testing.T) {
+	svc, mock, _ := setupTemplateTest(t)
+	svc.loc = time.UTC
+	ctx := context.Background()
+	_, err := svc.CreateTemplate(ctx, CreateTemplateRequest{
+		Title: "Clean your room", Recurrence: "daily", AssignedMembers: []string{"kid1", "kid2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	first := VikunjaTask{ID: 1, ProjectID: 100, Title: "Clean your room", Recurring: true,
+		RepeatAfter: 86400, DueDate: now.Format(time.RFC3339)}
+	second := VikunjaTask{ID: 2, ProjectID: 200, Title: first.Title, DueDate: first.DueDate}
+	unrelated := VikunjaTask{ID: 3, ProjectID: 200, Title: first.Title, DueDate: first.DueDate}
+	mock.projectTasks = map[int64][]VikunjaTask{100: {first}, 200: {second, unrelated}}
+	changed, err := svc.ReconcileSchedules(ctx)
+	if err != nil || !changed || len(mock.choreUpdates) != 1 || mock.choreUpdates[2].RepeatAfter != 86400 {
+		t.Fatalf("expected only the linked copy to be repaired, got %+v (%t, %v)", mock.choreUpdates, changed, err)
+	}
+	second.Recurring, second.RepeatAfter = true, 86400
+	mock.projectTasks[200][0] = second
+	changed, err = svc.ReconcileSchedules(ctx)
+	if err != nil || changed {
+		t.Fatalf("aligned schedules should not be rewritten: %t, %v", changed, err)
+	}
+	listed, err := svc.ListTemplatesForDay(ctx, now.AddDate(0, 0, 1))
+	if err != nil || len(listed) != 1 || len(listed[0].Tasks) != 2 || listed[0].ScheduleLabel != "Daily" {
+		t.Fatalf("expected both children on tomorrow's daily chore, got %+v (%v)", listed, err)
+	}
+}
