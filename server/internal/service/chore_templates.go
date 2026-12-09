@@ -18,7 +18,7 @@ import (
 type VikunjaClient interface {
 	CreateTask(ctx context.Context, params CreateTaskParams) (int64, error)
 	DeleteTask(ctx context.Context, taskID int64) error
-	UpdateChoreTask(ctx context.Context, taskID int64, title string, repeatAfter int64) error
+	UpdateChoreTask(ctx context.Context, taskID int64, update ChoreTaskUpdate) (VikunjaTask, error)
 	GetTask(ctx context.Context, taskID int64) (*VikunjaTask, error)
 	GetTasksForProject(ctx context.Context, projectID int64) ([]VikunjaTask, error)
 }
@@ -444,6 +444,11 @@ func taskMatchesTemplate(task VikunjaTask, id, label string) bool {
 	return taskHasLabel(task, label) || id == fmt.Sprintf("vikunja:%d", task.ID)
 }
 
+func choreScheduleMismatch(task VikunjaTask, recurrence string) bool {
+	repeatAfter := recurrenceToRepeatAfter(recurrence)
+	return repeatAfter >= 0 && (task.RepeatAfter != repeatAfter || task.RepeatMode != 0 || (repeatAfter > 0 && task.Done))
+}
+
 func importedRecurrence(task VikunjaTask) string {
 	task = NormalizeChoreRepeat(task)
 	if task.RepeatMode == VikunjaMonthlyRepeatMode || (task.RepeatMode == vikunjaRepeatFromCompletion && task.RepeatAfter > 0) {
@@ -690,12 +695,12 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
 
-	var label, createdAt, previousMembers, previousTitle, previousRecurrence string
+	var label, createdAt, previousMembers, previousRecurrence string
 	readTemplate := func() error {
 		return s.db.QueryRowContext(ctx, `
-			SELECT vikunja_label, created_at, assigned_members, title, recurrence
+			SELECT vikunja_label, created_at, assigned_members, recurrence
 			FROM chore_templates WHERE id = ? AND active = TRUE`, id).
-			Scan(&label, &createdAt, &previousMembers, &previousTitle, &previousRecurrence)
+			Scan(&label, &createdAt, &previousMembers, &previousRecurrence)
 	}
 	err := readTemplate()
 	if err == sql.ErrNoRows && strings.HasPrefix(id, "vikunja:") {
@@ -798,14 +803,8 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 				continue
 			}
 			found = true
-			if task.Title != req.Title || previousTitle != req.Title || previousRecurrence != req.Recurrence {
-				newRepeatAfter := repeatAfter
-				if previousRecurrence == req.Recurrence {
-					newRepeatAfter = -1
-				}
-				if err := s.vikunja.UpdateChoreTask(ctx, task.ID, req.Title, newRepeatAfter); err != nil {
-					return nil, err
-				}
+			if err := s.syncChoreTask(ctx, memberID, task, req, previousRecurrence, now); err != nil {
+				return nil, err
 			}
 		}
 		if !found {
@@ -866,6 +865,65 @@ func (s *ChoreTemplateService) UpdateTemplate(ctx context.Context, id, familyID 
 		Active:          true,
 		CreatedAt:       createdAt,
 	}, nil
+}
+
+func (s *ChoreTemplateService) syncChoreTask(ctx context.Context, memberID string, task VikunjaTask, req CreateTemplateRequest, previousRecurrence string, now time.Time) error {
+	repeatAfter := recurrenceToRepeatAfter(req.Recurrence)
+	update := ChoreTaskUpdate{Title: req.Title, RepeatAfter: -1}
+	if choreScheduleMismatch(task, req.Recurrence) || (repeatAfter >= 0 && previousRecurrence != req.Recurrence) {
+		update.RepeatAfter = repeatAfter
+	}
+	var checkedOffToday string
+	if repeatAfter > 0 && task.Done {
+		resume := now
+		completedAt, doneErr := time.Parse(time.RFC3339, task.DoneAt)
+		occurrence, dueErr := time.Parse(time.RFC3339, task.DueDate)
+		if dueErr != nil && doneErr == nil && completedAt.Year() > 1 {
+			occurrence, dueErr = completedAt, nil
+		}
+		if dueErr == nil {
+			key := occurrence.In(s.loc).Format(time.DateOnly)
+			stamp := ""
+			if doneErr == nil && completedAt.Year() > 1 {
+				stamp = task.DoneAt
+			}
+			if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO chore_occurrence_completions
+				(member_id, task_id, date_key, completed_at) VALUES (?, ?, ?, ?)`, memberID, task.ID, key, stamp); err != nil {
+				return err
+			}
+			todayKey := now.Format(time.DateOnly)
+			interval := repeatAfter / 86400
+			scheduledDay, _ := time.Parse(time.DateOnly, key)
+			today, _ := time.Parse(time.DateOnly, todayKey)
+			daysSince := (today.Unix() - scheduledDay.Unix()) / 86400
+			switch {
+			case key == todayKey:
+				checkedOffToday = key
+				resume = now.AddDate(0, 0, int(interval))
+			case daysSince > 0:
+				resume = now.AddDate(0, 0, int((interval-daysSince%interval)%interval))
+			}
+		}
+		update.Reopen = true
+		update.DueDate = time.Date(resume.Year(), resume.Month(), resume.Day(), 23, 59, 59, 0, s.loc).Format(time.RFC3339)
+	}
+	if task.Title != req.Title || update.RepeatAfter >= 0 || update.Reopen {
+		updated, err := s.vikunja.UpdateChoreTask(ctx, task.ID, update)
+		if err != nil {
+			return fmt.Errorf("update Vikunja task %d: %w", task.ID, err)
+		}
+		if checkedOffToday != "" {
+			task.RepeatAfter, task.RepeatMode = repeatAfter, 0
+			completedAt, err := time.Parse(time.RFC3339, task.DoneAt)
+			if err != nil || completedAt.Year() <= 1 {
+				completedAt = now
+			}
+			if err := SaveRecurringCompletion(s.db, memberID, task, updated, checkedOffToday, completedAt.In(s.loc), true); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *ChoreTemplateService) DeleteTemplate(ctx context.Context, id, familyID string) error {

@@ -544,21 +544,42 @@ func (s *VikunjaService) GetCompletedTasks(ctx context.Context, projectID int64)
 	return tasks, nil
 }
 
-func (s *VikunjaService) UpdateChoreTask(ctx context.Context, taskID int64, title string, repeatAfter int64) error {
-	body := map[string]any{"title": title}
-	if repeatAfter >= 0 {
-		body["repeat_after"] = repeatAfter
+type ChoreTaskUpdate struct {
+	Title       string
+	RepeatAfter int64 // Negative preserves the existing repeat rule.
+	DueDate     string
+	Reopen      bool
+}
+
+func (s *VikunjaService) UpdateChoreTask(ctx context.Context, taskID int64, update ChoreTaskUpdate) (VikunjaTask, error) {
+	body := map[string]any{"title": update.Title}
+	if update.RepeatAfter >= 0 {
+		body["repeat_after"] = update.RepeatAfter
 		body["repeat_mode"] = 0
+	}
+	if update.DueDate != "" {
+		body["due_date"] = update.DueDate
+	}
+	if update.Reopen {
+		body["done"] = false
 	}
 	resp, err := s.doRequest(ctx, http.MethodPost, fmt.Sprintf("/api/v1/tasks/%d", taskID), body)
 	if err != nil {
-		return err
+		return VikunjaTask{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("Vikunja returned %d while updating the chore", resp.StatusCode)
+		return VikunjaTask{}, fmt.Errorf("Vikunja returned %d while updating the chore", resp.StatusCode)
 	}
-	return nil
+	var updated vikunjaAPITaskWithLabels
+	if err := json.NewDecoder(resp.Body).Decode(&updated); err != nil {
+		return VikunjaTask{}, fmt.Errorf("decode updated Vikunja chore: %w", err)
+	}
+	task := apiTaskToTask(updated)
+	if update.RepeatAfter >= 0 && (task.RepeatAfter != update.RepeatAfter || task.RepeatMode != 0) || update.Reopen && task.Done {
+		return VikunjaTask{}, fmt.Errorf("Vikunja did not apply the requested chore schedule")
+	}
+	return task, nil
 }
 
 func (s *VikunjaService) SetTaskDone(ctx context.Context, task VikunjaTask, done bool, schedule TaskSchedule) (VikunjaTask, error) {

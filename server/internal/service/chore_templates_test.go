@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ type mockVikunjaClient struct {
 	createdTasks []CreateTaskParams
 	deletedTasks []int64
 	updatedTasks map[int64]string
+	choreUpdates map[int64]ChoreTaskUpdate
 	nextTaskID   int64
 	projectTasks map[int64][]VikunjaTask
 }
@@ -24,12 +26,16 @@ func (m *mockVikunjaClient) CreateTask(ctx context.Context, params CreateTaskPar
 	return m.nextTaskID, nil
 }
 
-func (m *mockVikunjaClient) UpdateChoreTask(_ context.Context, id int64, title string, _ int64) error {
+func (m *mockVikunjaClient) UpdateChoreTask(_ context.Context, id int64, update ChoreTaskUpdate) (VikunjaTask, error) {
 	if m.updatedTasks == nil {
 		m.updatedTasks = make(map[int64]string)
 	}
-	m.updatedTasks[id] = title
-	return nil
+	m.updatedTasks[id] = update.Title
+	if m.choreUpdates == nil {
+		m.choreUpdates = make(map[int64]ChoreTaskUpdate)
+	}
+	m.choreUpdates[id] = update
+	return VikunjaTask{ID: id, Title: update.Title, RepeatAfter: update.RepeatAfter, DueDate: update.DueDate}, nil
 }
 
 func (m *mockVikunjaClient) DeleteTask(ctx context.Context, taskID int64) error {
@@ -266,8 +272,8 @@ func (m *dbTouchingVikunja) CreateTask(ctx context.Context, params CreateTaskPar
 	return m.inner.CreateTask(ctx, params)
 }
 
-func (m *dbTouchingVikunja) UpdateChoreTask(ctx context.Context, taskID int64, title string, repeatAfter int64) error {
-	return m.inner.UpdateChoreTask(ctx, taskID, title, repeatAfter)
+func (m *dbTouchingVikunja) UpdateChoreTask(ctx context.Context, taskID int64, update ChoreTaskUpdate) (VikunjaTask, error) {
+	return m.inner.UpdateChoreTask(ctx, taskID, update)
 }
 
 func (m *dbTouchingVikunja) DeleteTask(ctx context.Context, taskID int64) error {
@@ -474,5 +480,60 @@ func TestChoreCloneInAnotherKidsProjectKeepsItsOwnSchedule(t *testing.T) {
 	}
 	if len(listed) != 1 || !listed[0].IsAdHoc || listed[0].Tasks[0].MemberID != "kid2" {
 		t.Fatalf("expected the cloned weekly chore for kid2, got %+v", listed)
+	}
+}
+
+func TestSavingDailyChoreRepairsCompletedOneTimeTaskAndMissingCopy(t *testing.T) {
+	svc, mock, database := setupTemplateTest(t)
+	svc.loc = time.UTC
+	ctx := context.Background()
+	now := time.Now().UTC()
+	task := VikunjaTask{ID: 55, ProjectID: 100, Title: "Clean your room", Done: true,
+		DueDate: now.Format(time.RFC3339), DoneAt: now.Format(time.RFC3339)}
+	mock.projectTasks = map[int64][]VikunjaTask{100: {task}}
+	mock.nextTaskID = 55
+	_, err := database.Exec(`INSERT INTO chore_templates (id, title, recurrence, assigned_members, vikunja_label)
+		VALUES ('vikunja:55', 'Clean your room', 'daily', '["kid1","kid2"]', 'template:vikunja:55')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail, err := svc.ChoreHistory(ctx, "fam1", "vikunja:55", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(detail.Chore.Assignments, func(a ChoreHistoryAssignment) bool {
+		return a.MemberID == "kid1" && a.ScheduleMismatch
+	}) || !slices.ContainsFunc(detail.Chore.Assignments, func(a ChoreHistoryAssignment) bool {
+		return a.MemberID == "kid2" && a.State == "Missing task" && a.TaskID == 0
+	}) {
+		t.Fatalf("management did not diagnose the live mismatch: %+v", detail.Chore.Assignments)
+	}
+	_, err = svc.UpdateTemplate(ctx, "vikunja:55", "fam1", CreateTemplateRequest{
+		Title: task.Title, Recurrence: "daily", AssignedMembers: []string{"kid1", "kid2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := mock.choreUpdates[55]
+	tomorrow := now.AddDate(0, 0, 1)
+	due, err := time.Parse(time.RFC3339, update.DueDate)
+	if err != nil || !update.Reopen || update.RepeatAfter != 86400 || due.Format(time.DateOnly) != tomorrow.Format(time.DateOnly) {
+		t.Fatalf("expected daily repair starting tomorrow after today's check-off, got %+v", update)
+	}
+	if len(mock.createdTasks) != 1 || mock.createdTasks[0].ProjectID != 200 || mock.createdTasks[0].RepeatAfter != 86400 {
+		t.Fatalf("expected one replacement daily task for the second child, got %+v", mock.createdTasks)
+	}
+	task.Done, task.Recurring, task.RepeatAfter, task.DueDate = false, true, 86400, update.DueDate
+	mock.projectTasks[100] = []VikunjaTask{task}
+	mock.projectTasks[200] = []VikunjaTask{{ID: 56, ProjectID: 200, Title: task.Title, Recurring: true, RepeatAfter: 86400,
+		DueDate: mock.createdTasks[0].DueDate}}
+	for _, day := range []time.Time{now, tomorrow} {
+		listed, err := svc.ListTemplatesForDay(ctx, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(listed) != 1 || len(listed[0].Tasks) != 2 || listed[0].Tasks[0].Done != day.Equal(now) || listed[0].Tasks[1].Done {
+			t.Fatalf("unexpected chores after repair for %s: %+v", day.Format(time.DateOnly), listed)
+		}
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -17,13 +16,14 @@ type ChoreHistorySummary struct {
 }
 
 type ChoreHistoryAssignment struct {
-	MemberID   string `json:"memberId"`
-	MemberName string `json:"memberName"`
-	ProjectID  int64  `json:"projectId"`
-	TaskID     int64  `json:"taskId"`
-	Schedule   string `json:"schedule,omitempty"`
-	NextDue    string `json:"nextDue,omitempty"`
-	State      string `json:"state"`
+	MemberID         string `json:"memberId"`
+	MemberName       string `json:"memberName"`
+	ProjectID        int64  `json:"projectId"`
+	TaskID           int64  `json:"taskId"`
+	Schedule         string `json:"schedule,omitempty"`
+	NextDue          string `json:"nextDue,omitempty"`
+	State            string `json:"state"`
+	ScheduleMismatch bool   `json:"scheduleMismatch,omitempty"`
 }
 
 type ChoreHistoryEntry struct {
@@ -140,9 +140,6 @@ func (s *ChoreTemplateService) ChoreHistory(ctx context.Context, familyID, id st
 			if !assigned && linkedID == 0 {
 				return nil
 			}
-			if rawID, imported := strings.CutPrefix(tmpl.ID, "vikunja:"); assigned && linkedID == 0 && imported {
-				linkedID, _ = strconv.ParseInt(rawID, 10, 64)
-			}
 			base := ChoreHistoryAssignment{MemberID: member.id, MemberName: member.name, ProjectID: member.projectID, TaskID: linkedID, State: "Missing task"}
 			switch {
 			case !assigned:
@@ -161,6 +158,7 @@ func (s *ChoreTemplateService) ChoreHistory(ctx context.Context, familyID, id st
 					continue
 				}
 				source := historySource(base, task)
+				source.ScheduleMismatch = tmpl.Active && assigned && choreScheduleMismatch(task, tmpl.Recurrence)
 				if base.State == "Missing task" {
 					source.State = "Linked"
 				}
@@ -178,6 +176,20 @@ func (s *ChoreTemplateService) ChoreHistory(ctx context.Context, familyID, id st
 				continue
 			}
 			sources := memberSources(tmpl)
+			if id != "" && !tmpl.Active && strings.HasPrefix(tmpl.ID, "vikunja:") {
+				for index := range sources {
+					if sources[index].TaskID != 0 {
+						continue
+					}
+					var recordedTaskID int64
+					err := s.db.QueryRowContext(ctx, `SELECT task_id FROM chore_occurrence_completions
+						WHERE member_id = ? AND task_id = CAST(substr(?, 9) AS INTEGER) LIMIT 1`, member.id, tmpl.ID).Scan(&recordedTaskID)
+					if err != nil && err != sql.ErrNoRows {
+						return nil, err
+					}
+					sources[index].TaskID = recordedTaskID
+				}
+			}
 			if id != "" {
 				selected = append(selected, sources...)
 			}

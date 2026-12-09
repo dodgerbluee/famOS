@@ -17,6 +17,7 @@ interface Assignment {
   schedule?: string;
   nextDue?: string;
   state: string;
+  scheduleMismatch?: boolean;
 }
 
 interface HistoryChore extends ChoreTemplate {
@@ -42,6 +43,7 @@ interface HistoryResponse {
 
 const historyPath = '/api/chore-templates/history';
 const control = 'min-h-10 rounded-control border border-border-subtle bg-panel px-3 py-2 text-sm text-ink';
+const frequencyLabels: Record<string, string> = { daily: 'Daily', weekly: 'Weekly', once: 'One-time', custom: 'Custom' };
 const statusLabel = { done: 'Done', open: 'Open', unrecorded: 'No check-off recorded' };
 const dateOptions = { year: 'numeric', month: 'short', day: 'numeric' } as const;
 
@@ -64,6 +66,9 @@ export function ChoreManagement() {
   const detail = useQuery<HistoryResponse>(detailPath, () => api.get(detailPath!));
   const { data: members = [] } = useQuery<FamilyMember[]>(canManage ? '/api/family' : null, () => api.get('/api/family'));
   const chore = detail.data?.chore;
+  const needsRepair = chore?.active && chore.assignments.some(assignment =>
+    assignment.scheduleMismatch || assignment.state === 'Missing task'
+  );
   const failures = detail.data?.fetchFailures ?? catalog.data?.fetchFailures;
   const start = addDaysInTimezone(fromDateKey(end, timezone), -29, timezone);
 
@@ -118,21 +123,23 @@ export function ChoreManagement() {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2 className="text-lg font-semibold text-ink">{chore.icon} {chore.title}</h2>
-                <p className="text-sm text-ink-muted">{chore.active ? 'Active' : 'Archived'} · {chore.scheduleLabel || chore.recurrence}</p>
+                <p className="text-sm text-ink-muted">{chore.active ? 'Active' : 'Archived'} · Configured frequency {frequencyLabels[chore.recurrence] || chore.recurrence}</p>
               </div>
-              {chore.active && <button type="button" className={control} onClick={() => { setActionError(''); setEditing(true); }}>Edit chore</button>}
+              {chore.active && <button type="button" className={control} onClick={() => { setActionError(''); setEditing(true); }}>{needsRepair ? 'Review and repair' : 'Edit chore'}</button>}
             </div>
+            {needsRepair && <p className="rounded-control border border-border-subtle bg-panel-raised p-3 text-sm text-ink">Some assignments need attention. Review and save the chore to sync its frequency and recreate missing task links for the selected children.</p>}
             <ul className="divide-y divide-border-subtle">
               {chore.assignments.map(assignment => <li key={`${assignment.memberId}-${assignment.taskId}`} className="py-2 text-sm">
                 <p className="font-medium text-ink">{assignment.memberName} <span className="font-normal text-ink-muted">· {assignment.state}</span></p>
                 <p className="text-ink-muted">
                   {[
-                    assignment.schedule,
+                    assignment.schedule && `Vikunja frequency ${assignment.schedule}`,
                     assignment.nextDue && `Vikunja date ${formatDate(assignment.nextDue, timezone, dateOptions)}`,
                     assignment.projectId && `Project #${assignment.projectId}`,
                     assignment.taskId && `Task #${assignment.taskId}`,
                   ].filter(Boolean).join(' · ')}
                 </p>
+                {assignment.scheduleMismatch && <p className="text-sm font-medium text-negative">Schedule needs repair</p>}
               </li>)}
             </ul>
           </section>

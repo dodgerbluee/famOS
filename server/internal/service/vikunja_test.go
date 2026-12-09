@@ -247,3 +247,27 @@ func TestProjectTasksExposeRecurrence(t *testing.T) {
 		t.Fatalf("unexpected task start dates: %+v", tasks)
 	}
 }
+
+func TestUpdateChoreTaskSendsRepeatRuleAndReopensTask(t *testing.T) {
+	const due = "2026-12-10T23:59:59-06:00"
+	svc, _ := setupVikunjaTest(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		err := json.NewDecoder(r.Body).Decode(&body)
+		if err != nil || r.Method != http.MethodPost || r.URL.Path != "/api/v1/tasks/55" {
+			t.Errorf("unexpected request %s %s: %v", r.Method, r.URL.Path, err)
+		}
+		if body["repeat_after"] != float64(86400) || body["repeat_mode"] != float64(0) ||
+			body["done"] != false || body["due_date"] != due {
+			t.Errorf("wrong Vikunja repair payload: %+v", body)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": 55, "title": "Clean your room", "repeat_after": 86400, "repeat_mode": 0, "done": false, "due_date": due,
+		})
+	}))
+	task, err := svc.UpdateChoreTask(context.Background(), 55, ChoreTaskUpdate{
+		Title: "Clean your room", RepeatAfter: 86400, Reopen: true, DueDate: due,
+	})
+	if err != nil || task.Done || !task.Recurring {
+		t.Fatalf("expected a reopened repeating task, got %+v, %v", task, err)
+	}
+}
