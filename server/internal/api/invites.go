@@ -126,35 +126,6 @@ func (h *InviteHandler) Revoke(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-func (h *InviteHandler) Validate(w http.ResponseWriter, r *http.Request) {
-	token := chi.URLParam(r, "token")
-
-	var role, familyID, familyName string
-	var expiresAt time.Time
-	err := h.db.QueryRow(
-		`SELECT i.role, i.family_id, f.name, i.expires_at
-		FROM invite_links i
-		JOIN families f ON f.id = i.family_id
-		WHERE i.token = ? AND i.used_by IS NULL`,
-		token,
-	).Scan(&role, &familyID, &familyName, &expiresAt)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "invite not found or already used")
-		return
-	}
-
-	if time.Now().After(expiresAt) {
-		writeError(w, http.StatusGone, "invite has expired")
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"valid":      true,
-		"role":       role,
-		"familyName": familyName,
-	})
-}
-
 func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Token    string `json:"token"`

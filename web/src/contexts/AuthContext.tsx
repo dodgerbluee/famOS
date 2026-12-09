@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react';
 import { api, setUnauthorizedHandler } from '../api/client';
+import { clearQueryCache } from '../lib/query';
 
 export interface AuthUser {
   memberId: string;
@@ -31,6 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [needsSetup, setNeedsSetup] = useState(false);
 
   const assignUser = useCallback((next: AuthUser | null) => {
+    clearQueryCache();
     setUser(next);
     if (next) setNeedsSetup(false);
   }, []);
@@ -59,14 +61,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await api.post('/api/auth/logout', {});
-    setUser(null);
+    assignUser(null);
     try {
       const s = await api.get<{ needsSetup: boolean }>('/api/setup/status');
       setNeedsSetup(s.needsSetup);
     } catch {
       setNeedsSetup(false);
     }
-  }, []);
+  }, [assignUser]);
 
   const hasPermission = useCallback((perm: string) => {
     if (!user) return false;

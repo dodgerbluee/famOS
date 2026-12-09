@@ -10,6 +10,10 @@ interface Entry {
 
 const store = new Map<string, Entry>();
 
+export function clearQueryCache() {
+  store.clear();
+}
+
 function getEntry(key: string): Entry {
   let entry = store.get(key);
   if (!entry) {

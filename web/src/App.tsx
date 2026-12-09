@@ -11,7 +11,7 @@ import { Screensaver } from './components/Screensaver';
 import { invalidateQueriesWithPrefix, setQueryData, useQuery } from './lib/query';
 import { seedDashboard } from './lib/dashboardSeed';
 import { seedDashboardCalendarEvents } from './lib/calendarQuery';
-import { useTimezone } from './lib/timezone';
+import { TimezoneProvider, useTimezone } from './lib/timezone';
 import { api, type AccountWithMember, type DashboardPayload, type MotionAlert } from './api/client';
 
 const Cameras = lazy(() => import('./pages/Cameras').then((m) => ({ default: m.Cameras })));
@@ -144,14 +144,18 @@ function RequireAuth({ children }: { children: ReactNode }) {
 function RealtimeLayer({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   return (
-    <IdleProvider>
-      <WebSocketProvider enabled={Boolean(user)}>
-        <QuerySync />
-        <GlobalMotionAlert />
-        <Screensaver />
-        {children}
-      </WebSocketProvider>
-    </IdleProvider>
+    <TimezoneProvider sessionKey={user?.sessionId ?? user?.memberId}>
+      <IdleProvider>
+        <WebSocketProvider enabled={Boolean(user)}>
+          {user && <>
+            <QuerySync />
+            <GlobalMotionAlert />
+            <Screensaver />
+          </>}
+          {children}
+        </WebSocketProvider>
+      </IdleProvider>
+    </TimezoneProvider>
   );
 }
 

@@ -259,7 +259,7 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 		log.Printf("dashboard: %v", err)
 	}
 
-	w.Header().Set("Cache-Control", "private, max-age=10")
+	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, resp)
 }
 

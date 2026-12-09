@@ -1,21 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../api/client';
 import type { AuthUser } from '../contexts/AuthContext';
 
-interface InviteInfo {
-  valid: boolean;
-  role: string;
-  familyName: string;
-}
-
 export function JoinFamily() {
   const { token } = useParams<{ token: string }>();
   const navigate = useNavigate();
   const { setUser } = useAuth();
-  const [invite, setInvite] = useState<InviteInfo | null>(null);
-  const [inviteError, setInviteError] = useState('');
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -24,13 +16,6 @@ export function JoinFamily() {
   const [submitting, setSubmitting] = useState(false);
 
   const colors = ['#89b4fa', '#a6e3a1', '#f9e2af', '#f38ba8', '#cba6f7', '#94e2d5', '#fab387', '#f2cdcd'];
-
-  useEffect(() => {
-    if (!token) return;
-    api.get<InviteInfo>(`/api/invites/${token}`)
-      .then(setInvite)
-      .catch(() => setInviteError('This invite link is invalid or expired.'));
-  }, [token]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,38 +26,18 @@ export function JoinFamily() {
       const me = await api.get<AuthUser>('/api/auth/me');
       setUser(me);
       navigate('/');
-    } catch {
-      setError('Registration failed. Username may already be in use.');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Registration failed.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (inviteError) {
-    return (
-      <div className="horizon-entry flex items-center justify-center p-4">
-        <div className="text-center space-y-4">
-          <p className="text-accent-red text-lg">{inviteError}</p>
-          <button onClick={() => navigate('/login')} className="text-primary underline">Go to Login</button>
-        </div>
-      </div>
-    );
-  }
-
-  if (!invite) {
-    return (
-      <div className="horizon-entry flex items-center justify-center">
-        <p className="text-text-dim">Checking invite...</p>
-      </div>
-    );
-  }
-
   return (
     <div className="horizon-entry flex items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
-          <h1 className="text-3xl font-bold text-text-bright">Join {invite.familyName}</h1>
-          <p className="text-text-dim mt-2">You've been invited as a <span className="text-primary font-medium">{invite.role}</span></p>
+          <h1 className="text-3xl font-bold text-text-bright">Join a family</h1>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
