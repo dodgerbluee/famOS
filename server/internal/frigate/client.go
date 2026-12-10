@@ -19,12 +19,15 @@ type Client struct {
 	username   string
 	password   string
 	httpClient *http.Client
+	streams    *streamCache
+	streamTTL  time.Duration
 }
 
 func NewClient(baseURL string) *Client {
 	jar, _ := cookiejar.New(nil)
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
+		streams: &streamCache{}, streamTTL: 30 * time.Second,
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 			Jar:     jar,
@@ -41,7 +44,15 @@ func (c *Client) Configure(baseURL, username, password string) {
 	c.username = username
 	c.password = password
 	jar, _ := cookiejar.New(nil)
-	c.httpClient.Jar = jar
+	c.httpClient = &http.Client{Timeout: 15 * time.Second, Jar: jar}
+	c.streams = &streamCache{}
+}
+
+// pinned creates a handle to one upstream generation, including its cookie jar.
+func (c *Client) pinned() *Client {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return &Client{baseURL: c.baseURL, username: c.username, password: c.password, httpClient: c.httpClient, streams: c.streams, streamTTL: c.streamTTL}
 }
 
 func (c *Client) config() (string, string, string) {
@@ -57,15 +68,15 @@ func (c *Client) BaseURL() string {
 }
 
 func (c *Client) CookieJar() http.CookieJar {
-	return c.httpClient.Jar
+	return c.pinned().httpClient.Jar
 }
 
 func (c *Client) Login(ctx context.Context) error {
-	return c.login(ctx)
+	return c.pinned().login(ctx)
 }
 
 func (c *Client) ProxyGet(ctx context.Context, url string) (*http.Response, error) {
-	return c.doRequest(ctx, http.MethodGet, url)
+	return c.pinned().doRequest(ctx, http.MethodGet, url)
 }
 
 func (c *Client) login(ctx context.Context) error {
@@ -86,8 +97,7 @@ func (c *Client) login(ctx context.Context) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("login returned %d: %s", resp.StatusCode, string(body))
+		return fmt.Errorf("login returned %d", resp.StatusCode)
 	}
 	return nil
 }
@@ -129,9 +139,10 @@ type FrigateConfig struct {
 }
 
 type Camera struct {
-	Name        string `json:"name"`
-	SnapshotURL string `json:"snapshotUrl"`
-	StreamURL   string `json:"streamUrl"`
+	Name          string   `json:"name"`
+	SnapshotURL   string   `json:"snapshotUrl"`
+	StreamURL     string   `json:"streamUrl"`
+	StreamSources []string `json:"streamSources"`
 }
 
 type Event struct {
@@ -147,6 +158,7 @@ type Event struct {
 }
 
 func (c *Client) Available(ctx context.Context) bool {
+	c = c.pinned()
 	base, _, _ := c.config()
 	if base == "" {
 		return false
@@ -160,38 +172,11 @@ func (c *Client) Available(ctx context.Context) bool {
 }
 
 func (c *Client) ListCameras(ctx context.Context) ([]Camera, error) {
-	base, _, _ := c.config()
-	resp, err := c.doRequest(ctx, http.MethodGet, base+"/api/config")
-	if err != nil {
-		return nil, fmt.Errorf("frigate config request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, fmt.Errorf("authentication failed — check Frigate credentials in Settings")
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("frigate returned %d", resp.StatusCode)
-	}
-
-	var config FrigateConfig
-	if err := json.NewDecoder(resp.Body).Decode(&config); err != nil {
-		return nil, fmt.Errorf("decode config: %w", err)
-	}
-
-	var cameras []Camera
-	for name := range config.Cameras {
-		cameras = append(cameras, Camera{
-			Name:        name,
-			SnapshotURL: fmt.Sprintf("/api/cameras/%s/snapshot", name),
-			StreamURL:   fmt.Sprintf("/api/cameras/%s/stream", name),
-		})
-	}
-
-	return cameras, nil
+	return c.listStreamCameras(ctx)
 }
 
 func (c *Client) GetSnapshot(ctx context.Context, cameraName string, height int) ([]byte, string, error) {
+	c = c.pinned()
 	base, _, _ := c.config()
 	if height <= 0 {
 		height = 720
@@ -212,6 +197,7 @@ func (c *Client) GetSnapshot(ctx context.Context, cameraName string, height int)
 }
 
 func (c *Client) GetEventThumbnail(ctx context.Context, eventID string) ([]byte, string, error) {
+	c = c.pinned()
 	base, _, _ := c.config()
 	url := fmt.Sprintf("%s/api/events/%s/thumbnail.jpg", base, eventID)
 	resp, err := c.doRequest(ctx, http.MethodGet, url)
@@ -225,6 +211,7 @@ func (c *Client) GetEventThumbnail(ctx context.Context, eventID string) ([]byte,
 }
 
 func (c *Client) ListEvents(ctx context.Context, limit int) ([]Event, error) {
+	c = c.pinned()
 	if limit <= 0 {
 		limit = 20
 	}

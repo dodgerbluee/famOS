@@ -3,6 +3,8 @@ import { api, type Camera } from '../../api/client';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useQuery, setQueryData } from '../../lib/query';
 import { CameraOverlayControls } from './CameraOverlayControls';
+import { CameraTileStream, effectiveCandidates, idleSnapshot } from './cameraTileStream';
+import type { MediaSourceLike, SocketLike } from './cameraTileStream';
 
 interface CameraGridProps {
   onSelect?: (camera: Camera) => void;
@@ -17,25 +19,6 @@ interface CameraGridProps {
 type Settings = Record<string, string>;
 
 const SNAPSHOT_REFRESH_MS = 10_000;
-const MAX_PENDING_STREAM_BYTES = 8 * 1024 * 1024;
-const STREAM_START_TIMEOUT_MS = 12_000;
-const STREAM_RECONNECT_MS = 5_000;
-const MSE_CODEC_CANDIDATES = [
-  'avc1.640029',
-  'avc1.64002A',
-  'avc1.640033',
-  'hvc1.1.6.L153.B0',
-  'mp4a.40.2',
-  'mp4a.40.5',
-  'opus',
-];
-
-function supportedMSECodecs() {
-  return MSE_CODEC_CANDIDATES
-    .filter((codec) => MediaSource.isTypeSupported(`video/mp4; codecs="${codec}"`))
-    .join(',');
-}
-
 export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, streamGrid = false, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraGridProps) {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [available, setAvailable] = useState<boolean | null>(null);
@@ -193,161 +176,64 @@ interface CameraTileProps {
 
 function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragEnd, fitMode, disableDrag, selected = false, shouldStream = false, snapshotVersion, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [liveReady, setLiveReady] = useState(false);
-  const [connecting, setConnecting] = useState(false);
-  const [streamAttempt, setStreamAttempt] = useState(0);
-  const [streamError, setStreamError] = useState<string | null>(null);
+  const controller = useRef<CameraTileStream | null>(null);
+  const [stream, setStream] = useState(idleSnapshot);
+  const { live: liveReady, connecting, failureMessage: streamError } = stream;
   const fit = fitMode === 'contain' ? 'object-contain' : 'object-cover';
+  const candidatesKey = JSON.stringify(effectiveCandidates(camera.name, camera.streamSources));
+  const { name, streamUrl } = camera;
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    const player = new CameraTileStream({
+      cameraName: name,
+      candidates: JSON.parse(candidatesKey),
+      buildSocketUrl(source, useSelector) {
+        const url = new URL(streamUrl || `/api/cameras/${encodeURIComponent(name)}/stream`, location.origin);
+        if (url.origin !== location.origin) throw new Error('Unexpected stream origin');
+        url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        url.searchParams.delete('src');
+        if (useSelector) url.searchParams.set('src', source);
+        return url.toString();
+      },
+      env: {
+        now: Date.now,
+        setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+        clearTimeout: id => window.clearTimeout(id as number),
+        setInterval: (fn, ms) => window.setInterval(fn, ms),
+        clearInterval: id => window.clearInterval(id as number),
+        openSocket: url => { const socket = new WebSocket(url); socket.binaryType = 'arraybuffer'; return socket as unknown as SocketLike; },
+        createMediaSource: () => typeof MediaSource !== 'undefined' ? new MediaSource() as unknown as MediaSourceLike : null,
+        createObjectURL: target => URL.createObjectURL(target as unknown as MediaSource),
+        revokeObjectURL: url => URL.revokeObjectURL(url),
+        isTypeSupported: mime => typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported(mime),
+      },
+      video: {
+        attach: url => { video.src = url; },
+        detach: () => { video.removeAttribute('src'); video.load(); },
+        play: () => { void video.play().catch(() => {}); },
+        addEventListener: (type, fn) => video.addEventListener(type, fn),
+        removeEventListener: (type, fn) => video.removeEventListener(type, fn),
+        hasDecodedFrame: () => video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0,
+        isPaused: () => video.paused,
+        errorCode: () => video.error?.code ?? null,
+        bufferedEnd: () => video.buffered.length ? video.buffered.end(video.buffered.length - 1) : 0,
+        currentTime: () => video.currentTime,
+        seekTo: time => { video.currentTime = time; },
+        setPlaybackRate: rate => { video.playbackRate = rate; },
+      },
+    });
+    controller.current = player;
+    const unsubscribe = player.subscribe(() => setStream(player.snapshot()));
+    setStream(player.snapshot());
+    return () => { unsubscribe(); player.destroy(); controller.current = null; };
+  }, [name, streamUrl, candidatesKey]);
 
-    if (!shouldStream) {
-      video.removeAttribute('src');
-      video.load();
-      return;
-    }
-
-    setLiveReady(false);
-    setConnecting(true);
-    setStreamError(null);
-
-    const ms = new MediaSource();
-    const objectURL = URL.createObjectURL(ms);
-    video.src = objectURL;
-
-    let ws: WebSocket | null = null;
-    let sb: SourceBuffer | null = null;
-    const queue: ArrayBuffer[] = [];
-    let queuedBytes = 0;
-    let cancelled = false;
-    let playInterval: ReturnType<typeof setInterval> | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-    let startupTimer: ReturnType<typeof setTimeout> | null = null;
-    let reconnectScheduled = false;
-
-    function reconnect(message?: string, retry = true) {
-      if (cancelled || reconnectScheduled) return;
-      reconnectScheduled = true;
-      setLiveReady(false);
-      setConnecting(retry);
-      setStreamError(message ?? null);
-      if (playInterval) { clearInterval(playInterval); playInterval = null; }
-      if (startupTimer) { clearTimeout(startupTimer); startupTimer = null; }
-      ws?.close();
-      ws = null;
-      if (ms.readyState === 'open') {
-        try { ms.endOfStream(); } catch { /* ignore */ }
-      }
-      if (retry) {
-        reconnectTimer = setTimeout(() => setStreamAttempt((attempt) => attempt + 1), STREAM_RECONNECT_MS);
-      }
-    }
-
-    function flushQueue() {
-      if (!sb || sb.updating) return;
-      try {
-        const buffered = sb.buffered;
-        if (buffered.length > 0) {
-          const start = buffered.start(0);
-          const end = buffered.end(buffered.length - 1);
-          if (end - start > 12) {
-            sb.remove(start, Math.max(start, end - 6));
-            return;
-          }
-        }
-      } catch { /* continue appending */ }
-      if (queue.length === 0) return;
-      const chunk = queue.shift()!;
-      queuedBytes -= chunk.byteLength;
-      try {
-        sb.appendBuffer(chunk);
-      } catch {
-        reconnect('Live stream buffer failed. Reconnecting…');
-      }
-    }
-
-    function onSourceOpen() {
-      if (cancelled) return;
-
-      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${proto}//${location.host}/api/cameras/${camera.name}/stream`);
-      ws.binaryType = 'arraybuffer';
-      startupTimer = setTimeout(() => reconnect('Camera took too long to start. Reconnecting…'), STREAM_START_TIMEOUT_MS);
-
-      ws.onopen = () => {
-        ws!.send(JSON.stringify({ type: 'mse', value: supportedMSECodecs() }));
-      };
-
-      ws.onmessage = (ev) => {
-        if (typeof ev.data === 'string') {
-          const msg = JSON.parse(ev.data);
-          if (msg.type === 'mse' && msg.value && !sb) {
-            const hasVideo = /codecs="[^"]*(?:avc1|hvc1)/i.test(msg.value);
-            if (!hasVideo || !MediaSource.isTypeSupported(msg.value)) {
-              reconnect('This camera is HEVC-only. Configure an H.264 stream in Frigate for live view on this display.', false);
-              return;
-            }
-            try {
-              sb = ms.addSourceBuffer(msg.value);
-              sb.mode = 'segments';
-              sb.addEventListener('updateend', flushQueue);
-              sb.addEventListener('error', () => reconnect('Video decoder error. Reconnecting…'));
-            } catch {
-              reconnect('This camera codec is not supported by Chromium on this display.', false);
-            }
-          }
-        } else if (ev.data instanceof ArrayBuffer && sb) {
-          if (startupTimer) { clearTimeout(startupTimer); startupTimer = null; }
-          if (queuedBytes + ev.data.byteLength > MAX_PENDING_STREAM_BYTES) {
-            reconnect('Camera data fell behind. Reconnecting…');
-            return;
-          }
-          queue.push(ev.data);
-          queuedBytes += ev.data.byteLength;
-          flushQueue();
-        }
-      };
-
-      ws.onerror = () => reconnect();
-      ws.onclose = () => reconnect();
-
-      playInterval = setInterval(() => {
-        if (!video) return;
-        if (video.paused && video.readyState >= 2) {
-          video.play().catch(() => {});
-        }
-        if (video.readyState >= 2) {
-          setLiveReady(true);
-          setConnecting(false);
-        }
-        if (video.buffered.length > 0) {
-          const end = video.buffered.end(video.buffered.length - 1);
-          const lag = end - video.currentTime;
-          if (lag > 3) video.currentTime = end - 0.5;
-          video.playbackRate = lag > 1.5 ? 1.05 : 1;
-        }
-      }, 500);
-    }
-
-    ms.addEventListener('sourceopen', onSourceOpen);
-
-    return () => {
-      cancelled = true;
-      ms.removeEventListener('sourceopen', onSourceOpen);
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (startupTimer) clearTimeout(startupTimer);
-      if (playInterval) clearInterval(playInterval);
-      ws?.close();
-      if (ms.readyState === 'open') {
-        try { ms.endOfStream(); } catch { /* ignore */ }
-      }
-      video.removeAttribute('src');
-      video.load();
-      URL.revokeObjectURL(objectURL);
-    };
-  }, [camera.name, shouldStream, streamAttempt]);
+  useEffect(() => {
+    if (shouldStream) controller.current?.activate();
+    else controller.current?.deactivate();
+  }, [name, streamUrl, candidatesKey, shouldStream]);
 
   return (
     <div
@@ -388,10 +274,11 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
         </div>
       )}
 
-      {streamError && selected && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
+      {streamError && shouldStream && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-3">
           <div className="max-w-lg rounded-card border border-amber-400/30 bg-black/80 px-5 py-4 text-center text-sm text-amber-100 shadow-xl backdrop-blur-sm">
             {streamError}
+            <button type="button" className="pointer-events-auto ml-2 underline" onClick={e => { e.stopPropagation(); controller.current?.retry(); }}>Retry</button>
           </div>
         </div>
       )}
