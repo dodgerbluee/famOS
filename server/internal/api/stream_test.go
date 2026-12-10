@@ -24,6 +24,7 @@ type fakeFrigate struct {
 	mu               sync.Mutex
 	token            string
 	logins           int
+	sources          []string
 	newPathStatus    int
 	legacyPathStatus int
 	upgrader         websocket.Upgrader
@@ -35,6 +36,8 @@ func newFakeFrigate(t *testing.T) *fakeFrigate {
 	f := &fakeFrigate{}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/config":
+			_, _ = w.Write([]byte(`{"cameras":{"front_door":{},"front":{},"test":{},"test_cam":{},"boys":{}},"go2rtc":{"streams":{"boys_sub":"fixture"}}}`))
 		case "/api/login":
 			f.mu.Lock()
 			f.logins++
@@ -69,6 +72,9 @@ func (f *fakeFrigate) serveWS(w http.ResponseWriter, r *http.Request, denyStatus
 		return
 	}
 	defer conn.Close()
+	f.mu.Lock()
+	f.sources = append(f.sources, r.URL.Query().Get("src"))
+	f.mu.Unlock()
 	conn.WriteMessage(websocket.BinaryMessage, []byte("fmp4-chunk"))
 }
 
@@ -169,4 +175,36 @@ func TestDialGo2rtcReauthenticatesOn401(t *testing.T) {
 	defer conn.Close()
 
 	readChunk(t, conn)
+}
+func TestStreamProxyOnlyDialsValidatedCameraAlias(t *testing.T) {
+	upstream := newFakeFrigate(t)
+	client := frigate.NewClient(upstream.srv.URL)
+	client.Configure(upstream.srv.URL, "user", "password")
+	mux := chi.NewRouter()
+	mux.Get("/api/cameras/{name}/stream", StreamProxy(client, func(*http.Request) bool { return true }))
+	app := httptest.NewServer(mux)
+	defer app.Close()
+	root := "ws" + strings.TrimPrefix(app.URL, "http") + "/api/cameras/"
+	for _, path := range []string{"boys/stream?src=front", "front/stream?src=boys_sub", "unknown/stream", "boys/stream?src=", "boys/stream?src=boys&src=boys_sub"} {
+		conn, resp, err := websocket.DefaultDialer.Dial(root+path, nil)
+		if conn != nil {
+			conn.Close()
+			t.Fatalf("unexpected upgrade for %s", path)
+		}
+		if resp == nil || err == nil || (resp.StatusCode != 400 && resp.StatusCode != 404) {
+			t.Fatalf("expected selection denial for %s", path)
+		}
+		resp.Body.Close()
+	}
+	conn, _, err := websocket.DefaultDialer.Dial(root+"boys/stream?src=boys_sub", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	readChunk(t, conn)
+	upstream.mu.Lock()
+	defer upstream.mu.Unlock()
+	if len(upstream.sources) != 1 || upstream.sources[0] != "boys_sub" {
+		t.Fatalf("upstream sources = %v", upstream.sources)
+	}
 }
