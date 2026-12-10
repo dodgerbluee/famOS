@@ -2,11 +2,11 @@ package api
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -18,14 +18,26 @@ func StreamProxy(client *frigate.Client, sessionIsActive func(*http.Request) boo
 	return func(w http.ResponseWriter, r *http.Request) {
 		cameraName := chi.URLParam(r, "name")
 
-		base := client.BaseURL()
-		if base == "" {
-			http.Error(w, "frigate not configured", http.StatusBadGateway)
+		values, err := url.ParseQuery(r.URL.RawQuery)
+		selected, supplied := values["src"]
+		if err != nil || (supplied && (len(selected) != 1 || selected[0] == "")) {
+			http.Error(w, "invalid stream selection", http.StatusBadRequest)
 			return
 		}
-
-		wsBase := strings.Replace(base, "https://", "wss://", 1)
-		wsBase = strings.Replace(wsBase, "http://", "ws://", 1)
+		source := ""
+		if supplied {
+			source = selected[0]
+		}
+		route, err := client.ResolveStream(r.Context(), cameraName, source)
+		if err != nil {
+			if errors.Is(err, frigate.ErrUnknownCamera) || errors.Is(err, frigate.ErrSourceNotAllowed) {
+				http.Error(w, "camera stream not found", http.StatusNotFound)
+			} else {
+				http.Error(w, "camera stream unavailable", http.StatusBadGateway)
+			}
+			return
+		}
+		alternate := route.Source != cameraName
 
 		clientConn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
@@ -34,62 +46,98 @@ func StreamProxy(client *frigate.Client, sessionIsActive func(*http.Request) boo
 		}
 		defer clientConn.Close()
 
-		backendConn, resp, err := dialGo2rtc(client, wsBase, cameraName)
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		upstreamCtx, stopDial := context.WithTimeout(ctx, 8*time.Second)
+		defer stopDial()
+		type frame struct {
+			kind int
+			data []byte
+		}
+		incoming := make(chan frame, 16)
+		clientConn.SetReadLimit(64 << 10)
+		go func() {
+			defer cancel()
+			for {
+				kind, data, err := clientConn.ReadMessage()
+				if err != nil {
+					return
+				}
+				if alternate {
+					// This endpoint variant is MSE-only. The server owns the
+					// upstream src; no browser-supplied source fields transit.
+					var msg struct {
+						Type  string `json:"type"`
+						Value string `json:"value"`
+					}
+					if kind != websocket.TextMessage || len(data) > 2048 || json.Unmarshal(data, &msg) != nil || msg.Type != "mse" || len(msg.Value) > 512 {
+						return
+					}
+					data, _ = json.Marshal(msg)
+				}
+				select {
+				case incoming <- frame{kind, data}:
+				case <-ctx.Done():
+					return
+				default:
+					return
+				}
+			}
+		}()
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if !sessionIsActive(r) {
+						cancel()
+						return
+					}
+				}
+			}
+		}()
+		backendConn, resp, err := dialGo2rtcContext(upstreamCtx, route.Client, route.WSBase, route.Source)
+		stopDial()
 		if err != nil {
 			status := 0
 			if resp != nil {
 				status = resp.StatusCode
 			}
-			log.Printf("stream: dial frigate ws failed for %s: %v (status=%d base=%s)", cameraName, err, status, wsBase)
-			clientConn.WriteMessage(websocket.CloseMessage,
-				websocket.FormatCloseMessage(websocket.CloseInternalServerErr, dialFailureReason(status, err)))
+			log.Printf("stream: upstream websocket setup failed (status=%d)", status)
+			_ = clientConn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseInternalServerErr, "camera stream unavailable"), time.Now().Add(time.Second))
 			return
 		}
+
 		defer backendConn.Close()
 
-		log.Printf("stream: connected to go2rtc for %s", cameraName)
-
-		done := make(chan struct{})
-
 		go func() {
-			defer close(done)
+			defer cancel()
 			for {
-				msgType, msg, err := backendConn.ReadMessage()
+				kind, data, err := backendConn.ReadMessage()
 				if err != nil {
-					log.Printf("stream: go2rtc read closed for %s: %v", cameraName, err)
 					return
 				}
-				if err := clientConn.WriteMessage(msgType, msg); err != nil {
+				_ = clientConn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+				if clientConn.WriteMessage(kind, data) != nil {
 					return
 				}
 			}
 		}()
-
-		go func() {
-			for {
-				msgType, msg, err := clientConn.ReadMessage()
-				if err != nil {
-					backendConn.Close()
-					return
-				}
-				if err := backendConn.WriteMessage(msgType, msg); err != nil {
-					return
-				}
-			}
-		}()
-
-		ticker := time.NewTicker(2 * time.Second)
-		defer ticker.Stop()
 		for {
 			select {
-			case <-done:
+			case <-ctx.Done():
 				return
-			case <-ticker.C:
-				if !sessionIsActive(r) {
+			case msg := <-incoming:
+				_ = backendConn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+				if backendConn.WriteMessage(msg.kind, msg.data) != nil {
 					return
 				}
 			}
 		}
+
 	}
 }
 
@@ -102,6 +150,10 @@ var go2rtcWSPaths = []string{"/live/mse/api/ws", "/api/go2rtc/api/ws"}
 // dialGo2rtc opens the go2rtc websocket, trying each known path, and
 // re-authenticating once if Frigate rejects the session cookie.
 func dialGo2rtc(client *frigate.Client, wsBase, src string) (*websocket.Conn, *http.Response, error) {
+	return dialGo2rtcContext(context.Background(), client, wsBase, src)
+}
+
+func dialGo2rtcContext(ctx context.Context, client *frigate.Client, wsBase, src string) (*websocket.Conn, *http.Response, error) {
 	dialer := websocket.Dialer{
 		Jar:              client.CookieJar(),
 		HandshakeTimeout: 10 * time.Second,
@@ -114,38 +166,25 @@ func dialGo2rtc(client *frigate.Client, wsBase, src string) (*websocket.Conn, *h
 	for _, path := range go2rtcWSPaths {
 		wsURL := wsBase + path + "?src=" + url.QueryEscape(src)
 
-		conn, resp, err := dialer.Dial(wsURL, header)
+		conn, resp, err := dialer.DialContext(ctx, wsURL, header)
 		if err != nil && resp != nil && resp.StatusCode == http.StatusUnauthorized {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			loginErr := client.Login(ctx)
-			cancel()
-			if loginErr != nil {
-				err = fmt.Errorf("re-login after 401: %w (dial: %w)", loginErr, err)
+			if resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			if loginErr := client.Login(ctx); loginErr == nil {
+				conn, resp, err = dialer.DialContext(ctx, wsURL, header)
 			} else {
-				conn, resp, err = dialer.Dial(wsURL, header)
+				err = loginErr
 			}
 		}
 		if err == nil {
 			return conn, resp, nil
 		}
-
-		status := 0
-		if resp != nil {
-			status = resp.StatusCode
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
 		}
-		log.Printf("stream: dial %s failed: %v (status=%d)", wsURL, err, status)
+
 		lastResp, lastErr = resp, err
 	}
 	return nil, lastResp, lastErr
-}
-
-// dialFailureReason explains a failed dial in the close frame so the reason is
-// visible in the browser console, not only in server logs. Close reasons are
-// limited to 123 bytes.
-func dialFailureReason(status int, err error) string {
-	msg := fmt.Sprintf("frigate dial failed: status=%d err=%v", status, err)
-	if runes := []rune(msg); len(runes) > 120 {
-		msg = string(runes[:120])
-	}
-	return msg
 }

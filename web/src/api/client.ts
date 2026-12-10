@@ -337,6 +337,7 @@ export interface Camera {
   name: string;
   snapshotUrl: string;
   streamUrl: string;
+  streamSources?: string[];
 }
 
 export interface CameraEvent {
