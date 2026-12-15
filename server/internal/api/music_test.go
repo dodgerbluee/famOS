@@ -1,0 +1,1290 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/sandershome/server/internal/auth"
+	"github.com/sandershome/server/internal/config"
+)
+
+const (
+	// musicTestToken is the bearer token the handler sends upstream. It must
+	// never appear in a browser response.
+	musicTestToken = "ma-test-token-4f7a"
+
+	// musicAppOrigin is the origin a same-origin browser sends. httptest
+	// requests carry example.com as their host, so the app origin matches it.
+	musicAppOrigin = "http://example.com"
+
+	musicFamilyID       = "family-music"
+	musicOtherFamilyID  = "family-other"
+	musicParentID       = "member-parent"
+	musicKidID          = "member-kid"
+	musicOtherParentID  = "member-other-parent"
+	musicKitchenKioskID = "member-kitchen-kiosk"
+	musicDenKioskID     = "member-den-kiosk"
+
+	musicPlayerLivingRoom = "player-living-room"
+	musicPlayerKitchen    = "player-kitchen"
+	musicPlayerPatio      = "player-patio"
+)
+
+// musicSessions is the cast of characters these routes have to tell apart:
+// people in the configured family, people from somewhere else, the one kiosk
+// that was approved, and kiosks that were not.
+var musicSessions = map[string]*auth.UserInfo{
+	"parent":             {MemberID: musicParentID, FamilyID: musicFamilyID, Name: "Greg", Role: "admin", SessionType: "user"},
+	"kid":                {MemberID: musicKidID, FamilyID: musicFamilyID, Name: "Wren", Role: "kid", SessionType: "user"},
+	"other-family":       {MemberID: musicOtherParentID, FamilyID: musicOtherFamilyID, Name: "Nadia", Role: "admin", SessionType: "user"},
+	"kitchen-kiosk":      {MemberID: musicKitchenKioskID, FamilyID: musicFamilyID, Name: "Kitchen", Role: "kiosk", SessionType: "kiosk"},
+	"den-kiosk":          {MemberID: musicDenKioskID, FamilyID: musicFamilyID, Name: "Den", Role: "kiosk", SessionType: "kiosk"},
+	"foreign-kiosk":      {MemberID: musicDenKioskID, FamilyID: musicOtherFamilyID, Name: "Den", Role: "kiosk", SessionType: "kiosk"},
+	"kiosk-user-session": {MemberID: musicKitchenKioskID, FamilyID: musicFamilyID, Name: "Kitchen", Role: "kiosk", SessionType: "user"},
+}
+
+// musicCommand is one command as the Music Assistant stand-in saw it.
+type musicCommand struct {
+	name      string
+	args      map[string]any
+	authority string
+	messageID string
+}
+
+func musicCall(name string, args map[string]any) musicCommand {
+	return musicCommand{name: name, args: args}
+}
+
+// musicCallWindow is one command's wall-clock window at the stand-in: when the
+// request arrived and when the reply went out. The fan-out test compares the
+// windows with each other instead of comparing the reload against a deadline,
+// because "these commands were in flight at the same moment" is a structural
+// fact about the handler, while "the reload took under 600ms" is a fact about
+// how busy the machine running the test happens to be.
+type musicCallWindow struct {
+	name    string
+	started time.Time
+	ended   time.Time
+}
+
+// musicAssistantFixture stands in for the household's Music Assistant server.
+// It records every command so a test can insist the handler sent exactly the
+// one command it is allowed to send, and nothing else.
+type musicAssistantFixture struct {
+	t      *testing.T
+	server *httptest.Server
+
+	mu      sync.Mutex
+	calls   []musicCommand
+	windows []musicCallWindow
+	failure int
+	delays  map[string]time.Duration
+}
+
+func newMusicAssistantFixture(t *testing.T) *musicAssistantFixture {
+	t.Helper()
+
+	fixture := &musicAssistantFixture{t: t}
+	fixture.server = httptest.NewServer(http.HandlerFunc(fixture.handle))
+	t.Cleanup(fixture.server.Close)
+	return fixture
+}
+
+// failWith makes every command come back rejected, with a body that carries
+// upstream internals.
+func (f *musicAssistantFixture) failWith(status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failure = status
+}
+
+// delayFor makes every command with this name take at least d to answer. It
+// stands in for a slow Music Assistant so a test can insist the handler fans
+// its commands out in parallel instead of waiting on them one after another.
+func (f *musicAssistantFixture) delayFor(command string, d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.delays == nil {
+		f.delays = map[string]time.Duration{}
+	}
+	f.delays[command] = d
+}
+
+func (f *musicAssistantFixture) reset() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = nil
+	f.windows = nil
+}
+
+func (f *musicAssistantFixture) recorded() []musicCommand {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]musicCommand(nil), f.calls...)
+}
+
+// recordedWindows returns the same commands as recorded() with the moment each
+// one arrived and the moment each one was answered.
+func (f *musicAssistantFixture) recordedWindows() []musicCallWindow {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]musicCallWindow(nil), f.windows...)
+}
+
+func (f *musicAssistantFixture) handle(w http.ResponseWriter, r *http.Request) {
+	started := time.Now()
+
+	var payload struct {
+		Command   string         `json:"command"`
+		MessageID string         `json:"message_id"`
+		Args      map[string]any `json:"args"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		f.t.Errorf("music handler posted a body that is not a command: %v", err)
+	}
+
+	call := musicCommand{
+		name:      payload.Command,
+		args:      payload.Args,
+		authority: r.Header.Get("Authorization"),
+		messageID: payload.MessageID,
+	}
+
+	defer func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.windows = append(f.windows, musicCallWindow{name: call.name, started: started, ended: time.Now()})
+	}()
+
+	f.mu.Lock()
+	f.calls = append(f.calls, call)
+	failure := f.failure
+	delay := f.delays[call.name]
+	f.mu.Unlock()
+
+	if delay > 0 {
+		time.Sleep(delay)
+	}
+
+	if r.URL.Path != "/api" {
+		f.t.Errorf("music command %q posted to %q, want /api", call.name, r.URL.Path)
+	}
+
+	if failure != 0 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(failure)
+		fmt.Fprintf(w, `{"error":"token %s rejected while reading /opt/music-assistant/tokens.json"}`, musicTestToken)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, f.answer(call))
+}
+
+// answer replies the way Music Assistant does: the command's return value as
+// raw JSON, with extra fields a family screen has no business seeing.
+func (f *musicAssistantFixture) answer(call musicCommand) any {
+	switch call.name {
+	case "music/playlists/library_items":
+		return musicFavoriteFilter([]map[string]any{
+			{"uri": "library://playlist/1", "name": "Dinner Jazz", "favorite": true,
+				"image": "https://art.example.test/cover/1.png", "provider": "library", "version": 12},
+			{"uri": "library://playlist/2", "name": "Road Trip", "favorite": false,
+				"image": "/image/playlist/2", "duration": 3600},
+			// Neither a usable uri nor a usable name: must be dropped.
+			{"uri": "javascript:alert(1)", "name": "Bogus", "favorite": false, "image": "javascript:alert(1)"},
+			{"uri": "library://playlist/4", "name": "   ", "favorite": false,
+				"image": "https://art.example.test/cover/4.png"},
+			// A provider item with an opaque uri: no '//' and no host, but
+			// displayable, so it must be listed rather than silently dropped.
+			{"uri": "spotify:playlist:37i9dQZF1", "name": "Provider Daily", "favorite": false, "image": ""},
+		}, call)
+	case "music/artists/library_items":
+		return musicFavoriteFilter([]map[string]any{
+			// A fragment is stripped; credentials are dropped outright.
+			{"uri": "library://artist/7", "name": "The Sanders Choir", "favorite": true,
+				"image": "https://art.example.test/artist/7.jpg?size=large#v2"},
+			{"uri": "library://artist/8", "name": "Secret Streams", "favorite": false,
+				"image": "https://token:hunter2@art.example.test/artist/8.jpg"},
+			// A signed provider URL: the credential-bearing query parameters
+			// must be stripped, the harmless ones kept.
+			{"uri": "library://artist/9", "name": "Signed Covers", "favorite": false,
+				"image": "https://art.example.test/artist/9.jpg?size=large&token=hunter2&signature=deadbeef"},
+			// An Azure shared access signature: none of its parameter names
+			// (sv, se, st, sig, sp) were pre-named by any blocklist, and the
+			// allowlist drops every one of them before the browser sees it.
+			{"uri": "library://artist/10", "name": "Signed Access", "favorite": false,
+				"image": "https://art.example.test/artist/10.jpg?sv=2021-08-06&se=hunter2&st=deadbeef&sig=deadbeef&sp=rl"},
+		}, call)
+	case "players/get":
+		switch call.args["player_id"] {
+		case musicPlayerLivingRoom:
+			return map[string]any{"player_id": musicPlayerLivingRoom, "name": "Living Room Speaker",
+				"available": true, "power": true, "volume_level": 0.42, "platform": "sonos"}
+		case musicPlayerKitchen:
+			return map[string]any{"player_id": musicPlayerKitchen, "name": "Kitchen Speaker",
+				"available": true, "power": false, "volume_level": 0.11}
+		case musicPlayerPatio:
+			return map[string]any{"player_id": musicPlayerPatio, "name": "Patio Speaker", "available": false}
+		default:
+			f.t.Errorf("players/get asked for unknown player %v", call.args["player_id"])
+			return nil
+		}
+	case "player_queues/get_active_queue":
+		return map[string]any{
+			"queue_id":      call.args["queue_id"],
+			"name":          "Living Room Speaker",
+			"active":        true,
+			"state":         "playing",
+			"current_index": 2,
+			"current_item": map[string]any{
+				"queue_item_id": "9",
+				"image":         "",
+				"media": map[string]any{
+					"uri":      "library://track/9",
+					"name":     "Moonlight Serenade",
+					"artist":   "Glenn Miller",
+					"image":    "https://art.example.test/track/9.jpg",
+					"duration": 214,
+				},
+			},
+		}
+	case "player_queues/play", "player_queues/pause", "player_queues/next",
+		"player_queues/previous", "player_queues/play_media", "players/cmd/volume_set":
+		return nil
+	default:
+		f.t.Errorf("music handler sent unexpected command %q with args %v", call.name, call.args)
+		return nil
+	}
+}
+
+// musicFavoriteFilter stands in for library_items' favorites_only argument the
+// way the stand-in has to answer every other argument: Music Assistant returns
+// starred items only for a favorites_only request, and the whole collection for
+// the same command without it. A fixture that ignored the flag would let a
+// handler that always sends it, or never sends it, look correct.
+func musicFavoriteFilter(items []map[string]any, call musicCommand) []map[string]any {
+	only, ok := call.args["favorites_only"].(bool)
+	if !ok || !only {
+		return items
+	}
+	filtered := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		if favorite, _ := item["favorite"].(bool); favorite {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered
+}
+
+// musicTestConfig is the prepared household configuration: a family, its
+// kitchen kiosk, the living-room speaker plus two allowlisted alternatives.
+func musicTestConfig(origin string) *config.Config {
+	return &config.Config{
+		MusicAssistantURL:             origin,
+		MusicAssistantToken:           musicTestToken,
+		MusicAssistantFamilyID:        musicFamilyID,
+		MusicAssistantKioskID:         musicKitchenKioskID,
+		MusicAssistantPlayerID:        musicPlayerLivingRoom,
+		MusicAssistantAllowedPlayers:  []string{musicPlayerLivingRoom, musicPlayerKitchen, musicPlayerPatio},
+		MusicAssistantAllowDevOrigins: true,
+		FrontendURL:                   musicAppOrigin,
+	}
+}
+
+// musicTestRouterWith mounts the handler under test exactly as the
+// authenticated router mounts it, against an arbitrary configuration. The
+// session is chosen per request by header, standing in for the auth middleware
+// that owns the 401 gate in production.
+func musicTestRouterWith(t *testing.T, cfg *config.Config) http.Handler {
+	t.Helper()
+
+	router := chi.NewRouter()
+	router.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if user, ok := musicSessions[req.Header.Get("X-Test-Session")]; ok {
+				req = req.WithContext(auth.WithUser(req.Context(), user))
+			}
+			next.ServeHTTP(w, req)
+		})
+	})
+	router.Route("/api/music", NewMusicHandler(cfg).Routes)
+	return router
+}
+
+// setupMusicAPI starts the Music Assistant stand-in and mounts the handler the
+// way the authenticated router does.
+func setupMusicAPI(t *testing.T) (*musicAssistantFixture, http.Handler) {
+	t.Helper()
+
+	fixture := newMusicAssistantFixture(t)
+	return fixture, musicTestRouterWith(t, musicTestConfig(fixture.server.URL))
+}
+
+// musicGet sends a read as the named session. An empty session name sends the
+// request with no user in the context at all.
+func musicGet(t *testing.T, handler http.Handler, session, path string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if session != "" {
+		req.Header.Set("X-Test-Session", session)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+// musicWrite sends a write the way a same-origin browser does: session, origin
+// and a JSON content type.
+func musicWrite(t *testing.T, handler http.Handler, session, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	return musicSend(t, handler, session, path, body, musicAppOrigin, "application/json")
+}
+
+func musicSend(t *testing.T, handler http.Handler, session, path, body, origin, contentType string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	if session != "" {
+		req.Header.Set("X-Test-Session", session)
+	}
+	if origin != "" {
+		req.Header.Set("Origin", origin)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+// musicWantCommands fails unless the assistant saw exactly these commands, in
+// this order, with these arguments. Passing none asserts that a refused
+// request never reached Music Assistant. Every command must also authenticate
+// itself and carry its own message id.
+func musicWantCommands(t *testing.T, fixture *musicAssistantFixture, want ...musicCommand) {
+	t.Helper()
+
+	got := fixture.recorded()
+	if len(got) != len(want) {
+		names := make([]string, 0, len(got))
+		for _, call := range got {
+			names = append(names, call.name)
+		}
+		t.Fatalf("assistant saw %d command(s) %v, want %d", len(got), names, len(want))
+	}
+
+	seenIDs := make(map[string]bool, len(got))
+	for i, call := range got {
+		if call.name != want[i].name {
+			t.Errorf("command %d was %q, want %q", i, call.name, want[i].name)
+		}
+		if !reflect.DeepEqual(call.args, want[i].args) {
+			t.Errorf("command %q args = %#v, want %#v", want[i].name, call.args, want[i].args)
+		}
+		if call.authority != "Bearer "+musicTestToken {
+			t.Errorf("command %q authorization = %q, want the configured bearer token", call.name, call.authority)
+		}
+		if call.messageID == "" {
+			t.Errorf("command %q was sent without a message id", call.name)
+		} else if seenIDs[call.messageID] {
+			t.Errorf("message id %q was reused across music commands", call.messageID)
+		}
+		seenIDs[call.messageID] = true
+	}
+}
+
+// musicWantCommandsUnordered is musicWantCommands without the order
+// requirement: GetLibrary fans its upstream calls out in parallel, so which
+// command reaches Music Assistant first is the runtime's business, not the
+// test's. The multiset of commands and arguments must still match exactly.
+func musicWantCommandsUnordered(t *testing.T, fixture *musicAssistantFixture, want ...musicCommand) {
+	t.Helper()
+
+	got := fixture.recorded()
+	if len(got) != len(want) {
+		names := make([]string, 0, len(got))
+		for _, call := range got {
+			names = append(names, call.name)
+		}
+		t.Fatalf("assistant saw %d command(s) %v, want %d", len(got), names, len(want))
+	}
+
+	seenIDs := make(map[string]bool, len(got))
+	matched := make([]bool, len(want))
+	for _, call := range got {
+		if call.authority != "Bearer "+musicTestToken {
+			t.Errorf("command %q authorization = %q, want the configured bearer token", call.name, call.authority)
+		}
+		if call.messageID == "" {
+			t.Errorf("command %q was sent without a message id", call.name)
+		} else if seenIDs[call.messageID] {
+			t.Errorf("message id %q was reused across music commands", call.name)
+		}
+		seenIDs[call.messageID] = true
+
+		found := false
+		for i, w := range want {
+			if !matched[i] && call.name == w.name && reflect.DeepEqual(call.args, w.args) {
+				matched[i] = true
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("assistant saw unexpected command %q with args %#v", call.name, call.args)
+		}
+	}
+	for i, w := range want {
+		if !matched[i] {
+			t.Errorf("assistant never saw command %q with args %#v", w.name, w.args)
+		}
+	}
+}
+
+// musicPeakConcurrency is the largest number of command windows that cover the
+// same instant, found by sweeping their start and end edges in time order. It
+// turns recorded traffic into a count instead of a duration: five commands that
+// were in flight together prove a fan-out, and no wall-clock threshold is
+// involved, so a loaded test runner cannot make the claim false.
+func musicPeakConcurrency(windows []musicCallWindow) int {
+	type edge struct {
+		at    time.Time
+		start bool
+	}
+	edges := make([]edge, 0, len(windows)*2)
+	for _, window := range windows {
+		edges = append(edges, edge{at: window.started, start: true}, edge{at: window.ended, start: false})
+	}
+	sort.Slice(edges, func(i, j int) bool {
+		if edges[i].at.Equal(edges[j].at) {
+			// A command that starts as another ends still counts as overlap:
+			// both were in flight at that instant.
+			return edges[i].start
+		}
+		return edges[i].at.Before(edges[j].at)
+	})
+
+	peak, live := 0, 0
+	for _, edge := range edges {
+		if edge.start {
+			live++
+			if live > peak {
+				peak = live
+			}
+			continue
+		}
+		live--
+	}
+	return peak
+}
+
+// musicWantNoLeak insists a response carries neither the upstream credential
+// nor anything from an upstream error body.
+func musicWantNoLeak(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+
+	body := rec.Body.String()
+	for _, secret := range []string{musicTestToken, "hunter2", "deadbeef", "/opt/music-assistant", "rejected", "javascript:"} {
+		if strings.Contains(body, secret) {
+			t.Errorf("response leaks %q: %s", secret, body)
+		}
+	}
+}
+
+func musicDecode(t *testing.T, rec *httptest.ResponseRecorder, target any) {
+	t.Helper()
+	if err := json.Unmarshal(rec.Body.Bytes(), target); err != nil {
+		t.Fatalf("decoding response %s: %v", rec.Body.String(), err)
+	}
+}
+
+func TestMusicRoutesRefuseSessionsOutsideTheHousehold(t *testing.T) {
+	fixture, handler := setupMusicAPI(t)
+
+	cases := []struct {
+		session string
+		want    int
+		why     string
+	}{
+		{"parent", http.StatusOK, "an adult in the configured family"},
+		{"kid", http.StatusOK, "a kid in the configured family"},
+		{"kitchen-kiosk", http.StatusOK, "the approved kitchen kiosk"},
+		{"den-kiosk", http.StatusForbidden, "a different kiosk in the same family"},
+		{"foreign-kiosk", http.StatusForbidden, "an approved-looking kiosk in another family"},
+		{"kiosk-user-session", http.StatusForbidden, "a kiosk device on an ordinary user session"},
+		{"other-family", http.StatusForbidden, "an adult from another family"},
+		{"", http.StatusForbidden, "no session in the context"},
+	}
+
+	for _, tc := range cases {
+		fixture.reset()
+		rec := musicGet(t, handler, tc.session, "/api/music/library")
+		if rec.Code != tc.want {
+			t.Errorf("GET /library as %q (%s): got %d, want %d: %s", tc.session, tc.why, rec.Code, tc.want, rec.Body.String())
+		}
+		if tc.want != http.StatusOK {
+			musicWantCommands(t, fixture)
+			musicWantNoLeak(t, rec)
+		}
+	}
+
+	// The same gate covers the writes.
+	for _, tc := range cases {
+		fixture.reset()
+		rec := musicWrite(t, handler, tc.session, "/api/music/play", `{"uri":"library://playlist/1"}`)
+		if rec.Code != tc.want {
+			t.Errorf("POST /play as %q (%s): got %d, want %d: %s", tc.session, tc.why, rec.Code, tc.want, rec.Body.String())
+		}
+		if tc.want != http.StatusOK {
+			musicWantCommands(t, fixture)
+		}
+	}
+}
+
+func TestMusicLibraryServesSafeItemsAndPlayers(t *testing.T) {
+	fixture, handler := setupMusicAPI(t)
+
+	rec := musicGet(t, handler, "parent", "/api/music/library?search=jazz&limit=2&offset=10")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /library returned %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// A browse listing sends no favorites_only at all. Music Assistant already
+	// means "the whole collection" when the argument is absent, so sending an
+	// explicit false makes the upstream answer a filter it does not need.
+	searchArgs := map[string]any{"search": "jazz", "limit": float64(2), "offset": float64(10)}
+	musicWantCommandsUnordered(t, fixture,
+		musicCall("music/playlists/library_items", searchArgs),
+		musicCall("music/artists/library_items", searchArgs),
+		musicCall("players/get", map[string]any{"player_id": musicPlayerLivingRoom}),
+		musicCall("players/get", map[string]any{"player_id": musicPlayerKitchen}),
+		musicCall("players/get", map[string]any{"player_id": musicPlayerPatio}),
+	)
+
+	// Dropping favorites_only must not quietly turn every browse listing into a
+	// favorites-only listing: the unstarred playlist below still has to arrive.
+	var library musicLibraryResponse
+	musicDecode(t, rec, &library)
+
+	if len(library.Playlists) != 2 {
+		t.Fatalf("library returned %d playlists, want 2 (bounded and filtered): %s", len(library.Playlists), rec.Body.String())
+	}
+	first := library.Playlists[0]
+	if first.URI != "library://playlist/1" || first.Name != "Dinner Jazz" || !first.Favorite {
+		t.Errorf("first playlist = %+v, want the favourited library playlist", first)
+	}
+	if first.Artwork != "https://art.example.test/cover/1.png" {
+		t.Errorf("first playlist artwork = %q, want the upstream artwork url", first.Artwork)
+	}
+	second := library.Playlists[1]
+	if want := fixture.server.URL + "/image/playlist/2"; second.Artwork != want {
+		t.Errorf("second playlist artwork = %q, want it resolved to %q", second.Artwork, want)
+	}
+	if second.Favorite {
+		t.Errorf("second playlist = %+v, want favorite false", second)
+	}
+
+	if len(library.Artists) != 2 {
+		t.Fatalf("library returned %d artists, want 2", len(library.Artists))
+	}
+	if want := "https://art.example.test/artist/7.jpg?size=large"; library.Artists[0].Artwork != want {
+		t.Errorf("artist artwork = %q, want the fragment stripped to %q", library.Artists[0].Artwork, want)
+	}
+	if library.Artists[1].Artwork != "" {
+		t.Errorf("artist artwork = %q, want artwork with credentials dropped", library.Artists[1].Artwork)
+	}
+
+	if len(library.Players) != 3 {
+		t.Fatalf("library listed %d players, want the 3 allowlisted ones", len(library.Players))
+	}
+	living, kitchen, patio := library.Players[0], library.Players[1], library.Players[2]
+	if living.ID != musicPlayerLivingRoom || !living.Default || !living.Available || living.Name != "Living Room Speaker" {
+		t.Errorf("default player = %+v, want the configured living-room speaker", living)
+	}
+	if kitchen.ID != musicPlayerKitchen || kitchen.Default || !kitchen.Available {
+		t.Errorf("allowlisted player = %+v, want an available non-default speaker", kitchen)
+	}
+	if patio.ID != musicPlayerPatio || patio.Default || patio.Available {
+		t.Errorf("offline player = %+v, want it listed as unavailable", patio)
+	}
+
+	musicWantNoLeak(t, rec)
+
+	// Defaults: an unfiltered request still pages and still asks for both
+	// library kinds.
+	fixture.reset()
+	if rec = musicGet(t, handler, "kid", "/api/music/library"); rec.Code != http.StatusOK {
+		t.Fatalf("GET /library without parameters returned %d: %s", rec.Code, rec.Body.String())
+	}
+	defaultArgs := map[string]any{"search": "", "limit": float64(50), "offset": float64(0)}
+	musicWantCommandsUnordered(t, fixture,
+		musicCall("music/playlists/library_items", defaultArgs),
+		musicCall("music/artists/library_items", defaultArgs),
+		musicCall("players/get", map[string]any{"player_id": musicPlayerLivingRoom}),
+		musicCall("players/get", map[string]any{"player_id": musicPlayerKitchen}),
+		musicCall("players/get", map[string]any{"player_id": musicPlayerPatio}),
+	)
+
+	// The unbounded request shows every artist, including the ones whose
+	// artwork arrives as signed provider URLs: the credential-bearing query
+	// parameters are stripped, the harmless ones survive, and neither secret
+	// reaches the browser.
+	var full musicLibraryResponse
+	musicDecode(t, rec, &full)
+	if len(full.Artists) != 4 {
+		t.Fatalf("library returned %d artists, want 4: %s", len(full.Artists), rec.Body.String())
+	}
+	if want := "https://art.example.test/artist/9.jpg?size=large"; full.Artists[2].Artwork != want {
+		t.Errorf("signed artist artwork = %q, want the credential parameters stripped to %q", full.Artists[2].Artwork, want)
+	}
+	// An Azure shared access signature hides its credential in parameter
+	// names no blocklist pre-named (se, st, sig); the allowlist drops them
+	// all, leaving only the bare address.
+	if want := "https://art.example.test/artist/10.jpg"; full.Artists[3].Artwork != want {
+		t.Errorf("Azure-signed artist artwork = %q, want every unknown parameter dropped, leaving %q", full.Artists[3].Artwork, want)
+	}
+	// A provider item with an opaque uri (spotify:playlist:...) carries no
+	// '//' and no host, but it is displayable, so it is listed rather than
+	// silently dropped. Playback still refuses it at /play.
+	var providerListed bool
+	for _, item := range full.Playlists {
+		if item.URI == "spotify:playlist:37i9dQZF1" {
+			providerListed = true
+		}
+	}
+	if !providerListed {
+		t.Errorf("library dropped the provider playlist with an opaque uri: %s", rec.Body.String())
+	}
+	musicWantNoLeak(t, rec)
+
+	// favorites=true is the one case favorites_only is for, and the upstream
+	// answers it with starred items only. The stand-in filters, so a handler
+	// that sent the flag on every request - or on none - fails here rather than
+	// looking correct while the Family favorites section quietly mirrors the
+	// whole collection.
+	fixture.reset()
+	rec = musicGet(t, handler, "parent", "/api/music/library?favorites=true")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /library?favorites=true returned %d: %s", rec.Code, rec.Body.String())
+	}
+	favoriteArgs := map[string]any{"search": "", "limit": float64(50), "offset": float64(0), "favorites_only": true}
+	musicWantCommandsUnordered(t, fixture,
+		musicCall("music/playlists/library_items", favoriteArgs),
+		musicCall("music/artists/library_items", favoriteArgs),
+		musicCall("players/get", map[string]any{"player_id": musicPlayerLivingRoom}),
+		musicCall("players/get", map[string]any{"player_id": musicPlayerKitchen}),
+		musicCall("players/get", map[string]any{"player_id": musicPlayerPatio}),
+	)
+	var starred musicLibraryResponse
+	musicDecode(t, rec, &starred)
+	if len(starred.Playlists) != 1 || starred.Playlists[0].URI != "library://playlist/1" {
+		t.Errorf("favorites playlists = %+v, want only the starred library playlist", starred.Playlists)
+	}
+	if len(starred.Artists) != 1 || starred.Artists[0].URI != "library://artist/7" {
+		t.Errorf("favorites artists = %+v, want only the starred library artist", starred.Artists)
+	}
+	for _, item := range append(append([]musicLibraryItem(nil), starred.Playlists...), starred.Artists...) {
+		if !item.Favorite {
+			t.Errorf("favorites listing contains %q, which is not starred", item.URI)
+		}
+	}
+	musicWantNoLeak(t, rec)
+
+	for _, path := range []string{
+		"/api/music/library?limit=0",
+		"/api/music/library?limit=500",
+		"/api/music/library?limit=lots",
+		"/api/music/library?offset=-1",
+		"/api/music/library?offset=999999",
+		"/api/music/library?favorites=maybe",
+		"/api/music/library?search=" + strings.Repeat("x", 101),
+	} {
+		fixture.reset()
+		if rec = musicGet(t, handler, "parent", path); rec.Code != http.StatusBadRequest {
+			t.Errorf("GET %s returned %d, want 400: %s", path, rec.Code, rec.Body.String())
+		}
+		musicWantCommands(t, fixture)
+	}
+}
+
+func TestMusicNowPlayingReportsTrackStateAndVolume(t *testing.T) {
+	fixture, handler := setupMusicAPI(t)
+
+	rec := musicGet(t, handler, "kitchen-kiosk", "/api/music/now-playing")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /now-playing returned %d: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture,
+		musicCall("players/get", map[string]any{"player_id": musicPlayerLivingRoom}),
+		musicCall("player_queues/get_active_queue", map[string]any{"queue_id": musicPlayerLivingRoom}),
+	)
+
+	var now musicNowPlaying
+	musicDecode(t, rec, &now)
+	if now.PlayerID != musicPlayerLivingRoom || now.PlayerName != "Living Room Speaker" {
+		t.Errorf("now playing = %+v, want the configured living-room speaker", now)
+	}
+	if now.Track != "Moonlight Serenade" || now.Artist != "Glenn Miller" {
+		t.Errorf("now playing = %+v, want the queued track and artist", now)
+	}
+	if now.Artwork != "https://art.example.test/track/9.jpg" {
+		t.Errorf("artwork = %q, want the track artwork", now.Artwork)
+	}
+	if now.State != "playing" {
+		t.Errorf("state = %q, want playing", now.State)
+	}
+	// players/get answers this speaker with volume_level 0.42; the family screen
+	// gets 42 percent.
+	if now.Volume == nil || *now.Volume != 42 {
+		t.Errorf("volume = %v, want 42", now.Volume)
+	}
+	if !now.Available {
+		t.Errorf("available = false, want the online speaker reported available")
+	}
+	musicWantNoLeak(t, rec)
+
+	// An allowlisted alternative is eligible too.
+	fixture.reset()
+	rec = musicGet(t, handler, "parent", "/api/music/now-playing?player="+musicPlayerKitchen)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /now-playing for the kitchen speaker returned %d: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture,
+		musicCall("players/get", map[string]any{"player_id": musicPlayerKitchen}),
+		musicCall("player_queues/get_active_queue", map[string]any{"queue_id": musicPlayerKitchen}),
+	)
+	var alt musicNowPlaying
+	musicDecode(t, rec, &alt)
+	if alt.PlayerID != musicPlayerKitchen || alt.Volume == nil || *alt.Volume != 11 {
+		t.Errorf("kitchen speaker = %+v, want its own volume", alt)
+	}
+
+	// An offline speaker is an unavailable state, not an error, and its queue
+	// is never queried.
+	fixture.reset()
+	rec = musicGet(t, handler, "parent", "/api/music/now-playing?player="+musicPlayerPatio)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /now-playing for the offline speaker returned %d: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture, musicCall("players/get", map[string]any{"player_id": musicPlayerPatio}))
+	var offline musicNowPlaying
+	musicDecode(t, rec, &offline)
+	if offline.Available || offline.State != musicStateUnavailable {
+		t.Errorf("offline speaker = %+v, want state %q and available false", offline, musicStateUnavailable)
+	}
+	if offline.Track != "" || offline.Artist != "" || offline.Artwork != "" {
+		t.Errorf("offline speaker = %+v, want no track details", offline)
+	}
+	// The upstream never told us the patio speaker's level, so the response
+	// must say "unknown" (null) rather than letting 0 read as muted.
+	if offline.Volume != nil {
+		t.Errorf("offline speaker volume = %d, want null for a speaker that never reported a level", *offline.Volume)
+	}
+
+	// A speaker nobody allowlisted is not reachable, whatever its id looks
+	// like: unknown, near-miss, differently cased, or hiding a path separator.
+	for _, player := range []string{"player-garage", "player-living-roomx", "PLAYER-LIVING-ROOM", "player-living-room%2Fx"} {
+		fixture.reset()
+		rec = musicGet(t, handler, "parent", "/api/music/now-playing?player="+player)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("GET /now-playing for %q returned %d, want 403: %s", player, rec.Code, rec.Body.String())
+		}
+		musicWantCommands(t, fixture)
+	}
+
+	// Padding is trimmed rather than read as a different speaker.
+	fixture.reset()
+	if rec = musicGet(t, handler, "parent", "/api/music/now-playing?player=%20"+musicPlayerLivingRoom+"%20"); rec.Code != http.StatusOK {
+		t.Errorf("GET /now-playing for a padded id returned %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture,
+		musicCall("players/get", map[string]any{"player_id": musicPlayerLivingRoom}),
+		musicCall("player_queues/get_active_queue", map[string]any{"queue_id": musicPlayerLivingRoom}),
+	)
+}
+
+func TestMusicPlaySendsLibraryMediaToTheAllowedQueue(t *testing.T) {
+	fixture, handler := setupMusicAPI(t)
+
+	rec := musicWrite(t, handler, "parent", "/api/music/play", `{"uri":"library://playlist/2","player":"`+musicPlayerKitchen+`"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /play returned %d: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture, musicCall("player_queues/play_media", map[string]any{
+		"queue_id": musicPlayerKitchen,
+		"media":    []any{"library://playlist/2"},
+	}))
+
+	var played musicCommandResponse
+	musicDecode(t, rec, &played)
+	if played.Status != "ok" || played.PlayerID != musicPlayerKitchen || played.URI != "library://playlist/2" {
+		t.Errorf("play response = %+v, want the accepted player and uri", played)
+	}
+	musicWantNoLeak(t, rec)
+
+	// With no player in the body the living-room speaker is implied.
+	fixture.reset()
+	rec = musicWrite(t, handler, "kitchen-kiosk", "/api/music/play", `{"uri":"library://artist/7"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /play for an artist returned %d: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture, musicCall("player_queues/play_media", map[string]any{
+		"queue_id": musicPlayerLivingRoom,
+		"media":    []any{"library://artist/7"},
+	}))
+
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"remote stream", `{"uri":"https://stream.example.test/live.mp3"}`},
+		{"remote lan stream", `{"uri":"http://10.0.0.5:8000/radio"}`},
+		{"provider uri", `{"uri":"spotify://playlist/9"}`},
+		{"track uri", `{"uri":"library://track/9"}`},
+		{"query smuggled in", `{"uri":"library://playlist/1?queue_id=` + musicPlayerKitchen + `"}`},
+		{"nested path", `{"uri":"library://playlist/1/2"}`},
+		{"credentials", `{"uri":"library://playlist@evil.test/1"}`},
+		{"missing uri", `{"player":"` + musicPlayerKitchen + `"}`},
+		{"blank uri", `{"uri":"   "}`},
+		{"client-named command", `{"uri":"library://playlist/1","command":"players/cmd/volume_set"}`},
+		{"client-named queue", `{"uri":"library://playlist/1","queue_id":"` + musicPlayerKitchen + `"}`},
+		{"malformed json", `{"uri":`},
+		{"two values", `{"uri":"library://playlist/1"}{"uri":"library://playlist/2"}`},
+	} {
+		fixture.reset()
+		rec := musicWrite(t, handler, "parent", "/api/music/play", tc.body)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("POST /play with %s (%s) returned %d, want 400: %s", tc.name, tc.body, rec.Code, rec.Body.String())
+		}
+		musicWantCommands(t, fixture)
+	}
+
+	// A foreign speaker is refused even with a valid uri.
+	fixture.reset()
+	rec = musicWrite(t, handler, "parent", "/api/music/play", `{"uri":"library://playlist/1","player":"player-garage"}`)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("POST /play for a foreign speaker returned %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture)
+
+	// Writes need a same-origin JSON body of a sane size.
+	fixture.reset()
+	rec = musicSend(t, handler, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`, "https://elsewhere.example.test", "application/json")
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("cross-origin POST /play returned %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+	rec = musicSend(t, handler, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`, "", "application/json")
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("origin-less POST /play returned %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+	rec = musicSend(t, handler, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`, musicAppOrigin, "text/plain")
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("POST /play as text/plain returned %d, want 415: %s", rec.Code, rec.Body.String())
+	}
+	rec = musicSend(t, handler, "parent", "/api/music/play", `{"uri":"library://playlist/`+strings.Repeat("a", 9000)+`"}`, musicAppOrigin, "application/json")
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversized POST /play returned %d, want 413: %s", rec.Code, rec.Body.String())
+	}
+	rec = musicSend(t, handler, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`, "http://localhost:5173", "application/json")
+	if rec.Code != http.StatusOK {
+		t.Errorf("POST /play from the development frontend returned %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture, musicCall("player_queues/play_media", map[string]any{
+		"queue_id": musicPlayerLivingRoom,
+		"media":    []any{"library://playlist/1"},
+	}))
+}
+
+func TestMusicControlRunsOnlyTheBoundCommands(t *testing.T) {
+	fixture, handler := setupMusicAPI(t)
+
+	for _, tc := range []struct {
+		action  string
+		command string
+	}{
+		{"play", "player_queues/play"},
+		{"pause", "player_queues/pause"},
+		{"next", "player_queues/next"},
+		{"previous", "player_queues/previous"},
+	} {
+		fixture.reset()
+		rec := musicWrite(t, handler, "kitchen-kiosk", "/api/music/control",
+			`{"action":"`+tc.action+`","player":"`+musicPlayerKitchen+`"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST /control %s returned %d: %s", tc.action, rec.Code, rec.Body.String())
+		}
+		musicWantCommands(t, fixture, musicCall(tc.command, map[string]any{"queue_id": musicPlayerKitchen}))
+
+		var response musicCommandResponse
+		musicDecode(t, rec, &response)
+		if response.Action != tc.action || response.PlayerID != musicPlayerKitchen {
+			t.Errorf("control %s response = %+v, want the action and selected speaker", tc.action, response)
+		}
+		musicWantNoLeak(t, rec)
+	}
+
+	for _, volume := range []struct {
+		body string
+		want int
+	}{
+		{`{"volume":0}`, 0},
+		{`{"volume":100}`, 100},
+		{`{"volume":37,"player":"` + musicPlayerKitchen + `"}`, 37},
+	} {
+		fixture.reset()
+		rec := musicWrite(t, handler, "parent", "/api/music/control", volume.body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST /control %s returned %d: %s", volume.body, rec.Code, rec.Body.String())
+		}
+		wantPlayer := musicPlayerLivingRoom
+		if volume.want == 37 {
+			wantPlayer = musicPlayerKitchen
+		}
+		// The browser sends a whole percent; players/cmd/volume_set expects the
+		// 0.0-1.0 fraction Music Assistant works in, which is the same scale
+		// players/get answers with.
+		musicWantCommands(t, fixture, musicCall("players/cmd/volume_set", map[string]any{
+			"player_id":    wantPlayer,
+			"volume_level": float64(volume.want) / 100,
+		}))
+
+		var changed musicCommandResponse
+		musicDecode(t, rec, &changed)
+		if changed.Volume == nil || *changed.Volume != volume.want {
+			t.Errorf("volume response = %+v, want the percent the browser sent", changed)
+		}
+	}
+
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"volume above the range", `{"volume":101}`},
+		{"volume below the range", `{"volume":-1}`},
+		{"fractional volume", `{"volume":37.5}`},
+		{"volume as text", `{"volume":"loud"}`},
+		{"unbound action", `{"action":"seek"}`},
+		{"power action", `{"action":"power_off"}`},
+		{"command injection", `{"action":"players/cmd/volume_set"}`},
+		{"action and volume", `{"action":"play","volume":10}`},
+		{"neither", `{"player":"` + musicPlayerKitchen + `"}`},
+		{"empty object", `{}`},
+		{"client-named queue", `{"action":"play","queue_id":"` + musicPlayerKitchen + `"}`},
+	} {
+		fixture.reset()
+		rec := musicWrite(t, handler, "parent", "/api/music/control", tc.body)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("POST /control with %s (%s) returned %d, want 400: %s", tc.name, tc.body, rec.Code, rec.Body.String())
+		}
+		musicWantCommands(t, fixture)
+	}
+
+	fixture.reset()
+	rec := musicWrite(t, handler, "parent", "/api/music/control", `{"action":"play","player":"player-garage"}`)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("POST /control for a foreign speaker returned %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture)
+
+	fixture.reset()
+	rec = musicSend(t, handler, "parent", "/api/music/control", `{"action":"play"}`, "https://elsewhere.example.test", "application/json")
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("cross-origin POST /control returned %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture)
+}
+
+// TestMusicVolumeScaleMatchesMusicAssistant pins the conversion in both
+// directions. Music Assistant reports and accepts volume_level as a float
+// between 0.0 and 1.0, while every FamOS surface - the slider, the readout and
+// the control body - is a whole percent between 0 and 100. Nothing in the
+// handler else knows which scale upstream uses, so if that convention ever
+// moves, this is the test that says so.
+func TestMusicVolumeScaleMatchesMusicAssistant(t *testing.T) {
+	for _, tc := range []struct {
+		raw  float64
+		want int
+	}{
+		{0, 0},
+		{0.11, 11},
+		{0.42, 42},
+		{0.5, 50},
+		{1.0, 100},
+		// A build that already answers in percents is rounded, not multiplied
+		// back up: a fraction of a whole never exceeds 1.0, so anything above
+		// it can only be a percent.
+		{11, 11},
+		{42, 42},
+		{100, 100},
+		// Out of range in either direction is clamped, never wrapped.
+		{-0.2, 0},
+		{130, 100},
+	} {
+		level := tc.raw
+		player := maPlayer{PlayerID: musicPlayerLivingRoom, VolumeLevel: &level}
+		got := player.volume()
+		if got == nil {
+			t.Errorf("volume_level %v read as no level at all, want %d percent", tc.raw, tc.want)
+			continue
+		}
+		if *got != tc.want {
+			t.Errorf("volume_level %v read as %d percent, want %d", tc.raw, *got, tc.want)
+		}
+	}
+
+	// A missing level stays missing: an unknown speaker must not read as muted.
+	if unknown := (maPlayer{PlayerID: musicPlayerLivingRoom}).volume(); unknown != nil {
+		t.Errorf("volume_level absent read as %d, want no level at all", *unknown)
+	}
+
+	// The write side is the exact inverse of the read side, so a level the
+	// browser sets is the level it reads back on the next poll.
+	for _, percent := range []int{0, 11, 37, 42, 50, 100} {
+		fraction := float64(percent) / 100
+		if back := maVolumePercent(fraction); back != percent {
+			t.Errorf("volume %d goes upstream as %v, which reads back as %d", percent, fraction, back)
+		}
+	}
+}
+
+func TestMusicUpstreamFailureIsNeverForwarded(t *testing.T) {
+	fixture, handler := setupMusicAPI(t)
+	fixture.failWith(http.StatusInternalServerError)
+
+	rec := musicGet(t, handler, "parent", "/api/music/library")
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("GET /library against a failing assistant returned %d, want 503: %s", rec.Code, rec.Body.String())
+	}
+	musicWantNoLeak(t, rec)
+
+	rec = musicGet(t, handler, "parent", "/api/music/now-playing")
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("GET /now-playing against a failing assistant returned %d, want 503: %s", rec.Code, rec.Body.String())
+	}
+	musicWantNoLeak(t, rec)
+
+	rec = musicWrite(t, handler, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("POST /play against a failing assistant returned %d, want 503: %s", rec.Code, rec.Body.String())
+	}
+	musicWantNoLeak(t, rec)
+
+	rec = musicWrite(t, handler, "parent", "/api/music/control", `{"action":"pause"}`)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("POST /control against a failing assistant returned %d, want 503: %s", rec.Code, rec.Body.String())
+	}
+	musicWantNoLeak(t, rec)
+}
+
+func TestMusicPlaybackIsDisabledWithoutConfiguration(t *testing.T) {
+	// Both halves of the credential pair are required; either one missing
+	// leaves the household with music switched off rather than a half-built
+	// target.
+	for name, cfg := range map[string]*config.Config{
+		"no url":   musicTestConfig(""),
+		"no token": musicTestConfig("http://127.0.0.1:1"),
+	} {
+		if name == "no token" {
+			cfg.MusicAssistantToken = ""
+		}
+		handler := musicTestRouterWith(t, cfg)
+
+		if rec := musicGet(t, handler, "parent", "/api/music/library"); rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s: GET /library returned %d, want 503: %s", name, rec.Code, rec.Body.String())
+		}
+		if rec := musicGet(t, handler, "parent", "/api/music/now-playing"); rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s: GET /now-playing returned %d, want 503: %s", name, rec.Code, rec.Body.String())
+		}
+		if rec := musicWrite(t, handler, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`); rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s: POST /play returned %d, want 503: %s", name, rec.Code, rec.Body.String())
+		}
+		if rec := musicWrite(t, handler, "kitchen-kiosk", "/api/music/control", `{"action":"play"}`); rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s: POST /control returned %d, want 503: %s", name, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestMusicWithoutAConfiguredFamilyOrSpeakerRefusesService(t *testing.T) {
+	t.Run("no family", func(t *testing.T) {
+		cfg := musicTestConfig("http://127.0.0.1:1")
+		cfg.MusicAssistantFamilyID = ""
+		handler := musicTestRouterWith(t, cfg)
+
+		for _, request := range []struct {
+			method, path, session string
+		}{
+			{http.MethodGet, "/api/music/library", "parent"},
+			{http.MethodGet, "/api/music/now-playing", "kitchen-kiosk"},
+		} {
+			rec := musicGet(t, handler, request.session, request.path)
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("%s %s with no configured family returned %d, want 403: %s",
+					request.method, request.path, rec.Code, rec.Body.String())
+			}
+		}
+	})
+
+	t.Run("no speaker", func(t *testing.T) {
+		fixture := newMusicAssistantFixture(t)
+		cfg := musicTestConfig(fixture.server.URL)
+		cfg.MusicAssistantPlayerID = ""
+		cfg.MusicAssistantAllowedPlayers = nil
+		handler := musicTestRouterWith(t, cfg)
+
+		rec := musicGet(t, handler, "parent", "/api/music/now-playing")
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("GET /now-playing with no configured speaker returned %d, want 503: %s", rec.Code, rec.Body.String())
+		}
+		rec = musicWrite(t, handler, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("POST /play with no configured speaker returned %d, want 503: %s", rec.Code, rec.Body.String())
+		}
+		musicWantCommands(t, fixture)
+	})
+}
+
+func TestMusicLibraryFansOutUpstreamCallsConcurrently(t *testing.T) {
+	// AC13 gives a reload two seconds. The handler fans five upstream commands
+	// out at once, so a slow Music Assistant costs one round trip rather than
+	// five. What is asserted is the shape of the traffic - every command still
+	// in flight when the last one started - rather than the reload's elapsed
+	// time. A wall-clock threshold measures how loaded the machine running the
+	// test happens to be, so it fails on a busy runner even when the handler is
+	// perfectly parallel; overlapping windows are a fact about the handler.
+	fixture, handler := setupMusicAPI(t)
+	fixture.delayFor("music/playlists/library_items", 300*time.Millisecond)
+	fixture.delayFor("music/artists/library_items", 300*time.Millisecond)
+	fixture.delayFor("players/get", 300*time.Millisecond)
+
+	rec := musicGet(t, handler, "parent", "/api/music/library")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /library returned %d: %s", rec.Code, rec.Body.String())
+	}
+
+	musicWantCommandsUnordered(t, fixture,
+		musicCall("music/playlists/library_items", map[string]any{"search": "", "limit": float64(50), "offset": float64(0)}),
+		musicCall("music/artists/library_items", map[string]any{"search": "", "limit": float64(50), "offset": float64(0)}),
+		musicCall("players/get", map[string]any{"player_id": musicPlayerLivingRoom}),
+		musicCall("players/get", map[string]any{"player_id": musicPlayerKitchen}),
+		musicCall("players/get", map[string]any{"player_id": musicPlayerPatio}),
+	)
+
+	windows := fixture.recordedWindows()
+	if len(windows) != 5 {
+		t.Fatalf("assistant saw %d commands, want 5 windows to compare", len(windows))
+	}
+	if peak := musicPeakConcurrency(windows); peak != 5 {
+		t.Errorf("at most %d of the 5 upstream commands were in flight at once, want all 5 together: %s",
+			peak, musicDescribeWindows(windows))
+	}
+}
+
+// musicDescribeWindows lists each command with the instant it arrived, so a
+// concurrency failure says which command was left behind.
+func musicDescribeWindows(windows []musicCallWindow) string {
+	oldest := windows[0].started
+	parts := make([]string, 0, len(windows))
+	for _, window := range windows {
+		parts = append(parts, fmt.Sprintf("%s +%dms", window.name, window.started.Sub(oldest).Milliseconds()))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func TestMusicDevOriginsRequireExplicitOptIn(t *testing.T) {
+	// localhost:5173 and localhost:3000 are development frontends. A browser
+	// can claim any origin it likes, so production must refuse them unless
+	// MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS says this deployment is a dev box.
+	fixture := newMusicAssistantFixture(t)
+
+	cfg := musicTestConfig(fixture.server.URL)
+	cfg.MusicAssistantAllowDevOrigins = false
+	strict := musicTestRouterWith(t, cfg)
+
+	fixture.reset()
+	rec := musicSend(t, strict, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`, "http://localhost:5173", "application/json")
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("dev origin with the flag off returned %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+	// The refusal happens before Music Assistant is touched.
+	musicWantCommands(t, fixture)
+
+	// Refusing the dev origins must not disturb the configured app origin.
+	fixture.reset()
+	rec = musicWrite(t, strict, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`)
+	if rec.Code != http.StatusOK {
+		t.Errorf("app origin with the flag off returned %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	fixture.reset()
+	permissive := musicTestRouterWith(t, musicTestConfig(fixture.server.URL))
+	for _, origin := range []string{"http://localhost:5173", "http://localhost:3000"} {
+		rec = musicSend(t, permissive, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`, origin, "application/json")
+		if rec.Code != http.StatusOK {
+			t.Errorf("dev origin %s with the flag on returned %d, want 200: %s", origin, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestStripArtworkQueryKeepsOnlyKnownRenderingParameters(t *testing.T) {
+	// The allowlist is the point: a signed URL whose credential parameter
+	// names this code has never seen - an Azure shared access signature -
+	// still reaches the browser with nothing but its rendering parameters.
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{"", ""},
+		{"size=large", "size=large"},
+		{"size=large&token=hunter2&signature=deadbeef", "size=large"},
+		{"sv=2021-08-06&se=hunter2&st=deadbeef&sig=deadbeef&sp=rl&size=large", "size=large"},
+		{"x-amz-credential=hunter2&x-amz-date=20261215T000000Z", ""},
+		{"quality=80&width=640", "quality=80&width=640"},
+		{"%zz", ""},
+	} {
+		if got := stripArtworkQuery(tc.raw); got != tc.want {
+			t.Errorf("stripArtworkQuery(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestBrowserSafeURIListsOpaqueProviderURIs(t *testing.T) {
+	// Music Assistant emits provider items with opaque uris like
+	// spotify:track:123: no '//' and no host. They are displayable, so they
+	// belong in a listing; libraryMediaURI still refuses them at /play.
+	for _, uri := range []string{
+		"library://playlist/1",
+		"https://example.test/cover.png",
+		"spotify:track:123",
+		"applemusic:song:1234567890",
+	} {
+		if !browserSafeURI(uri) {
+			t.Errorf("browserSafeURI(%q) = false, want it listed", uri)
+		}
+	}
+
+	for _, uri := range []string{
+		"",
+		"/just/a/path",
+		"//host/path",
+		"javascript:alert(1)",
+		"data:text/html;base64,PHNjcmlwdD4=",
+		"https://user:pw@example.test/x",
+		"https://example.test/x#frag",
+		"has space",
+	} {
+		if browserSafeURI(uri) {
+			t.Errorf("browserSafeURI(%q) = true, want it refused", uri)
+		}
+	}
+}

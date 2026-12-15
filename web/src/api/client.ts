@@ -491,3 +491,4 @@ export interface DashboardPayload {
 export function immichAssetUrl(id: string, sourceId: string, size: 'preview' | 'thumbnail' = 'preview') {
   return `/api/immich/assets/${id}?source=${encodeURIComponent(sourceId)}&size=${size}`;
 }
+
