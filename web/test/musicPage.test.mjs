@@ -84,6 +84,7 @@ function viewFor(overrides = {}) {
     favorites: LIBRARY,
     nowPlaying: NOW_PLAYING,
     preferredPlayer: '',
+    canControl: true,
     ...overrides,
   });
 }
@@ -319,6 +320,20 @@ test('controls are disabled offline, unconfigured, or mid-command', () => {
   assert.doesNotMatch(page, /onKeyUp=\{commitVolume\}/);
 });
 
+test('a session without music.control browses read-only', () => {
+  // The permission only removes writes. The library, the favorites, and the
+  // now-playing card still render, so a kid can see what the house is listening
+  // to and an adult can decide when that changes.
+  const readOnly = viewFor({ canControl: false });
+  assert.equal(readOnly.controlsEnabled, false);
+  assert.equal(musicControlsDisabled(readOnly, ''), true);
+  assert.equal(readOnly.offline, false);
+  assert.equal(readOnly.playlists.length, LIBRARY.playlists.length);
+  assert.equal(readOnly.favorites.length, 2);
+  assert.equal(readOnly.nowPlaying.track, NOW_PLAYING.track);
+  assert.equal(readOnly.volume, 42);
+});
+
 test('a failed load only replaces the library when nothing is cached', () => {
   // Offline reload: the fetch failed but the saved library is on screen, so
   // the page shows an inline notice instead of the 'unavailable' panel.
@@ -545,7 +560,7 @@ test('the music page is routed', () => {
   assert.match(app, /<Route path="\/music" element=\{<Music \/>\} \/>/);
 });
 
-test('the music.view permission gates the dock and the routes together', () => {
+test('the music permissions gate the dock, the routes, and the writes', () => {
   // The dock entry is hidden by a permission, not by a role check, and the
   // routes honour the same switch: hiding music from a session has to hide the
   // data as well as the button that would have fetched it.
@@ -553,8 +568,8 @@ test('the music.view permission gates the dock and the routes together', () => {
   assert.match(nav, /to: '\/music', label: 'Music', permission: 'music\.view',/);
   const router = sourceOf('../../server/internal/api/router.go');
   assert.match(router, /r\.With\(auth\.RequirePermission\("music\.view"\)\)\.Route\("\/api\/music"/);
-  // Every role the schema allows already holds it, so no family member or
-  // kiosk loses a page they had before the gate existed - and the dock reads
+  // Every role the schema allows already holds music.view, so no family member
+  // or kiosk loses a page they had before the gate existed - and the dock reads
   // the same ResolvePermissions output that /api/auth/me returns.
   const permissions = sourceOf('../../server/internal/auth/permissions.go');
   const roles = [...permissions.matchAll(/"(admin|parent|kid|kiosk)": \{([\s\S]*?)\n\t\},/g)];
@@ -562,6 +577,24 @@ test('the music.view permission gates the dock and the routes together', () => {
   for (const [, , body] of roles) {
     assert.match(body, /"music\.view":\s+true/);
   }
+
+  // Reading the library is not driving the house. The two writes sit behind a
+  // second permission, so a kid session browses read-only while the kitchen
+  // kiosk - the whole point of the feature - keeps driving the speakers.
+  const music = sourceOf('../../server/internal/api/music.go');
+  assert.match(music, /r\.With\(auth\.RequirePermission\("music\.control"\)\)\.Post\("\/play"/);
+  assert.match(music, /r\.With\(auth\.RequirePermission\("music\.control"\)\)\.Post\("\/control"/);
+  for (const [, role, body] of roles) {
+    if (role === 'kid') {
+      assert.doesNotMatch(body, /"music\.control":\s+true/);
+    } else {
+      assert.match(body, /"music\.control":\s+true/);
+    }
+  }
+  // The page greys its controls from the same permission the server enforces,
+  // rather than guessing from the role.
+  const page = sourceOf('../src/pages/Music.tsx');
+  assert.match(page, /hasPermission\('music\.control'\)/);
 });
 
 test('the music helpers need no accommodations in the app client', () => {
