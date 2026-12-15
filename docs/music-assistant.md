@@ -84,14 +84,18 @@ to 10 000, `search` up to 100 characters, `sort` one of `title`, `added`, `playe
 `random`, `volume` 0–100, `uri` must be `library://playlist/<id>`,
 `library://album/<id>` or `library://artist/<id>` — a remote stream URL is rejected
 outright. `volume` is a whole-number percentage everywhere the family sees it — the
-slider, the API body, the now-playing payload — while Music Assistant's own
-`players/cmd/volume_set` takes a fraction of 1. The server converts in both directions:
-it sends `volume / 100` on the way out, and a reported level at or below 1.0 is scaled
-up to a percentage on the way back in, with anything already reported as a percentage
-passed through. `TestMusicVolumeScaleMatchesMusicAssistant` pins that contract in both
-directions, so a slider at 42 can never mean 0.42 % to the speaker or 4200 % to the
-screen. `action` is one of `play`, `pause`, `next`, `previous`, and a request carries
-exactly one of `action` or `volume`. `state` is one of `playing`, `paused`, `stopped`,
+slider, the API body, the now-playing payload — and Music Assistant's own
+`players/cmd/volume_set` takes the same whole number between 0 and 100, so the percent
+the browser sent is the number that goes upstream. It has to be a whole number: Music
+Assistant clamps the level it is handed instead of rejecting it, so a fraction like 0.42
+would set the speaker to well under one percent and leave it playing almost silently
+while the screen still read 42. On the way back in, a reported level with a fraction in
+it below 1.0 is read as the 0.0–1.0 scale older builds used and scaled up; a whole
+number is already a percentage. `TestMusicVolumeScaleMatchesMusicAssistant` pins that
+contract in both directions, so a slider at 42 can never mean 0.42 % to the speaker or
+4200 % to the screen. `action` is one of `play`, `pause`, `next`, `previous`, and a
+request carries exactly one of `action` or `volume`. `state` is one of `playing`,
+`paused`, `stopped`,
 `idle` or `unavailable`; anything upstream cannot name reads as `idle`. Artwork URLs
 are rebuilt server-side: only plain `http(s)` addresses without credentials survive,
 and their query string is dropped and rebuilt from an allowlist of rendering
@@ -244,8 +248,9 @@ exactly as Vite expects, and a test asserts both.
       few seconds, and the now-playing bar shows the track, artist and artwork.
 - [x] Play/pause, previous and next each do exactly one thing, and the bar updates
       within one poll (5 s) rather than waiting for a reload.
-- [x] Dragging the volume slider to a value and letting go sets the speaker to that
-      value, and the bar keeps the new number instead of snapping back.
+- [x] Dragging the volume slider to a value and letting go leaves the bar showing that
+      number instead of snapping back. What was actually checked was the number on the
+      screen; the speaker following it audibly was not, which is the open line below.
 - [x] Switching to the kitchen speaker moves the bar to that speaker's queue; the
       living room's track is not shown against it. Switching back restores it.
 - [x] Searching narrows playlists and artists; a term longer than 100 characters cannot
@@ -278,6 +283,10 @@ has:
 - [ ] The progress bar tracks the queue: it moves while a track plays, the two clocks
       beside it agree with the speaker, and a stream with no stated length leaves the
       progress row out entirely.
+- [ ] Dragging the volume slider and letting go changes the volume you can hear, not
+      only the number on the screen: the speaker follows it down to 1 % and up to
+      100 %, playback keeps running through the change, and the readout keeps the value
+      it was given on the next poll instead of snapping to something else.
 - [ ] Twelve poster columns fit the kiosk's width without the page itself scrolling, and
       the now-playing bar stays put while covers move behind it.
 
