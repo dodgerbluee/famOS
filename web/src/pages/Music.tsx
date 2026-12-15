@@ -43,7 +43,7 @@ import { invalidateQuery, useQuery } from '../lib/query';
 
 /**
  * The speaker a family member last chose. It only survives if the server still
- * approves it, so a removed speaker falls back to the living room on the next
+ * approves it, so a removed speaker falls back to the default one on the next
  * visit instead of sending an id the server would refuse.
  */
 const PLAYER_STORAGE_KEY = 'famos.music.player';
@@ -70,8 +70,8 @@ const EMPTY_PAGES: MusicLibraryResponse[] = [];
 function ItemArtwork({ src }: { src: string }) {
   if (!src) {
     return (
-      <div aria-hidden="true" className="grid h-14 w-14 shrink-0 place-items-center rounded-card bg-surface-light text-text-dim">
-        <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
+      <div aria-hidden="true" className="grid aspect-square w-full place-items-center bg-surface text-text-dim">
+        <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
           <path d="M9 18V5l12-2v13" />
           <circle cx="6" cy="18" r="3" />
           <circle cx="18" cy="16" r="3" />
@@ -79,7 +79,7 @@ function ItemArtwork({ src }: { src: string }) {
       </div>
     );
   }
-  return <img src={src} alt="" loading="lazy" className="h-14 w-14 shrink-0 rounded-card object-cover" />;
+  return <img src={src} alt="" loading="lazy" className="aspect-square w-full object-cover" />;
 }
 
 function MediaCard({
@@ -94,24 +94,31 @@ function MediaCard({
   onPlay: (item: MusicLibraryItem) => void;
 }) {
   return (
-    <article className="flex items-center gap-3 rounded-card bg-surface-light p-3">
-      <ItemArtwork src={item.artwork} />
-      <div className="min-w-0 flex-1">
-        <h3 className="truncate text-sm font-semibold text-text-bright">{item.name}</h3>
-        <p className="truncate text-xs text-text-dim">{item.favorite ? 'Family favorite' : 'From the library'}</p>
+    <article className="overflow-hidden rounded-card bg-surface-light">
+      <div className="relative">
+        <ItemArtwork src={item.artwork} />
+        <button
+          type="button"
+          aria-label={`Play ${item.name}`}
+          disabled={disabled || starting}
+          onClick={() => onPlay(item)}
+          className={`absolute bottom-2 right-2 grid ${MUSIC_TOUCH_TARGET_CLASS} place-items-center rounded-full bg-surface/90 text-text-bright shadow-lg backdrop-blur transition-colors hover:bg-primary/30 disabled:opacity-40`}
+        >
+          {starting ? (
+            <svg className="h-5 w-5 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-6.2-8.6" />
+            </svg>
+          ) : (
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          )}
+        </button>
       </div>
-      <button
-        type="button"
-        aria-label={`Play ${item.name}`}
-        disabled={disabled || starting}
-        onClick={() => onPlay(item)}
-        className={`inline-flex ${MUSIC_TOUCH_TARGET_CLASS} items-center gap-2 rounded-control bg-surface px-4 text-sm font-medium text-text-bright transition-colors hover:bg-primary/20 disabled:opacity-40`}
-      >
-        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M8 5v14l11-7z" />
-        </svg>
-        {starting ? 'Starting…' : 'Play'}
-      </button>
+      <div className="min-w-0 p-3">
+        <h3 className="truncate text-sm font-semibold text-text-bright">{item.name}</h3>
+        <p className="truncate text-xs text-text-dim">{starting ? 'Starting…' : item.favorite ? 'Family favorite' : 'From the library'}</p>
+      </div>
     </article>
   );
 }
@@ -135,13 +142,16 @@ function MediaSection({
 }) {
   return (
     <section aria-labelledby={id}>
-      <h2 id={id} className="mb-3 text-lg font-semibold text-text-bright">
+      {/* The tab button above the grid already names the section in print;
+          the heading stays for screen readers only, so the covers get the
+          vertical space instead. */}
+      <h2 id={id} className="sr-only">
         {title}
       </h2>
       {items.length === 0 ? (
         <p className="rounded-card bg-surface p-4 text-sm text-text-dim">{emptyLabel}</p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {items.map((item) => (
             <MediaCard key={item.uri} item={item} disabled={disabled} starting={busyKey === item.uri} onPlay={onPlay} />
           ))}
@@ -150,6 +160,19 @@ function MediaSection({
     </section>
   );
 }
+
+/**
+ * The three library views, switched with a segmented tab button rather than
+ * stacked one under another: the page itself never scrolls, so each view
+ * gets the whole content area and scrolls inside it.
+ */
+const MUSIC_SECTIONS = [
+  { id: 'favorites', label: 'Favorites' },
+  { id: 'playlists', label: 'Playlists' },
+  { id: 'artists', label: 'Artists' },
+] as const;
+
+type MusicSectionId = (typeof MUSIC_SECTIONS)[number]['id'];
 
 /**
  * Music: the household's Music Assistant library, plus a now-playing bar that
@@ -176,6 +199,7 @@ export function Music() {
   const { hasPermission } = useAuth();
   const canControl = hasPermission('music.control');
   const [preferredPlayer, setPreferredPlayer] = useState(readStoredPlayer);
+  const [section, setSection] = useState<MusicSectionId>('favorites');
   const [searchDraft, setSearchDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
@@ -376,18 +400,20 @@ export function Music() {
   const hasMore = musicHasMorePages([libraryData, ...extraPages], MUSIC_PAGE_SIZE);
 
   const errorPanel = musicErrorPanel(library.error, libraryData);
-  const speakerName = view.selectedPlayerName || 'living room';
+  // The speaker's own name is shown as Music Assistant knows it; it already
+  // says which room the speaker lives in.
+  const speakerName = view.selectedPlayerName || 'your speaker';
   const nowPlaying = view.nowPlaying;
   const nowPlayingLabel = musicNowPlayingLabel(view);
   const volumeValue = musicVolumeSliderValue(view, volumeDraft);
 
   return (
-    <div className="flex min-h-full flex-col gap-5 p-[var(--page-gutter)]">
-      <div className="horizon-page-header flex flex-wrap items-center justify-between gap-3">
+    <div className="flex min-h-full flex-col gap-4 p-[var(--page-gutter)] md:h-full md:min-h-0">
+      <div className="horizon-page-header flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-text-bright">Music</h1>
           <p className="text-sm text-text-dim">
-            {view.players.length === 0 ? 'No speaker has been approved for music yet' : `Playing on the ${speakerName}`}
+            {view.players.length === 0 ? 'No speaker has been approved for music yet' : `Playing on ${speakerName}`}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -408,7 +434,7 @@ export function Music() {
             {view.players.map((player) => (
               <option key={player.id} value={player.id}>
                 {player.name}
-                {player.default ? ' · living room' : player.available ? '' : ' · offline'}
+                {player.available ? '' : ' · offline'}
               </option>
             ))}
           </Select>
@@ -433,6 +459,7 @@ export function Music() {
         <>
           <form
             role="search"
+            className="shrink-0"
             onSubmit={(event) => {
               event.preventDefault();
               setSearchQuery(searchDraft.trim());
@@ -475,70 +502,105 @@ export function Music() {
           )}
 
           {library.loading && !libraryData ? (
-            <div className="space-y-3" aria-busy="true">
+            <div className="min-h-0 flex-1 space-y-3 md:overflow-y-auto" aria-busy="true">
               <div className="h-20 animate-pulse rounded-card bg-surface-light" />
               <div className="h-20 animate-pulse rounded-card bg-surface-light" />
             </div>
           ) : (
             <>
-              {/* A favorites request that fails must not read as 'nothing is
-                  marked favorite yet'. The message is only set when nothing is
-                  cached behind it, so a stale listing stays quiet. */}
-              {view.favoritesError && (
-                <p role="alert" className="mb-3 text-sm text-negative">
-                  {view.favoritesError}
-                </p>
-              )}
-              <MediaSection
-                id="music-favorites"
-                title="Family favorites"
-                items={view.favorites}
-                emptyLabel={
-                  view.favoritesError
-                    ? 'The favorites list could not be loaded, so this section may be empty even though favorites exist.'
-                    : searchQuery
-                      ? 'No favorite playlist or artist matches that search.'
-                      : 'Nothing is marked favorite yet. Star a playlist in Music Assistant and it appears here.'
-                }
-                disabled={controlsDisabled}
-                busyKey={busyKey}
-                onPlay={playItem}
-              />
-              <MediaSection
-                id="music-playlists"
-                title="Playlists"
-                items={merged.playlists}
-                emptyLabel={searchQuery ? 'No playlist matches that search.' : 'No playlists in Music Assistant yet.'}
-                disabled={controlsDisabled}
-                busyKey={busyKey}
-                onPlay={playItem}
-              />
-              <MediaSection
-                id="music-artists"
-                title="Artists"
-                items={merged.artists}
-                emptyLabel={searchQuery ? 'No artist matches that search.' : 'No artists in Music Assistant yet.'}
-                disabled={controlsDisabled}
-                busyKey={busyKey}
-                onPlay={playItem}
-              />
-              {hasMore && (
-                <div className="flex flex-col items-center gap-2">
+              <div
+                role="group"
+                aria-label="Library sections"
+                className="grid shrink-0 grid-cols-3 divide-x divide-border overflow-hidden rounded-control border border-border bg-surface"
+              >
+                {MUSIC_SECTIONS.map((entry) => (
                   <button
+                    key={entry.id}
                     type="button"
-                    onClick={loadMore}
-                    disabled={loadingMore || !online}
-                    className={`inline-flex ${MUSIC_TOUCH_TARGET_CLASS} items-center rounded-control bg-surface-light px-5 text-sm font-medium text-text-bright transition-colors hover:bg-primary/20 disabled:opacity-40`}
+                    aria-pressed={section === entry.id}
+                    onClick={() => setSection(entry.id)}
+                    className={`inline-flex ${MUSIC_TOUCH_TARGET_CLASS} items-center justify-center text-sm font-medium transition-colors ${section === entry.id ? 'bg-primary/20 text-text-bright' : 'text-text-dim hover:bg-surface-light'}`}
                   >
-                    {loadingMore ? 'Loading…' : 'Load more'}
+                    {entry.label}
                   </button>
-                  {moreError && (
-                    <p role="alert" className="text-sm text-negative">
-                      {moreError}
-                    </p>
-                  )}
-                </div>
-              )}
+                ))}
+              </div>
+
+              {/* The page stops here: the active view owns the rest of the
+                  height and scrolls inside it, so the now-playing bar keeps
+                  its place at the bottom while covers move behind it. */}
+              <div className="flex min-h-0 flex-1 flex-col md:overflow-y-auto">
+                {section === 'favorites' && (
+                  <>
+                    {/* A favorites request that fails must not read as
+                        'nothing is marked favorite yet'. The message is only
+                        set when nothing is cached behind it, so a stale
+                        listing stays quiet. */}
+                    {view.favoritesError && (
+                      <p role="alert" className="mb-3 text-sm text-negative">
+                        {view.favoritesError}
+                      </p>
+                    )}
+                    <MediaSection
+                      id="music-favorites"
+                      title="Family favorites"
+                      items={view.favorites}
+                      emptyLabel={
+                        view.favoritesError
+                          ? 'The favorites list could not be loaded, so this section may be empty even though favorites exist.'
+                          : searchQuery
+                            ? 'No favorite playlist or artist matches that search.'
+                            : 'Nothing is marked favorite yet. Star a playlist in Music Assistant and it appears here.'
+                      }
+                      disabled={controlsDisabled}
+                      busyKey={busyKey}
+                      onPlay={playItem}
+                    />
+                  </>
+                )}
+                {section === 'playlists' && (
+                  <MediaSection
+                    id="music-playlists"
+                    title="Playlists"
+                    items={merged.playlists}
+                    emptyLabel={searchQuery ? 'No playlist matches that search.' : 'No playlists in Music Assistant yet.'}
+                    disabled={controlsDisabled}
+                    busyKey={busyKey}
+                    onPlay={playItem}
+                  />
+                )}
+                {section === 'artists' && (
+                  <MediaSection
+                    id="music-artists"
+                    title="Artists"
+                    items={merged.artists}
+                    emptyLabel={searchQuery ? 'No artist matches that search.' : 'No artists in Music Assistant yet.'}
+                    disabled={controlsDisabled}
+                    busyKey={busyKey}
+                    onPlay={playItem}
+                  />
+                )}
+                {/* 'Load more' walks the browse listing, which is what the
+                    playlists and artists tabs show; the favorites tab answers
+                    from its own single request. */}
+                {section !== 'favorites' && hasMore && (
+                  <div className="mt-4 flex flex-col items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={loadMore}
+                      disabled={loadingMore || !online}
+                      className={`inline-flex ${MUSIC_TOUCH_TARGET_CLASS} items-center rounded-control bg-surface-light px-5 text-sm font-medium text-text-bright transition-colors hover:bg-primary/20 disabled:opacity-40`}
+                    >
+                      {loadingMore ? 'Loading…' : 'Load more'}
+                    </button>
+                    {moreError && (
+                      <p role="alert" className="text-sm text-negative">
+                        {moreError}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
             </>
           )}
         </>
@@ -546,7 +608,7 @@ export function Music() {
 
       <section
         aria-label="Now playing"
-        className="sticky bottom-0 mt-auto flex flex-wrap items-center gap-4 rounded-t-card border-t border-border bg-surface/95 p-4 backdrop-blur"
+        className="shrink-0 flex flex-wrap items-center gap-4 rounded-t-card border-t border-border bg-surface/95 p-4 backdrop-blur"
       >
         {nowPlaying?.artwork ? (
           <img src={nowPlaying.artwork} alt="" className="h-14 w-14 shrink-0 rounded-card object-cover" />
@@ -556,7 +618,7 @@ export function Music() {
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-text-bright">{nowPlayingLabel}</p>
           <p className="truncate text-xs text-text-dim">
-            {view.playing ? `Playing on the ${speakerName}` : `Idle on the ${speakerName}`}
+            {view.playing ? `Playing on ${speakerName}` : `Idle on ${speakerName}`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -614,7 +676,7 @@ export function Music() {
             step={1}
             value={volumeValue}
             disabled={controlsDisabled}
-            aria-label={`Volume for the ${speakerName}`}
+            aria-label={`Volume for ${speakerName}`}
             aria-valuetext={musicVolumeReadout(view, volumeDraft)}
             onChange={(event) => nudgeVolume(Number(event.target.value))}
             onPointerUp={() => commitVolume(volumeDraft)}

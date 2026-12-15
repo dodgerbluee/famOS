@@ -15,16 +15,8 @@ services:
       - MQTT_BROKER=${MQTT_BROKER:-tcp://host.docker.internal:1883}
       - HA_URL=${HA_URL:-http://host.docker.internal:8123}
       - HA_TOKEN=${HA_TOKEN:-}
-      # Music Assistant runs on the Docker host in the documented setup, so the
-      # address defaults to the host gateway like the other integrations above.
-      # The token stays empty unless the deployment supplies one, and an empty
-      # token is what keeps music switched off rather than half-configured.
-      - MUSIC_ASSISTANT_URL=${MUSIC_ASSISTANT_URL:-http://host.docker.internal:8095}
-      - MUSIC_ASSISTANT_TOKEN=${MUSIC_ASSISTANT_TOKEN:-}
-      - MUSIC_ASSISTANT_FAMILY_ID=${MUSIC_ASSISTANT_FAMILY_ID:-}
-      - MUSIC_ASSISTANT_KIOSK_ID=${MUSIC_ASSISTANT_KIOSK_ID:-}
-      - MUSIC_ASSISTANT_PLAYER_ID=${MUSIC_ASSISTANT_PLAYER_ID:-}
-      - MUSIC_ASSISTANT_ALLOWED_PLAYERS=${MUSIC_ASSISTANT_ALLOWED_PLAYERS:-}
+      # Music is configured per family in Settings > Integrations > Music, so
+      # the only music variable left is the development-only origin opt-in.
       - MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS=${MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS:-false}
       - LOCATION_LAT=${LOCATION_LAT:-0}
       - LOCATION_LON=${LOCATION_LON:-0}

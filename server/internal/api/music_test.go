@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"sort"
 	"strings"
@@ -15,6 +16,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/config"
+	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/service"
 )
 
 const (
@@ -208,6 +211,26 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 			// A provider item with an opaque uri: no '//' and no host, but
 			// displayable, so it must be listed rather than silently dropped.
 			{"uri": "spotify:playlist:37i9dQZF1", "name": "Provider Daily", "favorite": false, "image": ""},
+			// A current Music Assistant item: the picture is an object, and
+			// only Music Assistant can resolve it, so it travels by its
+			// opaque proxy id.
+			{"uri": "library://playlist/5", "name": "Proxy Covers", "favorite": false,
+				"image": map[string]any{"type": "thumb", "path": "https://art.example.test/cover/5.png",
+					"provider": "spotify", "remotely_accessible": false, "proxy_id": "a1b2c3d4e5f6a7b8"}},
+			// A slim summary listing: no top-level picture at all, the
+			// thumbnail it means for a list view sits under metadata.images.
+			{"uri": "library://playlist/6", "name": "Summary Thumb", "favorite": false,
+				"metadata": map[string]any{"images": []any{
+					map[string]any{"type": "fanart", "path": "https://art.example.test/fanart/6.jpg",
+						"provider": "library", "remotely_accessible": true},
+					map[string]any{"type": "thumb", "path": "/image/playlist/6/preview",
+						"provider": "library", "remotely_accessible": false},
+				}}},
+			// An unreachable provider URL from a build with no proxy id: the
+			// legacy proxy form, where the path is encoded twice.
+			{"uri": "library://playlist/7", "name": "Legacy Proxy", "favorite": false,
+				"image": map[string]any{"type": "thumb", "path": "https://art.example.test/cover/7.png?stamp=render7",
+					"provider": "qobuz", "remotely_accessible": false}},
 		}, call)
 	case "music/artists/library_items":
 		return musicFavoriteFilter([]map[string]any{
@@ -225,7 +248,20 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 			// allowlist drops every one of them before the browser sees it.
 			{"uri": "library://artist/10", "name": "Signed Access", "favorite": false,
 				"image": "https://art.example.test/artist/10.jpg?sv=2021-08-06&se=hunter2&st=deadbeef&sig=deadbeef&sp=rl"},
+			// A current Music Assistant marks some images directly loadable:
+			// the object's path is a full URL and travels as-is.
+			{"uri": "library://artist/11", "name": "Direct Covers", "favorite": false,
+				"image": map[string]any{"type": "thumb", "path": "https://art.example.test/artist/11.jpg",
+					"provider": "library", "remotely_accessible": true}},
 		}, call)
+	case "players/list":
+		return []map[string]any{
+			{"player_id": musicPlayerLivingRoom, "name": "Living Room Speaker",
+				"available": true, "power": true, "volume_level": 0.42, "platform": "sonos"},
+			{"player_id": musicPlayerKitchen, "name": "Kitchen Speaker",
+				"available": true, "power": false},
+			{"player_id": musicPlayerPatio, "name": "Patio Speaker", "available": false},
+		}
 	case "players/get":
 		switch call.args["player_id"] {
 		case musicPlayerLivingRoom:
@@ -287,26 +323,66 @@ func musicFavoriteFilter(items []map[string]any, call musicCommand) []map[string
 	return filtered
 }
 
-// musicTestConfig is the prepared household configuration: a family, its
-// kitchen kiosk, the living-room speaker plus two allowlisted alternatives.
-func musicTestConfig(origin string) *config.Config {
+// musicTestConfig is the deployment-level configuration the handler still reads
+// from the environment: the app origin for the CSRF gate and the dev-origins
+// opt-in. The Music Assistant URL, token, family and speakers are no longer
+// here - they live in the database per family.
+func musicTestConfig() *config.Config {
 	return &config.Config{
-		MusicAssistantURL:             origin,
-		MusicAssistantToken:           musicTestToken,
-		MusicAssistantFamilyID:        musicFamilyID,
-		MusicAssistantKioskID:         musicKitchenKioskID,
-		MusicAssistantPlayerID:        musicPlayerLivingRoom,
-		MusicAssistantAllowedPlayers:  []string{musicPlayerLivingRoom, musicPlayerKitchen, musicPlayerPatio},
-		MusicAssistantAllowDevOrigins: true,
 		FrontendURL:                   musicAppOrigin,
+		MusicAssistantAllowDevOrigins: true,
 	}
 }
 
-// musicTestRouterWith mounts the handler under test exactly as the
-// authenticated router mounts it, against an arbitrary configuration. The
-// session is chosen per request by header, standing in for the auth middleware
-// that owns the 401 gate in production.
-func musicTestRouterWith(t *testing.T, cfg *config.Config) http.Handler {
+// musicTestDB opens a fresh in-memory database with the two families every
+// scenario needs. The music tables arrive through Migrate, exactly as they do
+// in a real deployment.
+func musicTestDB(t *testing.T) *db.DB {
+	t.Helper()
+
+	database, err := db.New(":memory:")
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	t.Cleanup(func() { database.Close() })
+	if err := database.Migrate(); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if _, err := database.Exec(
+		`INSERT INTO families (id, name) VALUES (?, 'Music Family'), (?, 'Other Family')`,
+		musicFamilyID, musicOtherFamilyID,
+	); err != nil {
+		t.Fatalf("seed families: %v", err)
+	}
+	return database
+}
+
+// musicSeedServer adds one enabled Music Assistant entry for the family,
+// pointed at the stand-in, and allows its three speakers through. The
+// living-room speaker is the default, matching what the library and now-playing
+// tests expect to see first.
+func musicSeedServer(t *testing.T, svc *service.MusicService, familyID, url string) *service.MusicServer {
+	t.Helper()
+
+	server, err := svc.CreateServer(familyID, "Home", url, musicTestToken)
+	if err != nil {
+		t.Fatalf("create music server: %v", err)
+	}
+	if err := svc.SetPlayers(server.ID, familyID, []service.MusicPlayer{
+		{PlayerID: musicPlayerLivingRoom, Name: "Living Room Speaker", IsDefault: true},
+		{PlayerID: musicPlayerKitchen, Name: "Kitchen Speaker"},
+		{PlayerID: musicPlayerPatio, Name: "Patio Speaker"},
+	}); err != nil {
+		t.Fatalf("allow players: %v", err)
+	}
+	return server
+}
+
+// musicTestRouter mounts the handler under test exactly as the authenticated
+// router mounts it, against a service backed by the given database. The session
+// is chosen per request by header, standing in for the auth middleware that
+// owns the 401 gate in production.
+func musicTestRouter(t *testing.T, svc *service.MusicService, cfg *config.Config) http.Handler {
 	t.Helper()
 
 	router := chi.NewRouter()
@@ -318,17 +394,20 @@ func musicTestRouterWith(t *testing.T, cfg *config.Config) http.Handler {
 			next.ServeHTTP(w, req)
 		})
 	})
-	router.Route("/api/music", NewMusicHandler(cfg).Routes)
+	router.Route("/api/music", NewMusicHandler(svc, cfg).Routes)
 	return router
 }
 
-// setupMusicAPI starts the Music Assistant stand-in and mounts the handler the
-// way the authenticated router does.
+// setupMusicAPI starts the Music Assistant stand-in, seeds the configured
+// family's server against it, and mounts the handler the way the authenticated
+// router does.
 func setupMusicAPI(t *testing.T) (*musicAssistantFixture, http.Handler) {
 	t.Helper()
 
 	fixture := newMusicAssistantFixture(t)
-	return fixture, musicTestRouterWith(t, musicTestConfig(fixture.server.URL))
+	svc := service.NewMusicService(musicTestDB(t))
+	musicSeedServer(t, svc, musicFamilyID, fixture.server.URL)
+	return fixture, musicTestRouter(t, svc, musicTestConfig())
 }
 
 // musicGet sends a read as the named session. An empty session name sends the
@@ -511,6 +590,17 @@ func musicDecode(t *testing.T, rec *httptest.ResponseRecorder, target any) {
 	}
 }
 
+// musicArtworkOf finds one item's artwork by uri, the way a family screen's
+// cards do, so an assertion does not have to ride on fixture order.
+func musicArtworkOf(items []musicLibraryItem, uri string) string {
+	for _, item := range items {
+		if item.URI == uri {
+			return item.Artwork
+		}
+	}
+	return ""
+}
+
 func TestMusicRoutesRefuseSessionsOutsideTheHousehold(t *testing.T) {
 	fixture, handler := setupMusicAPI(t)
 
@@ -523,11 +613,11 @@ func TestMusicRoutesRefuseSessionsOutsideTheHousehold(t *testing.T) {
 		{"parent", http.StatusOK, http.StatusOK, "an adult in the configured family"},
 		{"kid", http.StatusOK, http.StatusForbidden, "a kid in the configured family"},
 		{"kid-with-control", http.StatusOK, http.StatusOK, "a kid whose overrides grant music.control"},
-		{"kitchen-kiosk", http.StatusOK, http.StatusOK, "the approved kitchen kiosk"},
-		{"den-kiosk", http.StatusForbidden, http.StatusForbidden, "a different kiosk in the same family"},
-		{"foreign-kiosk", http.StatusForbidden, http.StatusForbidden, "an approved-looking kiosk in another family"},
+		{"kitchen-kiosk", http.StatusOK, http.StatusOK, "a kiosk in the configured family"},
+		{"den-kiosk", http.StatusOK, http.StatusOK, "a different kiosk in the same family"},
+		{"foreign-kiosk", http.StatusServiceUnavailable, http.StatusServiceUnavailable, "a kiosk in a family that added no music"},
 		{"kiosk-user-session", http.StatusForbidden, http.StatusForbidden, "a kiosk device on an ordinary user session"},
-		{"other-family", http.StatusForbidden, http.StatusForbidden, "an adult from another family"},
+		{"other-family", http.StatusServiceUnavailable, http.StatusServiceUnavailable, "an adult from a family that added no music"},
 		{"", http.StatusForbidden, http.StatusForbidden, "no session in the context"},
 	}
 
@@ -689,8 +779,8 @@ func TestMusicLibraryServesSafeItemsAndPlayers(t *testing.T) {
 	// reaches the browser.
 	var full musicLibraryResponse
 	musicDecode(t, rec, &full)
-	if len(full.Artists) != 4 {
-		t.Fatalf("library returned %d artists, want 4: %s", len(full.Artists), rec.Body.String())
+	if len(full.Artists) != 5 {
+		t.Fatalf("library returned %d artists, want 5: %s", len(full.Artists), rec.Body.String())
 	}
 	if want := "https://art.example.test/artist/9.jpg?size=large"; full.Artists[2].Artwork != want {
 		t.Errorf("signed artist artwork = %q, want the credential parameters stripped to %q", full.Artists[2].Artwork, want)
@@ -700,6 +790,27 @@ func TestMusicLibraryServesSafeItemsAndPlayers(t *testing.T) {
 	// all, leaving only the bare address.
 	if want := "https://art.example.test/artist/10.jpg"; full.Artists[3].Artwork != want {
 		t.Errorf("Azure-signed artist artwork = %q, want every unknown parameter dropped, leaving %q", full.Artists[3].Artwork, want)
+	}
+	// The shapes a current Music Assistant hands pictures in each get their
+	// own browser-loadable answer: an image object with a proxy id resolves
+	// through Music Assistant's unauthenticated image proxy, a slim summary
+	// listing's metadata thumbnail through its preview route, an
+	// unreachable provider URL through the legacy double-encoded proxy
+	// form, and a directly loadable image travels as itself.
+	if want := fixture.server.URL + "/imageproxy/a1b2c3d4e5f6a7b8?size=256"; musicArtworkOf(full.Playlists, "library://playlist/5") != want {
+		t.Errorf("proxy-id artwork = %q, want the image proxy address %q", musicArtworkOf(full.Playlists, "library://playlist/5"), want)
+	}
+	if want := fixture.server.URL + "/image/playlist/6/preview"; musicArtworkOf(full.Playlists, "library://playlist/6") != want {
+		t.Errorf("summary thumbnail artwork = %q, want the preview route %q", musicArtworkOf(full.Playlists, "library://playlist/6"), want)
+	}
+	legacy := fixture.server.URL + "/imageproxy?path=" +
+		url.QueryEscape(url.QueryEscape("https://art.example.test/cover/7.png?stamp=render7")) +
+		"&provider=qobuz&size=256"
+	if got := musicArtworkOf(full.Playlists, "library://playlist/7"); got != legacy {
+		t.Errorf("legacy proxy artwork = %q, want the double-encoded proxy address %q", got, legacy)
+	}
+	if want := "https://art.example.test/artist/11.jpg"; musicArtworkOf(full.Artists, "library://artist/11") != want {
+		t.Errorf("directly loadable artwork = %q, want the upstream URL itself %q", musicArtworkOf(full.Artists, "library://artist/11"), want)
 	}
 	// A provider item with an opaque uri (spotify:playlist:...) carries no
 	// '//' and no host, but it is displayable, so it is listed rather than
@@ -1135,68 +1246,94 @@ func TestMusicUpstreamFailureIsNeverForwarded(t *testing.T) {
 }
 
 func TestMusicPlaybackIsDisabledWithoutConfiguration(t *testing.T) {
-	// Both halves of the credential pair are required; either one missing
-	// leaves the household with music switched off rather than a half-built
-	// target.
-	for name, cfg := range map[string]*config.Config{
-		"no url":   musicTestConfig(""),
-		"no token": musicTestConfig("http://127.0.0.1:1"),
-	} {
-		if name == "no token" {
-			cfg.MusicAssistantToken = ""
-		}
-		handler := musicTestRouterWith(t, cfg)
+	// A family that added no server, or one missing its URL or token, gets the
+	// same "music is not configured" refusal the old missing environment
+	// produced: the routes answer, but no command is ever sent upstream.
+	cases := map[string]func(t *testing.T, database *db.DB, svc *service.MusicService){
+		"no server": func(t *testing.T, database *db.DB, svc *service.MusicService) {
+			// The family exists but never added a Music Assistant entry.
+		},
+		"no token": func(t *testing.T, database *db.DB, svc *service.MusicService) {
+			if _, err := svc.CreateServer(musicFamilyID, "Home", "http://127.0.0.1:1", ""); err != nil {
+				t.Fatalf("create server: %v", err)
+			}
+		},
+		"no url": func(t *testing.T, database *db.DB, svc *service.MusicService) {
+			server, err := svc.CreateServer(musicFamilyID, "Home", "http://127.0.0.1:1", musicTestToken)
+			if err != nil {
+				t.Fatalf("create server: %v", err)
+			}
+			// A stored entry can only have a blank URL through a direct write;
+			// CreateServer always validates one. Blank it to prove the handler
+			// refuses a half-built target rather than reaching for a default.
+			if _, err := database.Exec(`UPDATE music_servers SET url = '' WHERE id = ?`, server.ID); err != nil {
+				t.Fatalf("blank url: %v", err)
+			}
+		},
+	}
 
-		if rec := musicGet(t, handler, "parent", "/api/music/library"); rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("%s: GET /library returned %d, want 503: %s", name, rec.Code, rec.Body.String())
-		}
-		if rec := musicGet(t, handler, "parent", "/api/music/now-playing"); rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("%s: GET /now-playing returned %d, want 503: %s", name, rec.Code, rec.Body.String())
-		}
-		if rec := musicWrite(t, handler, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`); rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("%s: POST /play returned %d, want 503: %s", name, rec.Code, rec.Body.String())
-		}
-		if rec := musicWrite(t, handler, "kitchen-kiosk", "/api/music/control", `{"action":"play"}`); rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("%s: POST /control returned %d, want 503: %s", name, rec.Code, rec.Body.String())
-		}
+	for name, seed := range cases {
+		t.Run(name, func(t *testing.T) {
+			database := musicTestDB(t)
+			svc := service.NewMusicService(database)
+			seed(t, database, svc)
+			handler := musicTestRouter(t, svc, musicTestConfig())
+
+			if rec := musicGet(t, handler, "parent", "/api/music/library"); rec.Code != http.StatusServiceUnavailable {
+				t.Errorf("GET /library returned %d, want 503: %s", rec.Code, rec.Body.String())
+			}
+			if rec := musicGet(t, handler, "parent", "/api/music/now-playing"); rec.Code != http.StatusServiceUnavailable {
+				t.Errorf("GET /now-playing returned %d, want 503: %s", rec.Code, rec.Body.String())
+			}
+			if rec := musicWrite(t, handler, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`); rec.Code != http.StatusServiceUnavailable {
+				t.Errorf("POST /play returned %d, want 503: %s", rec.Code, rec.Body.String())
+			}
+			if rec := musicWrite(t, handler, "kitchen-kiosk", "/api/music/control", `{"action":"play"}`); rec.Code != http.StatusServiceUnavailable {
+				t.Errorf("POST /control returned %d, want 503: %s", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }
 
 func TestMusicWithoutAConfiguredFamilyOrSpeakerRefusesService(t *testing.T) {
-	t.Run("no family", func(t *testing.T) {
-		cfg := musicTestConfig("http://127.0.0.1:1")
-		cfg.MusicAssistantFamilyID = ""
-		handler := musicTestRouterWith(t, cfg)
+	t.Run("family added no server", func(t *testing.T) {
+		// A session whose family never configured music is refused the same way
+		// whether it is an adult or a kiosk: the household gate passes, but
+		// there is no server to resolve, so the service is unavailable.
+		svc := service.NewMusicService(musicTestDB(t))
+		handler := musicTestRouter(t, svc, musicTestConfig())
 
-		for _, request := range []struct {
-			method, path, session string
-		}{
-			{http.MethodGet, "/api/music/library", "parent"},
-			{http.MethodGet, "/api/music/now-playing", "kitchen-kiosk"},
+		for _, request := range []struct{ method, path, session string }{
+			{http.MethodGet, "/api/music/library", "other-family"},
+			{http.MethodGet, "/api/music/now-playing", "foreign-kiosk"},
 		} {
 			rec := musicGet(t, handler, request.session, request.path)
-			if rec.Code != http.StatusForbidden {
-				t.Errorf("%s %s with no configured family returned %d, want 403: %s",
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Errorf("%s %s for a family with no music returned %d, want 503: %s",
 					request.method, request.path, rec.Code, rec.Body.String())
 			}
 		}
 	})
 
-	t.Run("no speaker", func(t *testing.T) {
+	t.Run("server with no allowed speaker", func(t *testing.T) {
 		fixture := newMusicAssistantFixture(t)
-		cfg := musicTestConfig(fixture.server.URL)
-		cfg.MusicAssistantPlayerID = ""
-		cfg.MusicAssistantAllowedPlayers = nil
-		handler := musicTestRouterWith(t, cfg)
+		svc := service.NewMusicService(musicTestDB(t))
+		// An enabled server the family has not yet allowed any speaker on.
+		if _, err := svc.CreateServer(musicFamilyID, "Home", fixture.server.URL, musicTestToken); err != nil {
+			t.Fatalf("create server: %v", err)
+		}
+		handler := musicTestRouter(t, svc, musicTestConfig())
 
 		rec := musicGet(t, handler, "parent", "/api/music/now-playing")
 		if rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("GET /now-playing with no configured speaker returned %d, want 503: %s", rec.Code, rec.Body.String())
+			t.Errorf("GET /now-playing with no allowed speaker returned %d, want 503: %s", rec.Code, rec.Body.String())
 		}
 		rec = musicWrite(t, handler, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`)
 		if rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("POST /play with no configured speaker returned %d, want 503: %s", rec.Code, rec.Body.String())
+			t.Errorf("POST /play with no allowed speaker returned %d, want 503: %s", rec.Code, rec.Body.String())
 		}
+		// Neither refusal reaches Music Assistant: there is no speaker to drive,
+		// so the handler stops before sending any command.
 		musicWantCommands(t, fixture)
 	})
 }
@@ -1253,10 +1390,12 @@ func TestMusicDevOriginsRequireExplicitOptIn(t *testing.T) {
 	// can claim any origin it likes, so production must refuse them unless
 	// MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS says this deployment is a dev box.
 	fixture := newMusicAssistantFixture(t)
+	svc := service.NewMusicService(musicTestDB(t))
+	musicSeedServer(t, svc, musicFamilyID, fixture.server.URL)
 
-	cfg := musicTestConfig(fixture.server.URL)
-	cfg.MusicAssistantAllowDevOrigins = false
-	strict := musicTestRouterWith(t, cfg)
+	strictCfg := musicTestConfig()
+	strictCfg.MusicAssistantAllowDevOrigins = false
+	strict := musicTestRouter(t, svc, strictCfg)
 
 	fixture.reset()
 	rec := musicSend(t, strict, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`, "http://localhost:5173", "application/json")
@@ -1274,7 +1413,7 @@ func TestMusicDevOriginsRequireExplicitOptIn(t *testing.T) {
 	}
 
 	fixture.reset()
-	permissive := musicTestRouterWith(t, musicTestConfig(fixture.server.URL))
+	permissive := musicTestRouter(t, svc, musicTestConfig())
 	for _, origin := range []string{"http://localhost:5173", "http://localhost:3000"} {
 		rec = musicSend(t, permissive, "parent", "/api/music/play", `{"uri":"library://playlist/1"}`, origin, "application/json")
 		if rec.Code != http.StatusOK {
