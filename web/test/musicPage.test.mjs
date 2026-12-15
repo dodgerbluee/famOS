@@ -146,12 +146,12 @@ test('volume stays inside the range the server accepts', () => {
   assert.equal(musicVolumeBody('player-kitchen', 140).volume, MUSIC_VOLUME_MAX);
   // The browser half of the volume scale: a whole-number percentage in and out,
   // because that is what the slider and the readout speak. Music Assistant's
-  // own volume_set takes a fraction of 1, and the server owns that conversion
-  // in both directions - docs/music-assistant.md says so, and the server's
+  // own volume_set takes the same whole percent, so the server forwards it
+  // unchanged - docs/music-assistant.md says so, and the server's
   // TestMusicVolumeScaleMatchesMusicAssistant pins it.
   assert.equal(musicVolumeBody('player-living-room', 42).volume, 42);
   assert.equal(NOW_PLAYING.volume, 42);
-  assert.match(sourceOf('../../docs/music-assistant.md'), /takes a fraction of 1/);
+  assert.match(sourceOf('../../docs/music-assistant.md'), /takes the same whole number between 0 and 100/);
 });
 
 test('the living room speaker is the default and an unapproved pick is dropped', () => {
