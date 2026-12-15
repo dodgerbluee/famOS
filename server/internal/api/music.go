@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
@@ -392,7 +393,8 @@ func pickThumb(images []maImage) maImage {
 // maPlayer mirrors the player object Music Assistant answers players/get and
 // players/all with. Availability and volume are pointers because older Music
 // Assistant builds omit them, and "unknown" must not read as "off". Volume
-// arrives as a JSON number, so a float keeps 0.42 valid.
+// arrives as a JSON number, so a float reads both the whole percents current
+// builds send and the 0.0-1.0 fractions older ones did.
 type maPlayer struct {
 	PlayerID    string   `json:"player_id"`
 	Name        string   `json:"name"`
@@ -409,10 +411,11 @@ func (p maPlayer) available() bool {
 // (which a family screen would render as muted), so the distinction travels
 // as a pointer.
 //
-// Music Assistant reports volume_level as a float between 0.0 and 1.0, while
-// every FamOS surface - the slider, the readout and the control body - is a
-// whole percent between 0 and 100. The scale is settled here, once, on the way
-// in, so no other part of the handler has to know what upstream sent.
+// Music Assistant reports volume_level as a whole percent between 0 and 100,
+// which is the scale every FamOS surface - the slider, the readout and the
+// control body - already uses. Older builds answered with a float between 0.0
+// and 1.0 instead, so the scale is settled here, once, on the way in, and no
+// other part of the handler has to know what upstream sent.
 func (p maPlayer) volume() *int {
 	if p.VolumeLevel == nil {
 		return nil
@@ -428,11 +431,12 @@ func (p maPlayer) volume() *int {
 }
 
 // maVolumePercent scales one Music Assistant volume_level to a FamOS percent.
-// A value at or below 1.0 is the upstream fraction scale, so 0.42 reads as
-// 42%. Anything above 1.0 can only be a percent already - a fraction of a
-// whole never exceeds 1.0 - and is rounded rather than multiplied back up.
+// Current builds report whole percents, and a whole number is already one: a
+// speaker at 1 % must read as 1 %, not as a fraction to be multiplied back up.
+// Only a value with a fraction in it can be the old 0.0-1.0 scale, which no
+// current build sends, so 0.42 still reads as 42 %.
 func maVolumePercent(level float64) int {
-	if level <= 1.0 {
+	if level < 1.0 && level != math.Trunc(level) {
 		return int(level*100 + 0.5)
 	}
 	return int(level + 0.5)
@@ -923,11 +927,13 @@ func (h *MusicHandler) PostControl(w http.ResponseWriter, r *http.Request) {
 
 	if req.Volume != nil {
 		volume := *req.Volume
-		// players/cmd/volume_set takes volume_level as a float between 0.0 and
-		// 1.0, the same scale players/get answers with; the family slider works
-		// in whole percents. Only the upstream command is converted - the
-		// response keeps echoing the percent the browser sent.
-		args := map[string]any{"player_id": playerID, "volume_level": float64(volume) / 100}
+		// players/cmd/volume_set takes volume_level as a whole number between 0
+		// and 100 - the same scale players/get answers with and the same one the
+		// family slider works in - so the percent goes upstream unchanged. It
+		// must stay a whole number: Music Assistant clamps the value it is given
+		// rather than rejecting it, so a fraction like 0.42 would set the speaker
+		// to well under one percent and leave it playing almost silently.
+		args := map[string]any{"player_id": playerID, "volume_level": volume}
 		if err := session.client.Call(ctx, "players/cmd/volume_set", args, nil); err != nil {
 			writeError(w, http.StatusServiceUnavailable, musicUpstreamDown)
 			return
