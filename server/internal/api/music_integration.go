@@ -218,7 +218,8 @@ func musicTestResultOf(players []service.DiscoveredPlayer, err error) musicTestR
 
 // musicTestMessage turns a discovery error into one safe, friendly line. The
 // upstream error text (command names, HTTP internals) is never shown; only the
-// shape of the failure is used to pick the wording.
+// shape of the failure is used to pick the wording. Each line names something
+// the user can act on, because the form cannot show anything else.
 func musicTestMessage(err error) string {
 	msg := err.Error()
 	switch {
@@ -228,6 +229,14 @@ func musicTestMessage(err error) string {
 		return "an access key is required"
 	case strings.Contains(msg, "URL"):
 		return "the server address is not valid"
+	case strings.Contains(msg, "HTTP 404"):
+		return "the server has no API at that address"
+	case strings.Contains(msg, "HTTP 400"):
+		return "the server is not answering like Music Assistant"
+	case strings.Contains(msg, "HTTP 5"):
+		return "the server reported an error"
+	case strings.Contains(msg, "decode"):
+		return "the server answered, but Horizon could not read it"
 	default:
 		return "could not reach the music server"
 	}
