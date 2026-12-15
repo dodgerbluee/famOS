@@ -29,12 +29,10 @@ import {
   musicErrorMessage,
   musicErrorPanel,
   musicFavorites,
-  musicHasMorePage,
-  musicHasMorePages,
+  musicHasNextPage,
   musicIsNotConfigured,
   musicIsPlaying,
   musicLibraryPath,
-  musicMergeLibraryPages,
   musicNowPlayingLines,
   musicNowPlayingPath,
   musicPlayBody,
@@ -494,100 +492,92 @@ test('the page paints the saved library without a render-phase cache write', () 
   // snapshot and keep a stale library alive forever.
   assert.match(page, /if \(library\.data\) writeStoredLibrary\(libraryKey, library\.data\);/);
   assert.doesNotMatch(page, /writeStoredLibrary\(libraryKey, libraryData\)/);
-  // Everything downstream reads the fallback: the view, the merged listing, the
-  // paging decision and the panel choice all take libraryData, so the saved
-  // copy is what paints rather than a blank page while the request is pending.
+  // Everything downstream reads the fallback: the view, the listing on screen,
+  // the paging decision and the panel choice all take libraryData, so the
+  // saved copy is what paints rather than a blank page while the request is
+  // pending.
   assert.match(page, /library: libraryData,/);
-  assert.match(page, /musicMergeLibraryPages\(\[libraryData, \.\.\.extraPages\]\)/);
+  assert.match(page, /libraryData\?\.\[section\]/);
   assert.match(page, /musicErrorPanel\(library\.error, libraryData\)/);
   assert.match(page, /library\.loading && !libraryData/);
 });
 
-test('paging merges pages without repeats and stops at a short page', () => {
-  const listed = (collection, idPrefix, label, offset, count) =>
-    Array.from({ length: count }, (_, i) => ({
-      uri: `library://${collection}/${idPrefix}${offset + i}`,
-      name: `${label} ${offset + i}`,
-      favorite: false,
-      artwork: '',
-    }));
-  const page = (kind, offset, count) => ({
-    playlists: kind === 'playlists' ? listed('playlist', 'p', 'Playlist', offset, count) : [],
-    albums: kind === 'albums' ? listed('album', 'al', 'Album', offset, count) : [],
-    artists: kind === 'artists' ? listed('artist', 'a', 'Artist', offset, count) : [],
-    players: PLAYERS,
-  });
+test('paging turns one page at a time and stops at the end of the collection', () => {
+  const view = viewFor();
+  // The counts the server sends are what decide, so the answer is exact rather
+  // than a guess from a full page: 64 albums on a 50-item page have a second
+  // page, and nothing after it.
+  assert.equal(musicHasNextPage('albums', view, MUSIC_PAGE_SIZE, 0, MUSIC_PAGE_SIZE, false), true);
+  assert.equal(musicHasNextPage('albums', view, 14, 1, MUSIC_PAGE_SIZE, false), false);
+  assert.equal(musicHasNextPage('albums', view, MUSIC_PAGE_SIZE, 1, MUSIC_PAGE_SIZE, false), false);
 
-  const first = page('playlists', 0, MUSIC_PAGE_SIZE);
-  assert.equal(musicHasMorePage(first, MUSIC_PAGE_SIZE), true);
-  assert.equal(musicHasMorePage(page('playlists', 0, MUSIC_PAGE_SIZE - 1), MUSIC_PAGE_SIZE), false);
-  assert.equal(musicHasMorePage(null, MUSIC_PAGE_SIZE), false);
+  // Paging is shared between the three collections on purpose: one library
+  // request carries one offset and the server answers all three kinds with it.
+  // What that leaves to get wrong is the arrow, because a page that is full of
+  // albums can still be empty of playlists - so the tab on screen is the one
+  // asked, and a 17-playlist collection stops after its first page even while
+  // the albums beside it keep going.
+  assert.equal(musicHasNextPage('playlists', view, MUSIC_PAGE_SIZE, 0, MUSIC_PAGE_SIZE, false), false);
+  assert.equal(musicHasNextPage('artists', view, MUSIC_PAGE_SIZE, 0, MUSIC_PAGE_SIZE, false), true);
 
-  const merged = musicMergeLibraryPages([first, page('playlists', MUSIC_PAGE_SIZE, 3), first]);
-  assert.equal(merged.playlists.length, MUSIC_PAGE_SIZE + 3);
-  assert.equal(merged.playlists[0].uri, 'library://playlist/p0');
-  assert.equal(merged.playlists[MUSIC_PAGE_SIZE].uri, `library://playlist/p${MUSIC_PAGE_SIZE}`);
-  assert.deepEqual(musicMergeLibraryPages([null]).playlists, []);
+  // A search has no count to quote - the count command takes no search
+  // argument - so a page that came back full is the only evidence left.
+  assert.equal(musicHasNextPage('albums', view, MUSIC_PAGE_SIZE, 0, MUSIC_PAGE_SIZE, true), true);
+  assert.equal(musicHasNextPage('albums', view, MUSIC_PAGE_SIZE, 1, MUSIC_PAGE_SIZE, true), true);
+  assert.equal(musicHasNextPage('albums', view, 3, 0, MUSIC_PAGE_SIZE, true), false);
 
-  // Albums ride the same offset as the other two collections, so one walk
-  // advances all three together and none of them is left behind.
-  const albumsFirst = page('albums', 0, MUSIC_PAGE_SIZE);
-  const mergedAlbums = musicMergeLibraryPages([albumsFirst, page('albums', MUSIC_PAGE_SIZE, 2), albumsFirst]);
-  assert.equal(mergedAlbums.albums.length, MUSIC_PAGE_SIZE + 2);
-  assert.equal(mergedAlbums.albums[MUSIC_PAGE_SIZE].uri, `library://album/al${MUSIC_PAGE_SIZE}`);
-  assert.equal(musicHasMorePage(albumsFirst, MUSIC_PAGE_SIZE), true);
-  // A full album page is a full page: the button stays even when the other two
-  // collections came back short.
-  assert.equal(musicHasMorePage({ ...page('albums', 0, MUSIC_PAGE_SIZE), playlists: [], artists: [] }, MUSIC_PAGE_SIZE), true);
+  // A count that never arrived - an older Music Assistant - falls back to the
+  // same full-page guess rather than parking the listing on its first page.
+  const noTotals = viewFor({ library: { ...LIBRARY, totals: undefined } });
+  assert.equal(musicHasNextPage('albums', noTotals, MUSIC_PAGE_SIZE, 0, MUSIC_PAGE_SIZE, false), true);
+  assert.equal(musicHasNextPage('albums', noTotals, 12, 0, MUSIC_PAGE_SIZE, false), false);
+
+  // A page number that cannot be asked for is not a page to turn.
+  assert.equal(musicHasNextPage('albums', view, MUSIC_PAGE_SIZE, -1, MUSIC_PAGE_SIZE, false), false);
+  assert.equal(musicHasNextPage('albums', view, MUSIC_PAGE_SIZE, 0, 0, false), false);
 
   // The page walks the server's paging contract with offset, which the
-  // server's own tests prove it forwards.
+  // server's own tests prove it forwards, and sends no offset at all for the
+  // first page - the request the server defaults to, and the one an older
+  // saved library was cached under.
+  const pageSource = sourceOf('../src/pages/Music.tsx');
+  assert.match(pageSource, /\.\.\.\(page > 0 \? \{ offset: MUSIC_PAGE_SIZE \* page \} : \{\}\)/);
+  assert.doesNotMatch(pageSource, /offset: MUSIC_PAGE_SIZE \* \(extraPages/);
+  // The order is asked for on every page, or the walk drifts: the server pages
+  // whatever order it was given, so a page fetched without it arrives in the
+  // default one and repeats items the screen has already shown.
+  assert.match(pageSource, /sort,/);
   assert.equal(
     musicLibraryPath({ limit: MUSIC_PAGE_SIZE, offset: MUSIC_PAGE_SIZE }),
     `/api/music/library?limit=${MUSIC_PAGE_SIZE}&offset=${MUSIC_PAGE_SIZE}`,
   );
 });
 
-test("'Load more' is decided by the newest page, not by any page", () => {
-  // Paging is shared between the three collections on purpose: one library
-  // request carries one offset and the server answers all three kinds with it.
-  // What that leaves to get wrong is the button. Asking whether *any* page was
-  // full keeps 'Load more' on screen forever - the first page of a 60-playlist
-  // collection was full, and stays in the history, even after the second page
-  // comes back with three items and nothing behind it.
-  const page = (count, offset) => ({
-    playlists: Array.from({ length: count }, (_, i) => ({
-      uri: `library://playlist/p${offset + i}`,
-      name: `Playlist ${offset + i}`,
-      favorite: false,
-      artwork: '',
-    })),
-    artists: [],
-    players: PLAYERS,
-  });
-  const full = page(MUSIC_PAGE_SIZE, 0);
-  const shortFinalPage = page(3, MUSIC_PAGE_SIZE);
-  const anotherFull = page(MUSIC_PAGE_SIZE, MUSIC_PAGE_SIZE);
-
-  assert.equal(musicHasMorePages([full, shortFinalPage], MUSIC_PAGE_SIZE), false);
-  assert.equal(musicHasMorePages([full, anotherFull], MUSIC_PAGE_SIZE), true);
-  // A page that has not arrived yet says nothing, so the newest answer stands.
-  assert.equal(musicHasMorePages([full, null], MUSIC_PAGE_SIZE), true);
-  assert.equal(musicHasMorePages([null, shortFinalPage], MUSIC_PAGE_SIZE), false);
-  assert.equal(musicHasMorePages([null], MUSIC_PAGE_SIZE), false);
-  // One page is the same question the single-page helper answers.
-  assert.equal(musicHasMorePages([full], MUSIC_PAGE_SIZE), musicHasMorePage(full, MUSIC_PAGE_SIZE));
-
-  // The page asks that question of the merged history, and advances the shared
-  // offset by one page per extra page it has already taken.
+test('a page belongs to the tab, term and order it was fetched under', () => {
+  // Turning the page is state, and state that outlives the combination that
+  // produced it is a bug: page three of one search term is not page three of
+  // the next term typed. The page keys the number by all three and reads zero
+  // for anything else, so no effect has to remember to reset it - and the
+  // number is still there when the term comes back.
   const pageSource = sourceOf('../src/pages/Music.tsx');
-  assert.match(pageSource, /musicHasMorePages\(\[libraryData, \.\.\.extraPages\], MUSIC_PAGE_SIZE\)/);
-  assert.doesNotMatch(pageSource, /musicHasMorePage\(/);
-  assert.match(pageSource, /offset: MUSIC_PAGE_SIZE \* \(extraPages\.length \+ 1\)/);
-  // The order is asked for again on every page, or the walk drifts: the server
-  // pages whatever order it was given, so a page fetched without it arrives in
-  // the default one and repeats items the screen has already shown.
-  assert.match(pageSource, /sort,/);
+  assert.match(pageSource, /const pageKey = `\$\{section\}\\u0000\$\{searchQuery\}\\u0000\$\{sort\}`;/);
+  assert.match(pageSource, /const page = paging\.key === pageKey \? paging\.page : 0;/);
+  assert.match(pageSource, /setPaging\(\{ key: pageKey, page: next \}\)/);
+  // A new page is a new listing, so the grid goes back to its top rather than
+  // opening at row four and hiding the covers that just arrived.
+  assert.match(pageSource, /listTop\.current\?\.scrollTo\(\{ top: 0, behavior: 'smooth' \}\)/);
+  assert.match(pageSource, /ref=\{listTop\}/);
+  // The pager leaves the screen when there is nothing to turn: a collection
+  // that fits on one page has no second page to offer, and favorites are never
+  // paged at all - that request asks for the whole starred list in one go.
+  assert.match(pageSource, /const canPage = section !== 'favorites' && \(page > 0 \|\| hasNext\)/);
+  // The ring around an arrow is the promise that tapping does something, which
+  // is how the mockup draws the pair: page one has no page before it, and a
+  // collection that has run out has no page after it, so neither arrow is
+  // dressed like a control that can answer.
+  assert.match(pageSource, /disabled=\{page === 0 \|\| !online\}/);
+  assert.match(pageSource, /disabled=\{!hasNext \|\| !online\}/);
+  assert.match(pageSource, /disabled \? 'border-transparent/);
 });
 
 test('the Sort control only ever offers the orders the server accepts', () => {
@@ -630,16 +620,24 @@ test('a section header quotes the whole collection, not the page on screen', () 
 
 test('the line under a listing says what is on screen and stays quiet about a search', () => {
   const view = viewFor();
-  assert.equal(musicShowingRange('albums', view, LIBRARY.albums, false), 'Showing 1-2 of 64');
+  assert.equal(musicShowingRange('albums', view, LIBRARY.albums, false, 0, MUSIC_PAGE_SIZE), 'Showing 1-2 of 64');
   // Everything that exists is on screen, so there is no slice to name.
   const small = viewFor({ library: { ...LIBRARY, totals: { albums: 2 } } });
-  assert.equal(musicShowingRange('albums', small, LIBRARY.albums, false), 'All 2 items shown');
+  assert.equal(musicShowingRange('albums', small, LIBRARY.albums, false, 0, MUSIC_PAGE_SIZE), 'All 2 items shown');
+  // The page number is where the slice starts, so the second page names itself
+  // rather than quoting the first page's numbers again - and the last page of a
+  // collection says it has arrived, which is what tells a family member that
+  // the arrow to the right has nowhere left to go.
+  const big = viewFor({ library: { ...LIBRARY, totals: { albums: 120 } } });
+  const slice = (count) => Array.from({ length: count }, (_, i) => ({ uri: `library://album/a${i}`, name: `Album ${i}`, artwork: '' }));
+  assert.equal(musicShowingRange('albums', big, slice(MUSIC_PAGE_SIZE), false, 1, MUSIC_PAGE_SIZE), 'Showing 51-100 of 120');
+  assert.equal(musicShowingRange('albums', view, slice(14), false, 1, MUSIC_PAGE_SIZE), 'All 64 items shown');
   // The counts are library-wide and the count command has no search argument to
   // carry, so 'of 64' beside three search hits would quote a number that has
   // nothing to do with what is showing.
-  assert.equal(musicShowingRange('albums', view, LIBRARY.albums, true), '');
+  assert.equal(musicShowingRange('albums', view, LIBRARY.albums, true, 0, MUSIC_PAGE_SIZE), '');
   // Nothing on screen has no range either, and the line leaves the screen.
-  assert.equal(musicShowingRange('albums', view, [], false), '');
+  assert.equal(musicShowingRange('albums', view, [], false, 0, MUSIC_PAGE_SIZE), '');
 });
 
 test('the progress bar measures the queue clock against the track length', () => {
@@ -907,8 +905,13 @@ test('the music page renders the library, favorites and a persistent player', ()
   assert.match(page, /musicTimeLabel\(/);
   assert.match(page, /role="progressbar"/);
   assert.match(page, /transition-\[width\]/);
-  // A library larger than one page stays reachable through the server's paging.
-  assert.match(page, /'Load more'/);
+  // A library larger than one page stays reachable through the server's
+  // paging: two arrows at the edge of the listing, each naming the way it
+  // moves, and each only offered when there is a page to turn.
+  assert.match(page, /<PagerArrow direction="previous"/);
+  assert.match(page, /<PagerArrow direction="next"/);
+  assert.match(page, /aria-label=\{direction === 'previous' \? 'Previous page' : 'Next page'\}/);
+  assert.doesNotMatch(page, /'Load more'/);
 });
 
 // Tailwind v4 resolves the spacing scale from --spacing, which this project
@@ -980,9 +983,9 @@ test('every music control measures at least 48 px in both dimensions', () => {
 
   const page = sourceOf('../src/pages/Music.tsx');
   const controls = flooredControls(page);
-  // Transport buttons, speaker picker, search field, volume slider, Load more,
-  // Try again and the favorite tiles: AC11's list plus everything else a thumb
-  // has to hit on the page.
+  // Transport buttons, speaker picker, search field, volume slider, the two
+  // pager arrows, Try again and the favorite tiles: AC11's list plus everything
+  // else a thumb has to hit on the page.
   assert.ok(controls.length >= 9, `expected at least 9 floored controls, found ${controls.length}`);
   for (const classes of controls) {
     const label = classes.filter((token) => /^(?:min-)?(?:h|w)-/.test(token)).join(' ') || classes.slice(0, 3).join(' ');

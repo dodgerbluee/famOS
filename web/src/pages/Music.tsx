@@ -21,10 +21,9 @@ import {
   musicControlsDisabled,
   musicErrorMessage,
   musicErrorPanel,
-  musicHasMorePages,
+  musicHasNextPage,
   musicIsNotConfigured,
   musicLibraryPath,
-  musicMergeLibraryPages,
   musicNowPlayingLines,
   musicNowPlayingPath,
   musicPlayBody,
@@ -73,9 +72,6 @@ function writeStoredPlayer(playerId: string) {
     // A private browser keeps the choice for this page visit only.
   }
 }
-
-/** Stable empty list for the derived 'Load more' pages, so the memos below do not churn. */
-const EMPTY_PAGES: MusicLibraryResponse[] = [];
 
 /**
  * Covers are square and the mockup packs twelve to a row on a wall panel, so
@@ -147,6 +143,46 @@ function SectionIcon({ section }: { section: MusicSectionId }) {
   );
 }
 
+/**
+ * One arrow of the pager. The ring around it is the promise that tapping does
+ * something, which is how the mockup draws the pair: the arrow that has
+ * nowhere to go - the one before page one, or the one after the last page - is
+ * left without a ring and dimmed, so a control that cannot answer is not
+ * dressed like one that can.
+ */
+function PagerArrow({
+  direction,
+  disabled,
+  onTurn,
+}: {
+  direction: 'previous' | 'next';
+  disabled: boolean;
+  onTurn: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={direction === 'previous' ? 'Previous page' : 'Next page'}
+      onClick={onTurn}
+      disabled={disabled}
+      className={`grid size-13 ${MUSIC_TOUCH_TARGET_CLASS} place-items-center rounded-full border transition-colors ${disabled ? 'border-transparent text-text-dim/50' : 'border-border text-text-bright hover:bg-surface-light'}`}
+    >
+      <svg
+        className="h-6 w-6"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.9}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        {direction === 'previous' ? <path d="M15 5l-7 7 7 7" /> : <path d="m9 5 7 7-7 7" />}
+      </svg>
+    </button>
+  );
+}
+
 function MediaCard({
   item,
   disabled,
@@ -214,7 +250,7 @@ function MediaCard({
  * what was last tapped. Family favorites come from the server's own
  * `favorites=true` listing, so a starred item outside the first browse page
  * still appears, the Sort control asks the upstream for the order it shows,
- * and 'Load more' walks the rest of a large library with the server's paging
+ * and two arrows walk the rest of a large library with the server's paging
  * contract. Every control is disabled while the browser is offline, while a
  * command is in flight, or when the server has no usable speaker for this
  * session, and each failure is explained in words a family member can act on.
@@ -235,19 +271,15 @@ export function Music() {
   const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
   const [busyKey, setBusyKey] = useState('');
   const [commandError, setCommandError] = useState('');
-  // 'Load more' pages and their error belong to the search term that fetched
-  // them, so a new term starts the listing over without an effect, and a
-  // response that arrives after the term changed is kept under its own term
-  // instead of being appended to the wrong listing.
-  const [more, setMore] = useState<{ query: string; pages: MusicLibraryResponse[]; error: string }>({
-    query: '',
-    pages: [],
-    error: '',
-  });
-  const [loadingMore, setLoadingMore] = useState(false);
+  // Which page of the library is on screen. It belongs to the tab, the search
+  // term and the order together, so changing any of them starts the listing
+  // over from the first page without an effect: a page stored under another
+  // combination is simply not read.
+  const [paging, setPaging] = useState<{ key: string; page: number }>({ key: '', page: 0 });
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const searchTimer = useRef<number | null>(null);
   const volumeTimer = useRef<number | null>(null);
+  const listTop = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const sync = () => setOnline(navigator.onLine);
@@ -275,10 +307,24 @@ export function Music() {
     };
   }, []);
 
-  // One cache key per search term and order, so returning to the browse view -
-  // or to a term that was already typed - reuses the library instead of
-  // re-requesting it on every tap.
-  const libraryKey = musicLibraryPath({ ...(searchQuery ? { search: searchQuery } : {}), limit: MUSIC_PAGE_SIZE, sort });
+  // The page belongs to the combination that produced it: a tab, term or order
+  // that has changed reads as page one, and the number stored under the old
+  // combination is left behind rather than reset by an effect.
+  const pageKey = `${section}\u0000${searchQuery}\u0000${sort}`;
+  const page = paging.key === pageKey ? paging.page : 0;
+
+  // One cache key per search term, order and page, so returning to the browse
+  // view - or to a term, or a page, that was already walked - reuses the
+  // library instead of re-requesting it on every tap.
+  const libraryKey = musicLibraryPath({
+    ...(searchQuery ? { search: searchQuery } : {}),
+    limit: MUSIC_PAGE_SIZE,
+    sort,
+    // One offset walks all three collections, because the server answers
+    // playlists, albums and artists with the same paging parameters. The first
+    // page sends none at all, which is also the request the server defaults to.
+    ...(page > 0 ? { offset: MUSIC_PAGE_SIZE * page } : {}),
+  });
   const favoritesKey = musicLibraryPath({
     ...(searchQuery ? { search: searchQuery } : {}),
     favorites: true,
@@ -310,12 +356,6 @@ export function Music() {
     // and a library nobody has refreshed in a month would never expire.
     if (library.data) writeStoredLibrary(libraryKey, library.data);
   }, [libraryKey, library.data]);
-
-  // A new search starts the listing over from the first page: pages and
-  // errors fetched for another term are simply not shown, so no effect has
-  // to reset state when the term changes.
-  const extraPages = more.query === searchQuery ? more.pages : EMPTY_PAGES;
-  const moreError = more.query === searchQuery ? more.error : '';
 
   const selectedPlayer = selectMusicPlayerId(libraryData?.players ?? [], preferredPlayer);
   const statusKey = selectedPlayer ? musicNowPlayingPath(selectedPlayer) : null;
@@ -398,42 +438,19 @@ export function Music() {
     [commitVolume],
   );
 
-  const loadMore = useCallback(async () => {
-    if (!online || loadingMore) return;
-    setLoadingMore(true);
-    setMore((state) => (state.query === searchQuery ? { ...state, error: '' } : { query: searchQuery, pages: [], error: '' }));
-    try {
-      const page = await api.get<MusicLibraryResponse>(
-        musicLibraryPath({
-          ...(searchQuery ? { search: searchQuery } : {}),
-          limit: MUSIC_PAGE_SIZE,
-          // The order is asked for again on every page, because a listing
-          // that is being walked one page at a time has to stay in the order
-          // the control chose - and the server pages whatever that order is.
-          sort,
-          // One offset walks all three collections, because the server answers
-          // playlists, albums and artists with the same paging parameters: the
-          // page after the last one this screen fetched is the next page for
-          // all of them.
-          offset: MUSIC_PAGE_SIZE * (extraPages.length + 1),
-        }),
-      );
-      setMore((state) =>
-        state.query === searchQuery ? { ...state, pages: [...state.pages, page] } : { query: searchQuery, pages: [page], error: '' },
-      );
-    } catch (err) {
-      const message = musicErrorMessage(err);
-      setMore((state) => (state.query === searchQuery ? { ...state, error: message } : { query: searchQuery, pages: [], error: message }));
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [online, loadingMore, searchQuery, sort, extraPages.length]);
-
-  const merged = useMemo(() => musicMergeLibraryPages([libraryData, ...extraPages]), [libraryData, extraPages]);
-  // Only the newest page decides whether another one is worth asking for, so a
-  // collection that has run out stops offering 'Load more' instead of offering
-  // it forever because an older page happened to be full.
-  const hasMore = musicHasMorePages([libraryData, ...extraPages], MUSIC_PAGE_SIZE);
+  const turnPage = useCallback(
+    (delta: number) => {
+      if (!online) return;
+      const next = Math.max(0, page + delta);
+      if (next === page) return;
+      // A new page is a new listing, so the one being read goes back to its
+      // top: the grid scrolls inside the panel, and a page that opened at row
+      // four would hide the covers that just arrived.
+      listTop.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      setPaging({ key: pageKey, page: next });
+    },
+    [online, page, pageKey],
+  );
 
   const errorPanel = musicErrorPanel(library.error, libraryData);
   // The speaker's own name is shown as Music Assistant knows it; it already
@@ -444,14 +461,18 @@ export function Music() {
   const volumeValue = musicVolumeSliderValue(view, volumeDraft);
 
   const activeSection = MUSIC_SECTIONS.find((entry) => entry.id === section) ?? MUSIC_SECTIONS[0];
-  // One grid for all four tabs: favorites come from their own request, the
-  // collections from the paged browse listing.
-  const items = section === 'favorites' ? view.favorites : merged[section];
-  const canPage = section !== 'favorites' && hasMore;
   // A search narrows the listing to something the server's counts say nothing
   // about, so everything that quotes a total falls back to the hits on screen.
   const searching = searchQuery !== '';
-  const showing = musicShowingRange(section, view, items, searching);
+  // One grid for all four tabs: favorites come from their own request, the
+  // collections from the paged browse listing.
+  const items = section === 'favorites' ? view.favorites : (libraryData?.[section] ?? []);
+  const hasNext = musicHasNextPage(section, view, items.length, page, MUSIC_PAGE_SIZE, searching);
+  // The pager earns its place only when there is a page to turn. Favorites are
+  // never paged: that request asks for the whole starred list in one go, so
+  // there is no second page to offer even when the list is long.
+  const canPage = section !== 'favorites' && (page > 0 || hasNext);
+  const showing = musicShowingRange(section, view, items, searching, page, MUSIC_PAGE_SIZE);
   const emptyLabels: Record<MusicSectionId, string> = {
     favorites: view.favoritesError
       ? 'The favorites list could not be loaded, so this section may be empty even though favorites exist.'
@@ -621,7 +642,7 @@ export function Music() {
             /* The page stops here: the listing owns the rest of the height and
                scrolls inside it, so the now-playing bar keeps its place at the
                bottom while covers move behind it. */
-            <div className="flex min-h-0 flex-1 flex-col md:overflow-y-auto">
+            <div ref={listTop} className="flex min-h-0 flex-1 flex-col md:overflow-y-auto">
               {/* A favorites request that fails must not read as 'nothing is
                   marked favorite yet'. The message is only set when nothing is
                   cached behind it, so a stale listing stays quiet, and it
@@ -681,31 +702,21 @@ export function Music() {
                 )}
 
                 {/* The line under a listing says which slice of the collection
-                    is on screen, and 'Load more' - which the mockup leaves out,
-                    because a mockup is one screen - is how the rest of a
-                    collection larger than one page is still reachable. The
-                    mockup still decides where they sit: the count beside the
-                    control, the control itself a bordered box at the edge. */}
-                {(canPage || showing || moreError) && (
+                    is on screen, and the two arrows beside it walk the rest of a
+                    collection larger than one page. The mockup draws them at the
+                    right edge with the count to their left, and draws the arrow
+                    that has nowhere to go without its ring: page one has no page
+                    before it, so the left arrow is a dim mark rather than a
+                    button that does nothing. */}
+                {(canPage || showing) && (
                   <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-3">
                     {showing && <p className="text-base text-text-dim">{showing}</p>}
-                    <div className="flex items-center gap-3">
-                      {canPage && (
-                        <button
-                          type="button"
-                          onClick={loadMore}
-                          disabled={loadingMore || !online}
-                          className={`inline-flex ${MUSIC_TOUCH_TARGET_CLASS} items-center rounded-control border border-border px-5 text-base font-medium text-text-bright transition-colors hover:bg-surface-light disabled:opacity-40`}
-                        >
-                          {loadingMore ? 'Loading…' : 'Load more'}
-                        </button>
-                      )}
-                      {moreError && (
-                        <p role="alert" className="text-sm text-negative">
-                          {moreError}
-                        </p>
-                      )}
-                    </div>
+                    {canPage && (
+                      <div className="flex items-center gap-2">
+                        <PagerArrow direction="previous" disabled={page === 0 || !online} onTurn={() => turnPage(-1)} />
+                        <PagerArrow direction="next" disabled={!hasNext || !online} onTurn={() => turnPage(1)} />
+                      </div>
+                    )}
                   </div>
                 )}
               </section>
