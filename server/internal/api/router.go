@@ -154,7 +154,10 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.Use(authMw)
 		// music.view is what puts the Music dock entry on screen, so the routes
 		// honour the same switch: hiding music from a session has to hide it
-		// from that session's browser too, not just from its sidebar.
+		// from that session's browser too, not just from its sidebar. Writes
+		// additionally require music.control inside the handler's own routes,
+		// which keeps a read-only session (a kid by default) from starting
+		// playback or changing the volume.
 		r.With(auth.RequirePermission("music.view")).Route("/api/music", NewMusicHandler(cfg).Routes)
 
 		r.Get("/api/health", func(w http.ResponseWriter, r *http.Request) {

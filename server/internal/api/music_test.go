@@ -41,10 +41,12 @@ const (
 
 // musicSessions is the cast of characters these routes have to tell apart:
 // people in the configured family, people from somewhere else, the one kiosk
-// that was approved, and kiosks that were not.
+// that was approved, kiosks that were not, and a kid whose permissions were
+// widened by hand.
 var musicSessions = map[string]*auth.UserInfo{
 	"parent":             {MemberID: musicParentID, FamilyID: musicFamilyID, Name: "Greg", Role: "admin", SessionType: "user"},
 	"kid":                {MemberID: musicKidID, FamilyID: musicFamilyID, Name: "Wren", Role: "kid", SessionType: "user"},
+	"kid-with-control":   {MemberID: musicKidID, FamilyID: musicFamilyID, Name: "Wren", Role: "kid", SessionType: "user", Overrides: map[string]bool{"music.control": true}},
 	"other-family":       {MemberID: musicOtherParentID, FamilyID: musicOtherFamilyID, Name: "Nadia", Role: "admin", SessionType: "user"},
 	"kitchen-kiosk":      {MemberID: musicKitchenKioskID, FamilyID: musicFamilyID, Name: "Kitchen", Role: "kiosk", SessionType: "kiosk"},
 	"den-kiosk":          {MemberID: musicDenKioskID, FamilyID: musicFamilyID, Name: "Den", Role: "kiosk", SessionType: "kiosk"},
@@ -513,18 +515,20 @@ func TestMusicRoutesRefuseSessionsOutsideTheHousehold(t *testing.T) {
 	fixture, handler := setupMusicAPI(t)
 
 	cases := []struct {
-		session string
-		want    int
-		why     string
+		session   string
+		want      int
+		writeWant int
+		why       string
 	}{
-		{"parent", http.StatusOK, "an adult in the configured family"},
-		{"kid", http.StatusOK, "a kid in the configured family"},
-		{"kitchen-kiosk", http.StatusOK, "the approved kitchen kiosk"},
-		{"den-kiosk", http.StatusForbidden, "a different kiosk in the same family"},
-		{"foreign-kiosk", http.StatusForbidden, "an approved-looking kiosk in another family"},
-		{"kiosk-user-session", http.StatusForbidden, "a kiosk device on an ordinary user session"},
-		{"other-family", http.StatusForbidden, "an adult from another family"},
-		{"", http.StatusForbidden, "no session in the context"},
+		{"parent", http.StatusOK, http.StatusOK, "an adult in the configured family"},
+		{"kid", http.StatusOK, http.StatusForbidden, "a kid in the configured family"},
+		{"kid-with-control", http.StatusOK, http.StatusOK, "a kid whose overrides grant music.control"},
+		{"kitchen-kiosk", http.StatusOK, http.StatusOK, "the approved kitchen kiosk"},
+		{"den-kiosk", http.StatusForbidden, http.StatusForbidden, "a different kiosk in the same family"},
+		{"foreign-kiosk", http.StatusForbidden, http.StatusForbidden, "an approved-looking kiosk in another family"},
+		{"kiosk-user-session", http.StatusForbidden, http.StatusForbidden, "a kiosk device on an ordinary user session"},
+		{"other-family", http.StatusForbidden, http.StatusForbidden, "an adult from another family"},
+		{"", http.StatusForbidden, http.StatusForbidden, "no session in the context"},
 	}
 
 	for _, tc := range cases {
@@ -539,17 +543,60 @@ func TestMusicRoutesRefuseSessionsOutsideTheHousehold(t *testing.T) {
 		}
 	}
 
-	// The same gate covers the writes.
+	// The household gate covers the writes too, and the writes carry one more
+	// lock behind it: music.control, which a kid session does not hold by
+	// default. Either way the refusal lands before Music Assistant is touched.
 	for _, tc := range cases {
 		fixture.reset()
 		rec := musicWrite(t, handler, tc.session, "/api/music/play", `{"uri":"library://playlist/1"}`)
-		if rec.Code != tc.want {
-			t.Errorf("POST /play as %q (%s): got %d, want %d: %s", tc.session, tc.why, rec.Code, tc.want, rec.Body.String())
+		if rec.Code != tc.writeWant {
+			t.Errorf("POST /play as %q (%s): got %d, want %d: %s", tc.session, tc.why, rec.Code, tc.writeWant, rec.Body.String())
 		}
-		if tc.want != http.StatusOK {
+		if tc.writeWant != http.StatusOK {
 			musicWantCommands(t, fixture)
 		}
 	}
+}
+
+// TestMusicKidSessionsAreReadOnlyByDefault pins the reviewed default: a kid
+// session can browse the library and the now-playing card, but starting
+// playback or changing the volume is refused before Music Assistant is
+// touched. The lock is the music.control permission rather than a hardcoded
+// role check, so an adult can hand the same kid the right through an
+// override without a code change.
+func TestMusicKidSessionsAreReadOnlyByDefault(t *testing.T) {
+	fixture, handler := setupMusicAPI(t)
+
+	for _, path := range []string{"/api/music/library", "/api/music/now-playing"} {
+		fixture.reset()
+		if rec := musicGet(t, handler, "kid", path); rec.Code != http.StatusOK {
+			t.Errorf("GET %s as a kid: got %d, want 200: %s", path, rec.Code, rec.Body.String())
+		}
+	}
+
+	for _, tc := range []struct{ path, body string }{
+		{"/api/music/play", `{"uri":"library://playlist/1"}`},
+		{"/api/music/control", `{"action":"play"}`},
+		{"/api/music/control", `{"volume":40}`},
+	} {
+		fixture.reset()
+		rec := musicWrite(t, handler, "kid", tc.path, tc.body)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("POST %s %s as a kid: got %d, want 403: %s", tc.path, tc.body, rec.Code, rec.Body.String())
+		}
+		musicWantCommands(t, fixture)
+		musicWantNoLeak(t, rec)
+	}
+
+	fixture.reset()
+	rec := musicWrite(t, handler, "kid-with-control", "/api/music/play", `{"uri":"library://playlist/1"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /play as kid-with-control: got %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture, musicCall("player_queues/play_media", map[string]any{
+		"queue_id": musicPlayerLivingRoom,
+		"media":    []any{"library://playlist/1"},
+	}))
 }
 
 func TestMusicLibraryServesSafeItemsAndPlayers(t *testing.T) {

@@ -38,6 +38,7 @@ import {
   type MusicPlaybackAction,
 } from '../api/music';
 import { Select } from '../components/ui/Select';
+import { useAuth } from '../contexts/AuthContext';
 import { invalidateQuery, useQuery } from '../lib/query';
 
 /**
@@ -169,6 +170,11 @@ function MediaSection({
  * family member can act on.
  */
 export function Music() {
+  // music.control is what lets this session write to the speakers. A kid
+  // session browses read-only by default, and the view folds the permission
+  // into controlsEnabled so every control greys out together.
+  const { hasPermission } = useAuth();
+  const canControl = hasPermission('music.control');
   const [preferredPlayer, setPreferredPlayer] = useState(readStoredPlayer);
   const [searchDraft, setSearchDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -274,8 +280,9 @@ export function Music() {
         favoritesError: favorites.error,
         nowPlaying: status.data ?? null,
         preferredPlayer,
+        canControl,
       }),
-    [online, library.error, libraryData, favorites.data, favorites.error, status.data, preferredPlayer],
+    [online, library.error, libraryData, favorites.data, favorites.error, status.data, preferredPlayer, canControl],
   );
 
   const controlsDisabled = musicControlsDisabled(view, busyKey);
@@ -459,6 +466,11 @@ export function Music() {
           {commandError && (
             <p role="alert" aria-live="assertive" className="text-sm text-negative">
               {commandError}
+            </p>
+          )}
+          {!canControl && (
+            <p className="text-sm text-text-dim">
+              This screen can browse the library, but only an adult can start playback or change the volume.
             </p>
           )}
 

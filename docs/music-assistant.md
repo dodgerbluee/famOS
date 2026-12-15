@@ -56,8 +56,12 @@ the service an `env_file` - before expecting the settings to arrive.
 Four endpoints, all under the authenticated router and behind the `music.view`
 permission, which every role - admin, parent, kid and kiosk - has by default, so the
 dock entry and the routes stay available to a signed-in family member and to a kiosk
-session alike. Bodies are JSON, at most 8 KiB, and unknown fields are rejected, so
-nothing extra can change what Music Assistant does.
+session alike. The two writes additionally require `music.control`: admin, parent and
+kiosk hold it by default, kid does not, so a kid's session browses the library
+read-only while starting playback and changing the volume stay with an adult or the
+kitchen kiosk. An adult can hand `music.control` to one member through their
+permission overrides without a code change. Bodies are JSON, at most 8 KiB, and
+unknown fields are rejected, so nothing extra can change what Music Assistant does.
 
 | Route | Shape | Upstream command |
 | --- | --- | --- |

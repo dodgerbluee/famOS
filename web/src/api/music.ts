@@ -220,6 +220,12 @@ export interface MusicViewInput {
   favoritesError?: unknown;
   nowPlaying: MusicNowPlaying | null;
   preferredPlayer: string;
+  /**
+   * Whether the signed-in session may write to the speakers at all, straight
+   * from its `music.control` permission. Reads stay available without it; a
+   * kid session does not hold it by default, so the screen browses read-only.
+   */
+  canControl: boolean;
 }
 
 /**
@@ -260,7 +266,7 @@ export function musicView(input: MusicViewInput): MusicView {
     playing: musicIsPlaying(status?.state),
     volume: status === null || status.volume === null ? null : clampMusicVolume(status.volume),
     playerAvailable,
-    controlsEnabled: input.online && input.configured && selectedPlayer !== '' && playerAvailable,
+    controlsEnabled: input.online && input.configured && input.canControl && selectedPlayer !== '' && playerAvailable,
     offline: !input.online,
   };
 }
@@ -284,7 +290,7 @@ export interface MusicView {
   offline: boolean;
 }
 
-/** Every control goes dark offline, unconfigured, mid-command, or without a usable speaker. */
+/** Every control goes dark offline, unconfigured, mid-command, without a usable speaker, or without the music.control permission. */
 export function musicControlsDisabled(view: MusicView, busyKey: string): boolean {
   return !view.controlsEnabled || busyKey !== '';
 }

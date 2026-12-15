@@ -156,13 +156,17 @@ func NewMusicHandler(cfg *config.Config) *MusicHandler {
 // Routes mounts the music API under an already-authenticated router. Each
 // endpoint still checks the session against the configured family, and kiosks
 // against the one approved kitchen device, before Music Assistant is touched.
+// Reading the library and the now-playing card only needs music.view, which
+// also puts the dock entry on screen; starting playback and changing the
+// volume additionally need music.control, so a read-only session (a kid by
+// default) can browse but cannot touch the speakers.
 func (h *MusicHandler) Routes(r chi.Router) {
 	r.Use(h.requireHousehold)
 
 	r.Get("/library", h.GetLibrary)
 	r.Get("/now-playing", h.GetNowPlaying)
-	r.Post("/play", h.PostPlay)
-	r.Post("/control", h.PostControl)
+	r.With(auth.RequirePermission("music.control")).Post("/play", h.PostPlay)
+	r.With(auth.RequirePermission("music.control")).Post("/control", h.PostControl)
 }
 
 // requireHousehold keeps the speaker behind the household: an ordinary user
