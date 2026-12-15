@@ -320,7 +320,7 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 	case "players/all":
 		return []map[string]any{
 			{"player_id": musicPlayerLivingRoom, "name": "Living Room Speaker",
-				"available": true, "power": true, "volume_level": 0.42, "platform": "sonos"},
+				"available": true, "power": true, "volume_level": 42, "platform": "sonos"},
 			{"player_id": musicPlayerKitchen, "name": "Kitchen Speaker",
 				"available": true, "power": false},
 			{"player_id": musicPlayerPatio, "name": "Patio Speaker", "available": false},
@@ -329,10 +329,10 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 		switch call.args["player_id"] {
 		case musicPlayerLivingRoom:
 			return map[string]any{"player_id": musicPlayerLivingRoom, "name": "Living Room Speaker",
-				"available": true, "power": true, "volume_level": 0.42, "platform": "sonos"}
+				"available": true, "power": true, "volume_level": 42, "platform": "sonos"}
 		case musicPlayerKitchen:
 			return map[string]any{"player_id": musicPlayerKitchen, "name": "Kitchen Speaker",
-				"available": true, "power": false, "volume_level": 0.11}
+				"available": true, "power": false, "volume_level": 11}
 		case musicPlayerPatio:
 			return map[string]any{"player_id": musicPlayerPatio, "name": "Patio Speaker", "available": false}
 		default:
@@ -1188,8 +1188,8 @@ func TestMusicNowPlayingReportsTrackStateAndVolume(t *testing.T) {
 	if now.State != "playing" {
 		t.Errorf("state = %q, want playing", now.State)
 	}
-	// players/get answers this speaker with volume_level 0.42; the family screen
-	// gets 42 percent.
+	// players/get answers this speaker with volume_level 42, a whole percent;
+	// the family screen gets 42 percent.
 	if now.Volume == nil || *now.Volume != 42 {
 		t.Errorf("volume = %v, want 42", now.Volume)
 	}
@@ -1414,6 +1414,9 @@ func TestMusicControlRunsOnlyTheBoundCommands(t *testing.T) {
 		want int
 	}{
 		{`{"volume":0}`, 0},
+		// The low end is where a scale mistake hurts: 1 must reach Music
+		// Assistant as 1, not as a fraction that clamps to a silent speaker.
+		{`{"volume":1}`, 1},
 		{`{"volume":100}`, 100},
 		{`{"volume":37,"player":"` + musicPlayerKitchen + `"}`, 37},
 	} {
@@ -1426,12 +1429,11 @@ func TestMusicControlRunsOnlyTheBoundCommands(t *testing.T) {
 		if volume.want == 37 {
 			wantPlayer = musicPlayerKitchen
 		}
-		// The browser sends a whole percent; players/cmd/volume_set expects the
-		// 0.0-1.0 fraction Music Assistant works in, which is the same scale
-		// players/get answers with.
+		// The browser sends a whole percent and players/cmd/volume_set expects
+		// a whole percent, so the number is forwarded as it arrived.
 		musicWantCommands(t, fixture, musicCall("players/cmd/volume_set", map[string]any{
 			"player_id":    wantPlayer,
-			"volume_level": float64(volume.want) / 100,
+			"volume_level": float64(volume.want),
 		}))
 
 		var changed musicCommandResponse
@@ -1481,10 +1483,10 @@ func TestMusicControlRunsOnlyTheBoundCommands(t *testing.T) {
 }
 
 // TestMusicVolumeScaleMatchesMusicAssistant pins the conversion in both
-// directions. Music Assistant reports and accepts volume_level as a float
-// between 0.0 and 1.0, while every FamOS surface - the slider, the readout and
-// the control body - is a whole percent between 0 and 100. Nothing in the
-// handler else knows which scale upstream uses, so if that convention ever
+// directions. Music Assistant reports and accepts volume_level as a whole
+// percent between 0 and 100 - the scale every FamOS surface already uses -
+// while older builds answered with a float between 0.0 and 1.0. Nothing else
+// in the handler knows which scale upstream uses, so if that convention ever
 // moves, this is the test that says so.
 func TestMusicVolumeScaleMatchesMusicAssistant(t *testing.T) {
 	for _, tc := range []struct {
@@ -1492,16 +1494,19 @@ func TestMusicVolumeScaleMatchesMusicAssistant(t *testing.T) {
 		want int
 	}{
 		{0, 0},
-		{0.11, 11},
-		{0.42, 42},
-		{0.5, 50},
-		{1.0, 100},
-		// A build that already answers in percents is rounded, not multiplied
-		// back up: a fraction of a whole never exceeds 1.0, so anything above
-		// it can only be a percent.
+		// A whole number is already a percent, including at the bottom of the
+		// range: a speaker at 1 % must not read as one about to be multiplied
+		// back up.
+		{1, 1},
 		{11, 11},
 		{42, 42},
 		{100, 100},
+		// A value with a fraction in it can only be the old 0.0-1.0 scale, so
+		// it is scaled up rather than rounded down to silence.
+		{0.11, 11},
+		{0.42, 42},
+		{0.5, 50},
+		{0.99, 99},
 		// Out of range in either direction is clamped, never wrapped.
 		{-0.2, 0},
 		{130, 100},
@@ -1524,11 +1529,12 @@ func TestMusicVolumeScaleMatchesMusicAssistant(t *testing.T) {
 	}
 
 	// The write side is the exact inverse of the read side, so a level the
-	// browser sets is the level it reads back on the next poll.
-	for _, percent := range []int{0, 11, 37, 42, 50, 100} {
-		fraction := float64(percent) / 100
-		if back := maVolumePercent(fraction); back != percent {
-			t.Errorf("volume %d goes upstream as %v, which reads back as %d", percent, fraction, back)
+	// browser sets is the level it reads back on the next poll - and the value
+	// that goes upstream is a whole percent, never a fraction of one.
+	for _, percent := range []int{0, 1, 11, 37, 42, 50, 100} {
+		sent := float64(percent)
+		if back := maVolumePercent(sent); back != percent {
+			t.Errorf("volume %d goes upstream as %v, which reads back as %d", percent, sent, back)
 		}
 	}
 }
