@@ -64,13 +64,14 @@ const (
 	musicBadOrigin     = "request must come from the app"
 	musicBadSession    = "music is not available for this session"
 	musicBadPlayer     = "that music player is not available"
-	musicBadURI        = "uri must name a library playlist or artist"
+	musicBadURI        = "uri must name a library playlist, album or artist"
 	musicBadVolume     = "volume must be between 0 and 100"
 	musicBadAction     = "action must be play, pause, next or previous"
 	musicBadLimit      = "limit must be between 1 and 200"
 	musicBadOffset     = "offset is out of range"
 	musicBadSearch     = "search is too long"
 	musicBadFavorites  = "favorites must be true or false"
+	musicBadSort       = "sort must be title, added, played or random"
 	musicNeedOne       = "send either an action or a volume"
 	musicTooLarge      = "music command is too large"
 	musicBadType       = "content-type must be application/json"
@@ -89,6 +90,18 @@ var musicQueueCommands = map[string]string{
 	"pause":    "player_queues/pause",
 	"next":     "player_queues/next",
 	"previous": "player_queues/previous",
+}
+
+// musicSortFields binds each sort a family screen may ask for to the order_by
+// field Music Assistant's library listings accept. The map is fixed for the
+// same reason the queue command map is: a query string cannot name an upstream
+// column that was never offered, and a sort the upstream stops accepting fails
+// here with a clear message rather than answering in an order nobody chose.
+var musicSortFields = map[string]string{
+	"title":  "sort_name",
+	"added":  "timestamp_added",
+	"played": "play_count",
+	"random": "random",
 }
 
 // musicLibraryID is one Music Assistant library item id: a single path segment
@@ -219,13 +232,18 @@ func (h *MusicHandler) begin(w http.ResponseWriter, r *http.Request) (*musicSess
 	return &musicSession{server: server, client: client}, true
 }
 
-// musicLibraryItem is one playlist or artist as the browser sees it: enough to
-// label it and start it, nothing that identifies the upstream account.
+// musicLibraryItem is one playlist, album or artist as the browser sees it:
+// enough to label it and start it, nothing that identifies the upstream account.
 type musicLibraryItem struct {
 	URI      string `json:"uri"`
 	Name     string `json:"name"`
 	Favorite bool   `json:"favorite"`
 	Artwork  string `json:"artwork"`
+	// Year and Artists answer only for albums, where Music Assistant has them,
+	// and are what gives an album card its second line. They are left out of
+	// the response for playlists and artists rather than sent as blanks.
+	Year    int      `json:"year,omitempty"`
+	Artists []string `json:"artists,omitempty"`
 }
 
 // musicPlayerRef is one speaker a session may select.
@@ -238,8 +256,22 @@ type musicPlayerRef struct {
 
 type musicLibraryResponse struct {
 	Playlists []musicLibraryItem `json:"playlists"`
+	Albums    []musicLibraryItem `json:"albums"`
 	Artists   []musicLibraryItem `json:"artists"`
 	Players   []musicPlayerRef   `json:"players"`
+	// Totals is how many items each listing holds in all, which is what lets a
+	// screen head a section "24 items" and footer it "Showing 1-24 of 96"
+	// instead of only what the current page happens to hold.
+	Totals musicLibraryTotals `json:"totals"`
+}
+
+// musicLibraryTotals is the size of each library listing. A nil count means
+// Music Assistant did not answer that count, which a screen reads as "no total
+// to quote" rather than as a library that really is empty.
+type musicLibraryTotals struct {
+	Playlists *int `json:"playlists,omitempty"`
+	Albums    *int `json:"albums,omitempty"`
+	Artists   *int `json:"artists,omitempty"`
 }
 
 // musicNowPlaying is what a family screen shows for one player.
@@ -252,6 +284,11 @@ type musicNowPlaying struct {
 	State      string `json:"state"`
 	Volume     *int   `json:"volume"`
 	Available  bool   `json:"available"`
+	// Elapsed and Duration are whole seconds of the track the queue is on,
+	// which is what a progress bar needs. Both stay zero while nothing is
+	// loaded, so a screen can tell "just started" from "nothing playing".
+	Elapsed  int `json:"elapsed"`
+	Duration int `json:"duration"`
 }
 
 // musicCommandResponse confirms what was sent upstream. It never carries an
@@ -277,6 +314,17 @@ type maLibraryItem struct {
 	Metadata struct {
 		Images []maImage `json:"images"`
 	} `json:"metadata"`
+	// An album listing answers with the year it was released and the artists
+	// credited on it. Neither field appears on a playlist or artist listing, so
+	// both stay at their zero value there.
+	Year    int           `json:"year"`
+	Artists []maArtistRef `json:"artists"`
+}
+
+// maArtistRef is one artist credited on a library item. Only the name is read:
+// the ids and URIs are of no use to a card that already has a name to print.
+type maArtistRef struct {
+	Name string `json:"name"`
 }
 
 // maImage is one Music Assistant picture reference. Music Assistant has
@@ -341,9 +389,10 @@ func pickThumb(images []maImage) maImage {
 	return first
 }
 
-// maPlayer mirrors players/get. Availability and volume are pointers because
-// older Music Assistant builds omit them, and "unknown" must not read as
-// "off". Volume arrives as a JSON number, so a float keeps 0.42 valid.
+// maPlayer mirrors the player object Music Assistant answers players/get and
+// players/all with. Availability and volume are pointers because older Music
+// Assistant builds omit them, and "unknown" must not read as "off". Volume
+// arrives as a JSON number, so a float keeps 0.42 valid.
 type maPlayer struct {
 	PlayerID    string   `json:"player_id"`
 	Name        string   `json:"name"`
@@ -394,16 +443,49 @@ func maVolumePercent(level float64) int {
 type maQueue struct {
 	QueueID     string       `json:"queue_id"`
 	State       string       `json:"state"`
+	ElapsedTime float64      `json:"elapsed_time"`
 	CurrentItem *maQueueItem `json:"current_item"`
 }
 
+// maQueueItem is the track a queue is on. Music Assistant answers the queue
+// item with its own display name, length and picture, and carries the full
+// track one level down under media_item - where the artist is a list of
+// credited names rather than the single string the queue item shows.
 type maQueueItem struct {
-	Image maImage `json:"image"`
-	Media struct {
-		Name   string  `json:"name"`
-		Artist string  `json:"artist"`
-		Image  maImage `json:"image"`
-	} `json:"media"`
+	Name     string  `json:"name"`
+	Duration float64 `json:"duration"`
+	Image    maImage `json:"image"`
+	Media    struct {
+		Name    string `json:"name"`
+		Artists []struct {
+			Name string `json:"name"`
+		} `json:"artists"`
+		Metadata struct {
+			Images []maImage `json:"images"`
+		} `json:"metadata"`
+	} `json:"media_item"`
+}
+
+// title prefers the track's own name and falls back to the queue item's
+// display name, which Music Assistant formats as "Artist - Title" when it has
+// no full track to show. A screen would rather print that than nothing.
+func (i *maQueueItem) title() string {
+	if name := strings.TrimSpace(i.Media.Name); name != "" {
+		return name
+	}
+	return strings.TrimSpace(i.Name)
+}
+
+// artist joins the credited artists the way a now-playing line reads them.
+// A single-name credit needs no separator at all.
+func (i *maQueueItem) artist() string {
+	names := make([]string, 0, len(i.Media.Artists))
+	for _, artist := range i.Media.Artists {
+		if name := strings.TrimSpace(artist.Name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, ", ")
 }
 
 // musicListQuery is the bounded library search a browser may ask for.
@@ -412,12 +494,16 @@ type musicListQuery struct {
 	limit     int
 	offset    int
 	favorites bool
+	// sort is the upstream order_by field, already resolved from the name the
+	// browser sent, and empty when the browser expressed no preference.
+	sort string
 }
 
-// GetLibrary answers the family screens with playlists, artists and the
-// speakers they may pick. Two fixed upstream commands fetch the library and
-// the player list comes from the speakers the family allowed on its own
-// server, annotated best-effort; the three reads run concurrently.
+// GetLibrary answers the family screens with playlists, albums, artists, the
+// speakers they may pick and how many items each listing holds in all. Three
+// fixed upstream commands fetch the library, the player list comes from the
+// speakers the family allowed on its own server annotated best-effort, and
+// three more count commands size each listing; every read runs concurrently.
 func (h *MusicHandler) GetLibrary(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.begin(w, r)
 	if !ok {
@@ -431,19 +517,26 @@ func (h *MusicHandler) GetLibrary(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), musicRequestTimeout)
 	defer cancel()
 
-	// The library is three independent upstream reads. Fanning them out keeps
+	// The library is several independent upstream reads. Fanning them out keeps
 	// one reload inside the two-second budget AC13 asks for even when Music
 	// Assistant answers slowly; walked one by one, every round trip would add
 	// itself to the wait before a screen can show anything.
 	var (
 		playlists []musicLibraryItem
+		albums    []musicLibraryItem
 		artists   []musicLibraryItem
 		players   []musicPlayerRef
+		totals    musicLibraryTotals
 	)
 	group, gctx := errgroup.WithContext(ctx)
 	group.Go(func() error {
 		var err error
 		playlists, err = h.libraryItems(gctx, session, "music/playlists/library_items", query)
+		return err
+	})
+	group.Go(func() error {
+		var err error
+		albums, err = h.libraryItems(gctx, session, "music/albums/library_items", query)
 		return err
 	})
 	group.Go(func() error {
@@ -455,6 +548,22 @@ func (h *MusicHandler) GetLibrary(w http.ResponseWriter, r *http.Request) {
 		players = h.availablePlayers(gctx, session)
 		return nil
 	})
+	// The three counts ride along in the same fan-out but answer for
+	// themselves: a screen that cannot show a total still has the page it
+	// fetched, so a count that fails upstream is left out of the response
+	// rather than failing the library with it.
+	group.Go(func() error {
+		totals.Playlists = h.libraryCount(gctx, session, "music/playlists/count", query.favorites)
+		return nil
+	})
+	group.Go(func() error {
+		totals.Albums = h.libraryCount(gctx, session, "music/albums/count", query.favorites)
+		return nil
+	})
+	group.Go(func() error {
+		totals.Artists = h.libraryCount(gctx, session, "music/artists/count", query.favorites)
+		return nil
+	})
 	if err := group.Wait(); err != nil {
 		writeError(w, http.StatusServiceUnavailable, musicUpstreamDown)
 		return
@@ -462,8 +571,10 @@ func (h *MusicHandler) GetLibrary(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, musicLibraryResponse{
 		Playlists: playlists,
+		Albums:    albums,
 		Artists:   artists,
 		Players:   players,
+		Totals:    totals,
 	})
 }
 
@@ -503,6 +614,14 @@ func (h *MusicHandler) libraryQuery(w http.ResponseWriter, r *http.Request) (mus
 		}
 		query.favorites = favorites
 	}
+	if raw := strings.ToLower(strings.TrimSpace(values.Get("sort"))); raw != "" {
+		field, known := musicSortFields[raw]
+		if !known {
+			writeError(w, http.StatusBadRequest, musicBadSort)
+			return query, false
+		}
+		query.sort = field
+	}
 
 	return query, true
 }
@@ -516,13 +635,19 @@ func (h *MusicHandler) libraryItems(ctx context.Context, session *musicSession, 
 		"limit":  query.limit,
 		"offset": query.offset,
 	}
-	// library_items already means "the whole library" when favorites_only is
-	// absent, so an explicit false is a filter Music Assistant has to answer
+	// library_items already means "the whole library" when the favorite filter
+	// is absent, so an explicit false is a filter Music Assistant has to answer
 	// rather than a default it can ignore. The flag is only sent when the
 	// session actually asked for starred items, which keeps the browse listing
-	// the smallest command that means "everything".
+	// the smallest command that means "everything". The argument's name matters
+	// as much as its value here: the upstream takes unknown keyword arguments
+	// quietly, so a filter under a name it does not read answers with the
+	// unfiltered listing rather than an error.
 	if query.favorites {
-		args["favorites_only"] = true
+		args["favorite"] = true
+	}
+	if query.sort != "" {
+		args["order_by"] = query.sort
 	}
 	if err := session.client.Call(ctx, command, args, &upstream); err != nil {
 		return nil, err
@@ -545,40 +670,84 @@ func (h *MusicHandler) libraryItems(ctx context.Context, session *musicSession, 
 			Name:     name,
 			Favorite: item.Favorite,
 			Artwork:  itemArtwork(session.client.Origin(), item),
+			Year:     item.Year,
+			Artists:  artistNames(item.Artists),
 		})
 	}
 	return items, nil
 }
 
-// availablePlayers reports the family's allowed speakers, default first.
-// Names and availability come from players/get on a best-effort basis: a
-// speaker that cannot be reached is still listed, greyed out, rather than
-// failing the whole library. The lookups run in parallel so one asleep
-// speaker cannot serialise behind another and push the library reload past
-// its latency budget.
-func (h *MusicHandler) availablePlayers(ctx context.Context, session *musicSession) []musicPlayerRef {
-	players := make([]musicPlayerRef, len(session.server.Players))
-	var group errgroup.Group
-	for i, allowed := range session.server.Players {
-		group.Go(func() error {
-			ref := musicPlayerRef{ID: allowed.PlayerID, Name: allowed.Name, Default: allowed.IsDefault}
-			if ref.Name == "" {
-				ref.Name = allowed.PlayerID
-			}
-
-			var upstream maPlayer
-			if err := session.client.Call(ctx, "players/get", map[string]any{"player_id": allowed.PlayerID}, &upstream); err == nil {
-				ref.Available = upstream.available()
-				if name := clip(strings.TrimSpace(upstream.Name), musicMaxNameLen); name != "" {
-					ref.Name = name
-				}
-			}
-
-			players[i] = ref
-			return nil
-		})
+// artistNames keeps the credited names an album card prints as its second
+// line. Blank entries are dropped and every name gets the same ceiling as any
+// other upstream string, so a listing cannot smuggle an oversized value into a
+// response. A listing with no usable credit returns nil rather than an empty
+// slice, which is what leaves the field out of the JSON entirely.
+func artistNames(upstream []maArtistRef) []string {
+	names := make([]string, 0, len(upstream))
+	for _, artist := range upstream {
+		if name := clip(strings.TrimSpace(artist.Name), musicMaxNameLen); name != "" {
+			names = append(names, name)
+		}
 	}
-	_ = group.Wait()
+	if len(names) == 0 {
+		return nil
+	}
+	return names
+}
+
+// libraryCount asks one listing how many items it holds in all. The count
+// command spells its favorite filter favorite_only, which is not the name the
+// listing command uses for the same filter, and it takes no search argument at
+// all: a total can only ever describe the whole library, so a screen stops
+// quoting one the moment the family starts searching.
+func (h *MusicHandler) libraryCount(ctx context.Context, session *musicSession, command string, favorites bool) *int {
+	args := map[string]any{}
+	if favorites {
+		args["favorite_only"] = true
+	}
+	var upstream int
+	if err := session.client.Call(ctx, command, args, &upstream); err != nil || upstream < 0 {
+		return nil
+	}
+	return &upstream
+}
+
+// availablePlayers reports the family's allowed speakers, default first. Names
+// and availability come from one players/all listing, matched to the speakers
+// this family is allowed to use. The listing is best-effort: a speaker it does
+// not mention, or a listing that fails outright, is still listed and greyed out
+// rather than failing the whole library. One listing costs the reload a single
+// round trip however many speakers the family allows, where looking each speaker
+// up on its own added one call per speaker and made an asleep one make other
+// screens wait for it.
+func (h *MusicHandler) availablePlayers(ctx context.Context, session *musicSession) []musicPlayerRef {
+	var upstream []maPlayer
+	// A failed listing leaves the slice empty, which reads as "no speaker
+	// answered" and greys every one of them out.
+	if err := session.client.Call(ctx, "players/all", nil, &upstream); err != nil {
+		upstream = nil
+	}
+	known := make(map[string]maPlayer, len(upstream))
+	for _, player := range upstream {
+		if id := strings.TrimSpace(player.PlayerID); id != "" {
+			known[id] = player
+		}
+	}
+
+	players := make([]musicPlayerRef, 0, len(session.server.Players))
+	for _, allowed := range session.server.Players {
+		ref := musicPlayerRef{ID: allowed.PlayerID, Name: allowed.Name, Default: allowed.IsDefault}
+		if found, listed := known[allowed.PlayerID]; listed {
+			ref.Available = found.available()
+			if name := clip(strings.TrimSpace(found.Name), musicMaxNameLen); name != "" {
+				ref.Name = name
+			}
+		}
+		if ref.Name == "" {
+			ref.Name = allowed.PlayerID
+		}
+		players = append(players, ref)
+	}
 	return players
 }
 
@@ -619,14 +788,17 @@ func (h *MusicHandler) GetNowPlaying(w http.ResponseWriter, r *http.Request) {
 
 	// A queue command that fails here means the speaker has nothing queued:
 	// the player itself already answered, so this is an idle screen rather
-	// than an outage.
+	// than an outage. The command is keyed by player_id: a queue id is the
+	// same string today, but the command rejects anything else, and a wrong
+	// name here reads as a silent idle speaker rather than an error.
 	var queue maQueue
-	if err := session.client.Call(ctx, "player_queues/get_active_queue", map[string]any{"queue_id": playerID}, &queue); err == nil {
+	if err := session.client.Call(ctx, "player_queues/get_active_queue", map[string]any{"player_id": playerID}, &queue); err == nil {
 		now.State = normalizePlaybackState(queue.State)
 		if item := queue.CurrentItem; item != nil {
-			now.Track = clip(strings.TrimSpace(item.Media.Name), musicMaxNameLen)
-			now.Artist = clip(strings.TrimSpace(item.Media.Artist), musicMaxNameLen)
+			now.Track = clip(item.title(), musicMaxNameLen)
+			now.Artist = clip(item.artist(), musicMaxNameLen)
 			now.Artwork = queueArtwork(session.client.Origin(), *item)
+			now.Elapsed, now.Duration = musicProgress(queue.ElapsedTime, item.Duration)
 		}
 	}
 
@@ -645,9 +817,33 @@ func normalizePlaybackState(raw string) string {
 	}
 }
 
-// PostPlay starts a library playlist or artist on an allowlisted speaker. The
-// upstream command is fixed to player_queues/play_media; the browser supplies
-// only a library URI and, optionally, which allowlisted speaker should play it.
+// musicProgress turns the queue's running clock and the current track's length
+// into the whole seconds a progress bar works in. Music Assistant keeps
+// counting a little past the end of a track, so a clock that has run past the
+// length is pulled back to it; a length of zero means nothing is loaded, and
+// then the bar stays empty rather than dividing by nothing.
+func musicProgress(elapsed, duration float64) (int, int) {
+	total := int(duration)
+	if total < 0 {
+		total = 0
+	}
+	if total == 0 {
+		return 0, 0
+	}
+	run := int(elapsed)
+	if run < 0 {
+		run = 0
+	}
+	if run > total {
+		run = total
+	}
+	return run, total
+}
+
+// PostPlay starts a library playlist, album or artist on an allowlisted
+// speaker. The upstream command is fixed to player_queues/play_media; the
+// browser supplies only a library URI and, optionally, which allowlisted
+// speaker should play it.
 func (h *MusicHandler) PostPlay(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.begin(w, r)
 	if !ok {
@@ -772,10 +968,13 @@ func (h *MusicHandler) selectedPlayer(w http.ResponseWriter, server *service.Mus
 	return "", false
 }
 
-// libraryMediaURI accepts only a Music Assistant library playlist or artist.
-// Remote URLs are rejected outright: a family screen must not be pointed at
-// whatever stream a text box picked up, and only the household library is
-// allowed to reach play_media.
+// libraryMediaURI accepts only a Music Assistant library playlist, album or
+// artist - exactly the three collections the page lists, so every card's play
+// button is accepted. Remote URLs are rejected outright: a family screen must
+// not be pointed at whatever stream a text box picked up, and only the
+// household library is allowed to reach play_media. The three names are also
+// what Music Assistant puts in the uris it emits for its own library items,
+// so an album uri is a form its play_media already resolves.
 func (h *MusicHandler) libraryMediaURI(w http.ResponseWriter, raw string) (string, bool) {
 	trimmed := strings.TrimSpace(raw)
 	parsed, err := url.Parse(trimmed)
@@ -787,7 +986,7 @@ func (h *MusicHandler) libraryMediaURI(w http.ResponseWriter, raw string) (strin
 	}
 
 	kind := strings.ToLower(parsed.Host)
-	if kind != "playlist" && kind != "artist" {
+	if kind != "playlist" && kind != "album" && kind != "artist" {
 		writeError(w, http.StatusBadRequest, musicBadURI)
 		return "", false
 	}
@@ -939,13 +1138,14 @@ func itemArtwork(origin string, item maLibraryItem) string {
 	return artworkURL(origin, pickThumb(item.Metadata.Images))
 }
 
-// queueArtwork is the now-playing picture: the queue item's own image, or
-// the track's, whichever one Music Assistant filled in.
+// queueArtwork is the now-playing picture: the queue item's own image first,
+// then the thumbnail the full track under media_item carries, whichever one
+// Music Assistant filled in.
 func queueArtwork(origin string, item maQueueItem) string {
 	if artwork := artworkURL(origin, item.Image); artwork != "" {
 		return artwork
 	}
-	return artworkURL(origin, item.Media.Image)
+	return artworkURL(origin, pickThumb(item.Media.Metadata.Images))
 }
 
 // artworkURL turns one Music Assistant image reference into a URL the
