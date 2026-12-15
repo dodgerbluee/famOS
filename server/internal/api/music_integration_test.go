@@ -126,6 +126,34 @@ func TestMusicIntegrationServersAreScopedToTheUsersFamily(t *testing.T) {
 	}
 }
 
+// The settings screen maps over whatever the list returns, so an empty family
+// must get an empty array: a nil Go slice would marshal to null and the page
+// would die on 'null is not an object (evaluating 'e.map')'.
+func TestMusicIntegrationEmptyListsAreArraysNotNothing(t *testing.T) {
+	database := musicTestDB(t)
+	router := musicIntegrationRouter(t, database)
+	quiet := &auth.UserInfo{MemberID: musicParentID, FamilyID: musicFamilyID, Role: "admin"}
+
+	rec := musicIntegrationRequest(t, router, http.MethodGet, "/api/music/servers", nil, quiet)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := strings.TrimSpace(rec.Body.String()); got != "[]" {
+		t.Fatalf("a family with no servers must get an empty array, got %s", got)
+	}
+
+	// A fresh server has no speakers yet; its player list must be an array too,
+	// because the edit form maps over it.
+	rec = musicIntegrationRequest(t, router, http.MethodPost, "/api/music/servers",
+		map[string]string{"name": "Bare server", "url": "http://ma.example:8091", "token": musicTestToken}, quiet)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"players":[]`) {
+		t.Fatalf("a server with no players must report an empty array, got %s", rec.Body.String())
+	}
+}
+
 func TestMusicIntegrationServerLifecycle(t *testing.T) {
 	database := musicTestDB(t)
 	svc := service.NewMusicService(database)
