@@ -254,7 +254,7 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 				"image": map[string]any{"type": "thumb", "path": "https://art.example.test/artist/11.jpg",
 					"provider": "library", "remotely_accessible": true}},
 		}, call)
-	case "players/list":
+	case "players/all":
 		return []map[string]any{
 			{"player_id": musicPlayerLivingRoom, "name": "Living Room Speaker",
 				"available": true, "power": true, "volume_level": 0.42, "platform": "sonos"},

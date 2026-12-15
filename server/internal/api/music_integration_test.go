@@ -276,7 +276,10 @@ func TestMusicIntegrationTestConnectionReturnsPlayers(t *testing.T) {
 	if result.Players[2].Available {
 		t.Fatalf("the unavailable patio speaker = %+v, want available=false", result.Players[2])
 	}
-	musicWantCommands(t, fixture, musicCall("players/list", map[string]any{}))
+	// players/all is the name Music Assistant registers for the player listing,
+	// and it refuses any other name with HTTP 400. This assertion is the guard
+	// against guessing a command that does not exist.
+	musicWantCommands(t, fixture, musicCall("players/all", map[string]any{}))
 
 	// Testing a saved server works the same way, using the stored credentials.
 	fixture.reset()
@@ -290,7 +293,7 @@ func TestMusicIntegrationTestConnectionReturnsPlayers(t *testing.T) {
 	if !result.OK || len(result.Players) != 3 {
 		t.Fatalf("test saved result = %+v", result)
 	}
-	musicWantCommands(t, fixture, musicCall("players/list", map[string]any{}))
+	musicWantCommands(t, fixture, musicCall("players/all", map[string]any{}))
 }
 
 func TestMusicIntegrationTestConnectionReportsFriendlyErrors(t *testing.T) {
@@ -325,6 +328,20 @@ func TestMusicIntegrationTestConnectionReportsFriendlyErrors(t *testing.T) {
 	}
 	if result.OK || result.Message != "an access key is required" {
 		t.Fatalf("result = %+v, want the missing-key message", result)
+	}
+
+	// A server that answers and refuses the command is a different fault from a
+	// server that never answers at all, and the line has to tell them apart:
+	// this is what a wrong Music Assistant address, or a command Music Assistant
+	// does not register, looks like in the form.
+	fixture.failWith(http.StatusBadRequest)
+	rec = musicIntegrationRequest(t, router, http.MethodPost, "/api/music/servers/test",
+		map[string]string{"url": fixture.server.URL, "token": musicTestToken}, user)
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.OK || result.Message != "the server is not answering like Music Assistant" {
+		t.Fatalf("result = %+v, want the refused-request message", result)
 	}
 }
 
