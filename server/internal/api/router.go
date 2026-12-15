@@ -109,6 +109,8 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	familyBoardHandler := &FamilyBoardHandler{db: database, hub: hub, loc: loc, calendar: svc.Calendar}
 	uploadsHandler := NewUploadsHandler(filepath.Dir(cfg.DatabasePath))
 	immichHandler := NewImmichHandler(service.NewImmichService(database))
+	musicSvc := service.NewMusicService(database)
+	musicIntegrationHandler := NewMusicIntegrationHandler(musicSvc)
 	oauthReg := oauth.NewRegistry(database, cfg)
 	oauthReg.Load()
 	oauthHandler := NewOAuthHandler(database, cfg, svc.Vikunja, oauthReg)
@@ -158,7 +160,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		// additionally require music.control inside the handler's own routes,
 		// which keeps a read-only session (a kid by default) from starting
 		// playback or changing the volume.
-		r.With(auth.RequirePermission("music.view")).Route("/api/music", NewMusicHandler(cfg).Routes)
+		r.With(auth.RequirePermission("music.view")).Route("/api/music", NewMusicHandler(musicSvc, cfg).Routes)
 
 		r.Get("/api/health", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -331,6 +333,21 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequirePermission("settings.edit")).Delete("/api/immich/sources/{id}", immichHandler.DeleteSource)
 		r.With(auth.RequirePermission("settings.edit")).Post("/api/immich/sources/test", immichHandler.TestConfig)
 		r.With(auth.RequirePermission("settings.edit")).Post("/api/immich/sources/{id}/test", immichHandler.TestSource)
+
+		// Music Assistant integration (Settings > Integrations > Music): per-family
+		// servers and the speaker allowlist. Registered on the same /api/music
+		// prefix as the playback routes but behind settings.edit; the sub-paths
+		// (/servers...) never collide with the playback paths (library, now-playing,
+		// play, control), so they are listed as full paths rather than a second
+		// Mount on /api/music, which chi rejects.
+		musicSettings := auth.RequirePermission("settings.edit")
+		r.With(musicSettings).Get("/api/music/servers", musicIntegrationHandler.ListServers)
+		r.With(musicSettings).Post("/api/music/servers", musicIntegrationHandler.CreateServer)
+		r.With(musicSettings).Put("/api/music/servers/{id}", musicIntegrationHandler.UpdateServer)
+		r.With(musicSettings).Delete("/api/music/servers/{id}", musicIntegrationHandler.DeleteServer)
+		r.With(musicSettings).Post("/api/music/servers/test", musicIntegrationHandler.TestConfig)
+		r.With(musicSettings).Post("/api/music/servers/{id}/test", musicIntegrationHandler.TestServer)
+		r.With(musicSettings).Post("/api/music/servers/{id}/players", musicIntegrationHandler.SetPlayers)
 
 		r.With(auth.RequirePermission("settings.edit")).Get("/api/admin/oauth-providers", oauthAdminHandler.List)
 		r.With(auth.RequirePermission("settings.edit")).Post("/api/admin/oauth-providers", oauthAdminHandler.Create)

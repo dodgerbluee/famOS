@@ -305,7 +305,10 @@ export function musicNowPlayingLabel(view: MusicView): string {
   if (track || view.playing) {
     return `${track || 'Unknown track'}${artist ? ` — ${artist}` : ''}`;
   }
-  return `Nothing is playing on the ${view.selectedPlayerName || 'living room'}`;
+  // The speaker's own name is shown as Music Assistant knows it - a name
+  // like 'Kitchen Speaker' already says where it lives, and prefixing 'the'
+  // reads wrong in front of a proper name.
+  return `Nothing is playing on ${view.selectedPlayerName || 'your speaker'}`;
 }
 
 /** The slider always needs a number; an unknown level parks it at the minimum. */

@@ -263,7 +263,7 @@ test('the rendered now-playing label never shows a stale speaker track', () => {
   assert.equal(kitchen.nowPlaying, null);
   const label = musicNowPlayingLabel(kitchen);
   assert.doesNotMatch(label, /Bellitane|Hania Rani/);
-  assert.equal(label, 'Nothing is playing on the Kitchen');
+  assert.equal(label, 'Nothing is playing on Kitchen');
 
   // A playing queue with no track name still reads as playing, and a payload
   // without an artist omits the dash.
@@ -274,7 +274,7 @@ test('the rendered now-playing label never shows a stale speaker track', () => {
   );
   assert.equal(
     musicNowPlayingLabel(viewFor({ library: { ...LIBRARY, players: [] }, favorites: null, nowPlaying: null })),
-    'Nothing is playing on the living room',
+    'Nothing is playing on your speaker',
   );
 });
 
@@ -643,7 +643,7 @@ test('AC16: the shipped Lovelace view drives the same default speaker', () => {
   const quoted = parseLovelaceView(docs.match(/```yaml\n([\s\S]*?)```/)[1]);
   assert.deepEqual(quoted.cards, view.cards, 'the documented snippet and the shipped view must not drift');
   assert.equal(quoted.type, view.type);
-  assert.match(docs, /both the\s+environment variable and this card's entity have to change/);
+  assert.match(docs, /both\s+the default speaker in Settings and this card's entity have to change/);
   // And the docs promise the two dashboards agree about the speaker.
   assert.match(docs, /agree about what the living room speaker is doing/);
   // The custom web page is the other half of AC16 and stays documented.
@@ -702,11 +702,23 @@ test('the music page renders the library, favorites and a persistent player', ()
   assert.match(page, /staleTime: MUSIC_LIBRARY_CACHE_MS/);
   assert.match(page, /refetchInterval: MUSIC_STATUS_POLL_MS/);
   assert.match(page, /aria-label="Now playing"/);
-  assert.match(page, /sticky bottom-0/);
+  // The page itself does not scroll: it is pinned to the viewport height and
+  // the active library view owns the rest of it, scrolling inside, so the
+  // now-playing bar keeps its place at the bottom without being sticky.
+  assert.match(page, /md:h-full md:min-h-0/);
+  assert.match(page, /min-h-0 flex-1 flex-col md:overflow-y-auto/);
+  assert.doesNotMatch(page, /sticky bottom-0/);
+  // The three views are switched with segmented tab buttons, the way the
+  // homelab page switches its widget filters, rather than stacked.
+  assert.match(page, /role="group"/);
+  assert.match(page, /aria-pressed=\{section === entry\.id\}/);
+  // Poster cards carry the picture, five to a row on a wide screen.
+  assert.match(page, /aspect-square/);
+  assert.match(page, /xl:grid-cols-5/);
   assert.match(page, /aria-label=\{view\.playing \? 'Pause' : 'Play'\}/);
   assert.match(page, /aria-label="Previous"/);
   assert.match(page, /aria-label="Next"/);
-  assert.match(page, /aria-label=\{`Volume for the \$\{speakerName\}`\}/);
+  assert.match(page, /aria-label=\{`Volume for \$\{speakerName\}`\}/);
   assert.match(page, /window\.addEventListener\('offline', sync\)/);
   // The bar renders from the filtered payload and the derived label, never
   // from the raw fetch, and favorites come from the server's own listing.
@@ -843,10 +855,10 @@ test('unavailable music explains itself and never reaches Music Assistant direct
   assert.match(docs, /root-relative artwork paths\s+to the Music Assistant origin/);
 });
 
-test('the deployment forwards the music settings into the container', () => {
-  // A setting the api service does not name never reaches the process that
-  // reads it, so the compose file has to carry the whole block: the docs tell
-  // an operator to fill a deployment .env and expect music to come up.
+test('the deployment only forwards the dev-origins switch for music', () => {
+  // Music servers are configured per family in Settings > Integrations >
+  // Music, not in the environment, so the compose file must not carry the
+  // old per-deployment block - only the development-only origin opt-in.
   const compose = sourceOf('../../docker-compose.yml');
   const apiService = compose.match(/^  api:\n([\s\S]*?)(?=\n  \w)/m)[1];
   for (const name of [
@@ -856,18 +868,15 @@ test('the deployment forwards the music settings into the container', () => {
     'MUSIC_ASSISTANT_KIOSK_ID',
     'MUSIC_ASSISTANT_PLAYER_ID',
     'MUSIC_ASSISTANT_ALLOWED_PLAYERS',
-    'MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS',
   ]) {
-    assert.match(apiService, new RegExp(`- ${name}=\\$\\{${name}:-[^}]*\\}$`, 'm'));
+    assert.doesNotMatch(apiService, new RegExp(`- ${name}=`));
   }
-  // Music Assistant runs on the host in the documented setup, so the address
-  // defaults to the host gateway like Frigate and Home Assistant do, and an
-  // empty token is what keeps music switched off rather than half-configured.
-  assert.match(apiService, /- MUSIC_ASSISTANT_URL=\$\{MUSIC_ASSISTANT_URL:-http:\/\/host\.docker\.internal:8095\}/);
-  assert.match(apiService, /- MUSIC_ASSISTANT_TOKEN=\$\{MUSIC_ASSISTANT_TOKEN:-\}/);
-  // The same variables are documented and offered in .env.example.
+  assert.match(apiService, /- MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS=\$\{MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS:-false\}/);
+  // The server config no longer reads the removed variables either.
+  assert.doesNotMatch(sourceOf('../../server/internal/config/config.go'), /MUSIC_ASSISTANT_URL|MUSIC_ASSISTANT_TOKEN/);
+  // .env.example and the docs both point at the Settings page instead.
   const env = sourceOf('../../.env.example');
-  assert.match(env, /MUSIC_ASSISTANT_URL/);
-  assert.match(env, /MUSIC_ASSISTANT_TOKEN/);
-  assert.match(sourceOf('../../docs/music-assistant.md'), /forwards those variables into the container/);
+  assert.doesNotMatch(env, /MUSIC_ASSISTANT_URL/);
+  assert.match(env, /Settings > Integrations > Music/);
+  assert.match(sourceOf('../../docs/music-assistant.md'), /Settings > Integrations > Music/);
 });

@@ -34,16 +34,16 @@ type Config struct {
 	HAToken string
 
 	// Music Assistant
-	MusicAssistantURL             string
-	MusicAssistantToken           string
-	MusicAssistantFamilyID        string
-	MusicAssistantKioskID         string
-	MusicAssistantPlayerID        string
-	MusicAssistantAllowedPlayers  []string
+	//
+	// The server URL, access key, owning family and allowed speakers are no
+	// longer environment constants: each family configures them from Settings >
+	// Integrations > Music, stored per family in the database.
+	//
 	// MusicAssistantAllowDevOrigins additionally trusts the local Vite/dev
 	// frontends for browser-originated Music Assistant calls. Production
 	// deployments keep it false so only FrontendURL and same-origin requests
-	// are accepted.
+	// are accepted. It stays an environment switch because it is a property of
+	// the deployment, not of any one family's music.
 	MusicAssistantAllowDevOrigins bool
 
 	// Weather
@@ -93,12 +93,6 @@ func Load() *Config {
 		HAURL:   envStr("HA_URL", "http://localhost:8123"),
 		HAToken: envStr("HA_TOKEN", ""),
 
-		MusicAssistantURL:             envStr("MUSIC_ASSISTANT_URL", "http://localhost:8095"),
-		MusicAssistantToken:           envStr("MUSIC_ASSISTANT_TOKEN", ""),
-		MusicAssistantFamilyID:        envStr("MUSIC_ASSISTANT_FAMILY_ID", ""),
-		MusicAssistantKioskID:         envStr("MUSIC_ASSISTANT_KIOSK_ID", ""),
-		MusicAssistantPlayerID:        envStr("MUSIC_ASSISTANT_PLAYER_ID", ""),
-		MusicAssistantAllowedPlayers:  envList("MUSIC_ASSISTANT_ALLOWED_PLAYERS"),
 		MusicAssistantAllowDevOrigins: envBool("MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS", false),
 
 		LocationLat: envFloat("LOCATION_LAT", 0),
@@ -180,26 +174,6 @@ func envBool(key string, fallback bool) bool {
 	default:
 		return true
 	}
-}
-
-// envList reads a comma-separated list, trimming entries and dropping blanks.
-// An unset or empty variable yields no entries.
-func envList(key string) []string {
-	raw := strings.TrimSpace(os.Getenv(key))
-	if raw == "" {
-		return nil
-	}
-	parts := strings.Split(raw, ",")
-	items := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if trimmed := strings.TrimSpace(part); trimmed != "" {
-			items = append(items, trimmed)
-		}
-	}
-	if len(items) == 0 {
-		return nil
-	}
-	return items
 }
 
 func envTimezone(key, fallback string) string {

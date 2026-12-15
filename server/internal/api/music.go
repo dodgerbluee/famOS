@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"mime"
@@ -46,6 +47,11 @@ const (
 	musicMaxURILen     = 512
 	musicMaxNameLen    = 200
 	musicMaxArtworkLen = 2048
+
+	// musicArtworkProxySize is the thumbnail size asked of Music Assistant's
+	// image proxy. It is one of the sizes that proxy accepts, and a grid of
+	// covers does not need more than this.
+	musicArtworkProxySize = 256
 )
 
 // Messages sent to the browser. They are deliberately generic: the upstream's
@@ -97,45 +103,37 @@ var musicLibraryID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$`)
 // developer's laptop happens to run a Vite server.
 var musicDevFrontends = []string{"http://localhost:5173", "http://localhost:3000"}
 
-// MusicHandler exposes the household's Music Assistant server to the family's
-// own sessions and to the one approved kitchen kiosk.
+// MusicHandler exposes a family's Music Assistant server to that family's own
+// sessions and kiosks. The target is no longer an environment constant: each
+// family configures its own server from Settings > Integrations > Music, and
+// every request resolves that family's enabled entry before Music Assistant
+// is touched. Reading the library and the now-playing card only needs
+// music.view, which also puts the dock entry on screen; starting playback and
+// changing the volume additionally need music.control, so a read-only session
+// (a kid by default) can browse but cannot touch the speakers.
 type MusicHandler struct {
-	client        *service.MusicAssistantClient
-	familyID      string
-	kioskMemberID string
-	defaultPlayer string
-	playerIDs     []string
-	frontends     []string
+	svc       *service.MusicService
+	frontends []string
 }
 
-// NewMusicHandler wires the routes to the prepared Music Assistant config. A
-// missing or unusable URL or token leaves the handler disabled: the routes
-// still answer, so the app can render a "music is off" state, but no command
-// is ever sent upstream and playback is refused.
-func NewMusicHandler(cfg *config.Config) *MusicHandler {
-	h := &MusicHandler{}
+// musicSession is one request's resolved view of the family's music: its
+// enabled Music Assistant entry and a client built from the stored URL and
+// token. Resolution happens per request, so a change made on the Settings
+// page takes effect on the next tap without restarting anything.
+type musicSession struct {
+	server *service.MusicServer
+	client *service.MusicAssistantClient
+}
+
+// NewMusicHandler wires the routes to the stored per-family configuration. A
+// family that has added no usable server - none at all, all disabled, or one
+// missing its token - gets a disabled experience: the routes still answer, so
+// the app can render a "music is off" state, but no command is ever sent
+// upstream and playback is refused.
+func NewMusicHandler(svc *service.MusicService, cfg *config.Config) *MusicHandler {
+	h := &MusicHandler{svc: svc}
 	if cfg == nil {
 		return h
-	}
-
-	h.familyID = strings.TrimSpace(cfg.MusicAssistantFamilyID)
-	h.kioskMemberID = strings.TrimSpace(cfg.MusicAssistantKioskID)
-	h.defaultPlayer = strings.TrimSpace(cfg.MusicAssistantPlayerID)
-
-	if client, err := service.NewMusicAssistantClient(cfg.MusicAssistantURL, cfg.MusicAssistantToken); err == nil {
-		h.client = client
-	}
-
-	// The living-room player is first and always implied; every other speaker
-	// is reachable only when a session asks for it by its exact id.
-	seen := make(map[string]bool, len(cfg.MusicAssistantAllowedPlayers)+1)
-	for _, id := range append([]string{h.defaultPlayer}, cfg.MusicAssistantAllowedPlayers...) {
-		id = strings.TrimSpace(id)
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		h.playerIDs = append(h.playerIDs, id)
 	}
 
 	// The dev frontends only join the allowlist when the deployment opts in,
@@ -154,12 +152,8 @@ func NewMusicHandler(cfg *config.Config) *MusicHandler {
 }
 
 // Routes mounts the music API under an already-authenticated router. Each
-// endpoint still checks the session against the configured family, and kiosks
-// against the one approved kitchen device, before Music Assistant is touched.
-// Reading the library and the now-playing card only needs music.view, which
-// also puts the dock entry on screen; starting playback and changing the
-// volume additionally need music.control, so a read-only session (a kid by
-// default) can browse but cannot touch the speakers.
+// endpoint still resolves the caller's family against its own configured
+// server before Music Assistant is touched.
 func (h *MusicHandler) Routes(r chi.Router) {
 	r.Use(h.requireHousehold)
 
@@ -170,12 +164,24 @@ func (h *MusicHandler) Routes(r chi.Router) {
 }
 
 // requireHousehold keeps the speaker behind the household: an ordinary user
-// session from the configured family, or the approved kitchen kiosk's own
-// kiosk session. Everything else - another family, another kiosk, a kiosk
-// presenting a user session - is refused without a single upstream command.
+// session, or a kiosk's own kiosk session. A kiosk device presenting an
+// ordinary user session is still a device, not a person, and only the kiosk
+// branch carries its identity. Which family owns a Music Assistant entry is
+// settled by the per-family lookup in begin, so household membership is now
+// "the session's family has a server", not a configured family id.
 func (h *MusicHandler) requireHousehold(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !h.sessionAllowed(r.Context()) {
+		user := auth.UserFromContext(r.Context())
+		if user == nil {
+			writeError(w, http.StatusForbidden, musicBadSession)
+			return
+		}
+		if user.SessionType == "kiosk" {
+			if user.Role != "kiosk" {
+				writeError(w, http.StatusForbidden, musicBadSession)
+				return
+			}
+		} else if user.SessionType != "user" || user.Role == "kiosk" {
 			writeError(w, http.StatusForbidden, musicBadSession)
 			return
 		}
@@ -183,27 +189,34 @@ func (h *MusicHandler) requireHousehold(next http.Handler) http.Handler {
 	})
 }
 
-func (h *MusicHandler) sessionAllowed(ctx context.Context) bool {
-	user := auth.UserFromContext(ctx)
-	if user == nil || h.familyID == "" || user.FamilyID != h.familyID {
-		return false
+// begin resolves the caller's family music target: the enabled server that
+// family added, and a client built from its stored URL and token. A family
+// that added no server (or disabled every entry, or saved one without its
+// key) gets the same "music is not configured" refusal the old missing
+// environment produced, and no command is ever sent upstream.
+func (h *MusicHandler) begin(w http.ResponseWriter, r *http.Request) (*musicSession, bool) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil {
+		writeError(w, http.StatusForbidden, musicBadSession)
+		return nil, false
 	}
-	if user.SessionType == "kiosk" {
-		return user.Role == "kiosk" && h.kioskMemberID != "" && user.MemberID == h.kioskMemberID
-	}
-	// A kiosk device presenting an ordinary user session is still a device,
-	// not a person, and only the kiosk branch above carries its identity.
-	return user.SessionType == "user" && user.Role != "kiosk"
-}
 
-// refuseDisabled answers the request when the household has no usable Music
-// Assistant target, so no endpoint can post commands at an empty origin.
-func (h *MusicHandler) refuseDisabled(w http.ResponseWriter) bool {
-	if h.client == nil {
+	server, err := h.svc.ServerForFamily(user.FamilyID)
+	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusServiceUnavailable, musicNotConfigured)
-		return false
+		return nil, false
 	}
-	return true
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "music settings unavailable")
+		return nil, false
+	}
+
+	client, err := service.NewMusicAssistantClient(server.URL, server.Token)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, musicNotConfigured)
+		return nil, false
+	}
+	return &musicSession{server: server, client: client}, true
 }
 
 // musicLibraryItem is one playlist or artist as the browser sees it: enough to
@@ -255,10 +268,77 @@ type musicCommandResponse struct {
 // Everything else the upstream sends - provider ids, versions, local paths,
 // playback statistics - is dropped rather than forwarded.
 type maLibraryItem struct {
-	URI      string `json:"uri"`
-	Name     string `json:"name"`
-	Favorite bool   `json:"favorite"`
-	Image    string `json:"image"`
+	URI      string  `json:"uri"`
+	Name     string  `json:"name"`
+	Favorite bool    `json:"favorite"`
+	Image    maImage `json:"image"`
+	// A slim summary listing carries no top-level picture at all: the
+	// thumbnail it means for a list view lives under metadata.images.
+	Metadata struct {
+		Images []maImage `json:"images"`
+	} `json:"metadata"`
+}
+
+// maImage is one Music Assistant picture reference. Music Assistant has
+// serialized an item's image three ways: a bare path or URL string on older
+// builds, an object carrying the path plus how to reach it on current ones,
+// and nothing at all on slim summary listings. All three land here, and none
+// of them may fail a listing over a picture.
+type maImage struct {
+	Type               string
+	Path               string
+	Provider           string
+	RemotelyAccessible bool
+	ProxyID            string
+}
+
+func (m *maImage) UnmarshalJSON(data []byte) error {
+	// The old spelling is a bare string; json also answers null here without
+	// touching the target, so "no picture" arrives through this door too.
+	var bare string
+	if json.Unmarshal(data, &bare) == nil {
+		m.Path = bare
+		return nil
+	}
+	var shaped struct {
+		Type               string `json:"type"`
+		Path               string `json:"path"`
+		Provider           string `json:"provider"`
+		RemotelyAccessible bool   `json:"remotely_accessible"`
+		ProxyID            string `json:"proxy_id"`
+	}
+	if err := json.Unmarshal(data, &shaped); err != nil {
+		// A shape this code does not know is still an item worth listing:
+		// report it pictureless rather than fail the whole library over it.
+		return nil
+	}
+	*m = maImage{
+		Type:               shaped.Type,
+		Path:               shaped.Path,
+		Provider:           shaped.Provider,
+		RemotelyAccessible: shaped.RemotelyAccessible,
+		ProxyID:            shaped.ProxyID,
+	}
+	return nil
+}
+
+// pickThumb returns the picture a list view should show from the images a
+// slim summary listing carries: the thumbnail when one is named, otherwise
+// the first image with something behind it.
+func pickThumb(images []maImage) maImage {
+	var first maImage
+	for _, image := range images {
+		if strings.TrimSpace(image.Path) == "" {
+			continue
+		}
+		if image.Type == "" || image.Type == "thumb" {
+			return image
+		}
+		if first.Path == "" {
+			first = image
+		}
+	}
+	return first
 }
 
 // maPlayer mirrors players/get. Availability and volume are pointers because
@@ -318,11 +398,11 @@ type maQueue struct {
 }
 
 type maQueueItem struct {
-	Image string `json:"image"`
+	Image maImage `json:"image"`
 	Media struct {
-		Name   string `json:"name"`
-		Artist string `json:"artist"`
-		Image  string `json:"image"`
+		Name   string  `json:"name"`
+		Artist string  `json:"artist"`
+		Image  maImage `json:"image"`
 	} `json:"media"`
 }
 
@@ -336,10 +416,11 @@ type musicListQuery struct {
 
 // GetLibrary answers the family screens with playlists, artists and the
 // speakers they may pick. Two fixed upstream commands fetch the library and
-// the player list comes from the configured allowlist, annotated best-effort;
-// the three reads run concurrently.
+// the player list comes from the speakers the family allowed on its own
+// server, annotated best-effort; the three reads run concurrently.
 func (h *MusicHandler) GetLibrary(w http.ResponseWriter, r *http.Request) {
-	if !h.refuseDisabled(w) {
+	session, ok := h.begin(w, r)
+	if !ok {
 		return
 	}
 	query, ok := h.libraryQuery(w, r)
@@ -362,16 +443,16 @@ func (h *MusicHandler) GetLibrary(w http.ResponseWriter, r *http.Request) {
 	group, gctx := errgroup.WithContext(ctx)
 	group.Go(func() error {
 		var err error
-		playlists, err = h.libraryItems(gctx, "music/playlists/library_items", query)
+		playlists, err = h.libraryItems(gctx, session, "music/playlists/library_items", query)
 		return err
 	})
 	group.Go(func() error {
 		var err error
-		artists, err = h.libraryItems(gctx, "music/artists/library_items", query)
+		artists, err = h.libraryItems(gctx, session, "music/artists/library_items", query)
 		return err
 	})
 	group.Go(func() error {
-		players = h.availablePlayers(gctx)
+		players = h.availablePlayers(gctx, session)
 		return nil
 	})
 	if err := group.Wait(); err != nil {
@@ -428,7 +509,7 @@ func (h *MusicHandler) libraryQuery(w http.ResponseWriter, r *http.Request) (mus
 
 // libraryItems runs one of the two fixed library listing commands and keeps
 // only the entries a family screen can actually use.
-func (h *MusicHandler) libraryItems(ctx context.Context, command string, query musicListQuery) ([]musicLibraryItem, error) {
+func (h *MusicHandler) libraryItems(ctx context.Context, session *musicSession, command string, query musicListQuery) ([]musicLibraryItem, error) {
 	var upstream []maLibraryItem
 	args := map[string]any{
 		"search": query.search,
@@ -443,7 +524,7 @@ func (h *MusicHandler) libraryItems(ctx context.Context, command string, query m
 	if query.favorites {
 		args["favorites_only"] = true
 	}
-	if err := h.client.Call(ctx, command, args, &upstream); err != nil {
+	if err := session.client.Call(ctx, command, args, &upstream); err != nil {
 		return nil, err
 	}
 
@@ -463,26 +544,30 @@ func (h *MusicHandler) libraryItems(ctx context.Context, command string, query m
 			URI:      uri,
 			Name:     name,
 			Favorite: item.Favorite,
-			Artwork:  h.safeArtwork(item.Image),
+			Artwork:  itemArtwork(session.client.Origin(), item),
 		})
 	}
 	return items, nil
 }
 
-// availablePlayers reports the allowlisted speakers, default first. Names and
-// availability come from players/get on a best-effort basis: a speaker that
-// cannot be reached is still listed, greyed out, rather than failing the whole
-// library. The lookups run in parallel so one asleep speaker cannot serialise
-// behind another and push the library reload past its latency budget.
-func (h *MusicHandler) availablePlayers(ctx context.Context) []musicPlayerRef {
-	players := make([]musicPlayerRef, len(h.playerIDs))
+// availablePlayers reports the family's allowed speakers, default first.
+// Names and availability come from players/get on a best-effort basis: a
+// speaker that cannot be reached is still listed, greyed out, rather than
+// failing the whole library. The lookups run in parallel so one asleep
+// speaker cannot serialise behind another and push the library reload past
+// its latency budget.
+func (h *MusicHandler) availablePlayers(ctx context.Context, session *musicSession) []musicPlayerRef {
+	players := make([]musicPlayerRef, len(session.server.Players))
 	var group errgroup.Group
-	for i, id := range h.playerIDs {
+	for i, allowed := range session.server.Players {
 		group.Go(func() error {
-			ref := musicPlayerRef{ID: id, Name: id, Default: id == h.defaultPlayer}
+			ref := musicPlayerRef{ID: allowed.PlayerID, Name: allowed.Name, Default: allowed.IsDefault}
+			if ref.Name == "" {
+				ref.Name = allowed.PlayerID
+			}
 
 			var upstream maPlayer
-			if err := h.client.Call(ctx, "players/get", map[string]any{"player_id": id}, &upstream); err == nil {
+			if err := session.client.Call(ctx, "players/get", map[string]any{"player_id": allowed.PlayerID}, &upstream); err == nil {
 				ref.Available = upstream.available()
 				if name := clip(strings.TrimSpace(upstream.Name), musicMaxNameLen); name != "" {
 					ref.Name = name
@@ -501,10 +586,11 @@ func (h *MusicHandler) availablePlayers(ctx context.Context) []musicPlayerRef {
 // asleep or unplugged speaker gets an explicit unavailable state instead of a
 // queue command that would fail inside Music Assistant.
 func (h *MusicHandler) GetNowPlaying(w http.ResponseWriter, r *http.Request) {
-	if !h.refuseDisabled(w) {
+	session, ok := h.begin(w, r)
+	if !ok {
 		return
 	}
-	playerID, ok := h.selectedPlayer(w, r.URL.Query().Get("player"))
+	playerID, ok := h.selectedPlayer(w, session.server, r.URL.Query().Get("player"))
 	if !ok {
 		return
 	}
@@ -513,7 +599,7 @@ func (h *MusicHandler) GetNowPlaying(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	var upstream maPlayer
-	if err := h.client.Call(ctx, "players/get", map[string]any{"player_id": playerID}, &upstream); err != nil {
+	if err := session.client.Call(ctx, "players/get", map[string]any{"player_id": playerID}, &upstream); err != nil {
 		writeError(w, http.StatusServiceUnavailable, musicUpstreamDown)
 		return
 	}
@@ -535,12 +621,12 @@ func (h *MusicHandler) GetNowPlaying(w http.ResponseWriter, r *http.Request) {
 	// the player itself already answered, so this is an idle screen rather
 	// than an outage.
 	var queue maQueue
-	if err := h.client.Call(ctx, "player_queues/get_active_queue", map[string]any{"queue_id": playerID}, &queue); err == nil {
+	if err := session.client.Call(ctx, "player_queues/get_active_queue", map[string]any{"queue_id": playerID}, &queue); err == nil {
 		now.State = normalizePlaybackState(queue.State)
 		if item := queue.CurrentItem; item != nil {
 			now.Track = clip(strings.TrimSpace(item.Media.Name), musicMaxNameLen)
 			now.Artist = clip(strings.TrimSpace(item.Media.Artist), musicMaxNameLen)
-			now.Artwork = h.safeArtwork(firstNonEmpty(item.Image, item.Media.Image))
+			now.Artwork = queueArtwork(session.client.Origin(), *item)
 		}
 	}
 
@@ -563,7 +649,8 @@ func normalizePlaybackState(raw string) string {
 // upstream command is fixed to player_queues/play_media; the browser supplies
 // only a library URI and, optionally, which allowlisted speaker should play it.
 func (h *MusicHandler) PostPlay(w http.ResponseWriter, r *http.Request) {
-	if !h.refuseDisabled(w) {
+	session, ok := h.begin(w, r)
+	if !ok {
 		return
 	}
 
@@ -578,7 +665,7 @@ func (h *MusicHandler) PostPlay(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	playerID, ok := h.selectedPlayer(w, req.Player)
+	playerID, ok := h.selectedPlayer(w, session.server, req.Player)
 	if !ok {
 		return
 	}
@@ -589,7 +676,7 @@ func (h *MusicHandler) PostPlay(w http.ResponseWriter, r *http.Request) {
 	// Music Assistant keys a queue by its player id, and play_media takes the
 	// media as a list of URIs.
 	args := map[string]any{"queue_id": playerID, "media": []string{uri}}
-	if err := h.client.Call(ctx, "player_queues/play_media", args, nil); err != nil {
+	if err := session.client.Call(ctx, "player_queues/play_media", args, nil); err != nil {
 		writeError(w, http.StatusServiceUnavailable, musicUpstreamDown)
 		return
 	}
@@ -601,7 +688,8 @@ func (h *MusicHandler) PostPlay(w http.ResponseWriter, r *http.Request) {
 // speaker. Exactly one of the two is accepted per request, so a single tap
 // maps to a single upstream command.
 func (h *MusicHandler) PostControl(w http.ResponseWriter, r *http.Request) {
-	if !h.refuseDisabled(w) {
+	session, ok := h.begin(w, r)
+	if !ok {
 		return
 	}
 
@@ -629,7 +717,7 @@ func (h *MusicHandler) PostControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	playerID, ok := h.selectedPlayer(w, req.Player)
+	playerID, ok := h.selectedPlayer(w, session.server, req.Player)
 	if !ok {
 		return
 	}
@@ -644,7 +732,7 @@ func (h *MusicHandler) PostControl(w http.ResponseWriter, r *http.Request) {
 		// in whole percents. Only the upstream command is converted - the
 		// response keeps echoing the percent the browser sent.
 		args := map[string]any{"player_id": playerID, "volume_level": float64(volume) / 100}
-		if err := h.client.Call(ctx, "players/cmd/volume_set", args, nil); err != nil {
+		if err := session.client.Call(ctx, "players/cmd/volume_set", args, nil); err != nil {
 			writeError(w, http.StatusServiceUnavailable, musicUpstreamDown)
 			return
 		}
@@ -653,7 +741,7 @@ func (h *MusicHandler) PostControl(w http.ResponseWriter, r *http.Request) {
 	}
 
 	args := map[string]any{"queue_id": playerID}
-	if err := h.client.Call(ctx, command, args, nil); err != nil {
+	if err := session.client.Call(ctx, command, args, nil); err != nil {
 		writeError(w, http.StatusServiceUnavailable, musicUpstreamDown)
 		return
 	}
@@ -661,21 +749,22 @@ func (h *MusicHandler) PostControl(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, musicCommandResponse{Status: "ok", PlayerID: playerID, Action: action})
 }
 
-// selectedPlayer maps the speaker a session asked for onto the allowlist. An
-// empty request means the configured living-room player; anything else has to
-// be an explicitly allowlisted alternative, so a browser cannot drive an
+// selectedPlayer maps the speaker a session asked for onto the family's
+// allowlist. An empty request means the entry's default speaker; anything else
+// has to be an explicitly allowed alternative, so a browser cannot drive an
 // arbitrary speaker by guessing ids.
-func (h *MusicHandler) selectedPlayer(w http.ResponseWriter, requested string) (string, bool) {
+func (h *MusicHandler) selectedPlayer(w http.ResponseWriter, server *service.MusicServer, requested string) (string, bool) {
 	requested = strings.TrimSpace(requested)
 	if requested == "" {
-		if h.defaultPlayer == "" {
+		id := server.DefaultPlayerID()
+		if id == "" {
 			writeError(w, http.StatusServiceUnavailable, musicNoPlayer)
 			return "", false
 		}
-		return h.defaultPlayer, true
+		return id, true
 	}
-	for _, id := range h.playerIDs {
-		if id == requested {
+	for _, player := range server.Players {
+		if player.PlayerID == requested {
 			return requested, true
 		}
 	}
@@ -773,8 +862,10 @@ func (h *MusicHandler) trustedOrigin(w http.ResponseWriter, r *http.Request) boo
 // load. Music Assistant returns either an absolute provider URL or a path on
 // its own origin; both are rebuilt from parsed pieces so credentials,
 // fragments and odd schemes (javascript:, data:) cannot ride along. Anything
-// that is not a plain http(s) address is dropped.
-func (h *MusicHandler) safeArtwork(raw string) string {
+// that is not a plain http(s) address is dropped. The origin is the family's
+// configured Music Assistant address, used to expand a root-relative artwork
+// path onto the right host.
+func safeArtwork(origin, raw string) string {
 	value := strings.TrimSpace(raw)
 	if value == "" || len(value) > musicMaxArtworkLen || strings.ContainsAny(value, " \t\r\n") {
 		return ""
@@ -782,8 +873,8 @@ func (h *MusicHandler) safeArtwork(raw string) string {
 	// A root-relative path is Music Assistant's own artwork route. A
 	// protocol-relative one would inherit whatever scheme the page happens to
 	// use, so it is refused rather than guessed at.
-	if strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//") && h.client != nil {
-		value = h.client.Origin() + value
+	if strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//") && origin != "" {
+		value = origin + value
 	}
 
 	parsed, err := url.Parse(value)
@@ -838,6 +929,69 @@ func stripArtworkQuery(raw string) string {
 	return safe.Encode()
 }
 
+// itemArtwork is the picture a family screen can load for one library item:
+// the item's own image first, then the thumbnail a slim summary listing
+// keeps under its metadata instead.
+func itemArtwork(origin string, item maLibraryItem) string {
+	if artwork := artworkURL(origin, item.Image); artwork != "" {
+		return artwork
+	}
+	return artworkURL(origin, pickThumb(item.Metadata.Images))
+}
+
+// queueArtwork is the now-playing picture: the queue item's own image, or
+// the track's, whichever one Music Assistant filled in.
+func queueArtwork(origin string, item maQueueItem) string {
+	if artwork := artworkURL(origin, item.Image); artwork != "" {
+		return artwork
+	}
+	return artworkURL(origin, item.Media.Image)
+}
+
+// artworkURL turns one Music Assistant image reference into a URL the
+// browser may load without a token. Music Assistant has handed out pictures
+// three ways across its versions, and each needs its own answer.
+func artworkURL(origin string, image maImage) string {
+	path := strings.TrimSpace(image.Path)
+	if path == "" {
+		return ""
+	}
+	// A remotely accessible image answers on its own; safeArtwork still
+	// strips credentials and refuses odd schemes off it.
+	if image.RemotelyAccessible {
+		return safeArtwork(origin, path)
+	}
+	if origin == "" {
+		return ""
+	}
+	// A current Music Assistant hands out an opaque id for every image it
+	// can resolve and serves it, without a token, at /imageproxy/{id}.
+	if image.ProxyID != "" {
+		return origin + "/imageproxy/" + url.PathEscape(image.ProxyID) +
+			"?size=" + strconv.Itoa(musicArtworkProxySize)
+	}
+	// Older builds carry no id. A path on Music Assistant's own address is
+	// its preview route, which it serves directly.
+	if strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//") {
+		return safeArtwork(origin, path)
+	}
+	// A provider URL the build never marked reachable - signed, expiring,
+	// or simply unreachable from a family screen - only Music Assistant can
+	// fetch, so it travels through the legacy proxy form, where the path is
+	// encoded twice. A bare URL with no provider named beside it is the old
+	// string spelling, which the upstream only ever used for loadable
+	// addresses.
+	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
+		if image.Provider == "" {
+			return safeArtwork(origin, path)
+		}
+		return origin + "/imageproxy?path=" + url.QueryEscape(url.QueryEscape(path)) +
+			"&provider=" + url.QueryEscape(image.Provider) +
+			"&size=" + strconv.Itoa(musicArtworkProxySize)
+	}
+	return ""
+}
+
 // musicUnsafeURISchemes name schemes that execute or embed rather than
 // identify a resource. They must never reach the browser as an item uri.
 var musicUnsafeURISchemes = map[string]bool{
@@ -875,13 +1029,4 @@ func clip(value string, max int) string {
 		return value
 	}
 	return string([]rune(value)[:max]) + "…"
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-	return ""
 }
