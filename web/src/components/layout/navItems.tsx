@@ -77,6 +77,16 @@ export const navItems: NavItem[] = [
     )),
   },
   {
+    to: '/music', label: 'Music', permission: 'music.view',
+    icon: (active) => strokeIcon(active, (
+      <>
+        <path d="M9 18V5l12-2v13" />
+        <circle cx="6" cy="18" r="3" />
+        <circle cx="18" cy="16" r="3" />
+      </>
+    )),
+  },
+  {
     to: '/cameras', label: 'Cameras', permission: 'cameras.view',
     icon: (active) => strokeIcon(active, (
       <>
