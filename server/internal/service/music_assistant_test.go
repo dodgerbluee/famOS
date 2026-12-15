@@ -657,69 +657,25 @@ func TestMusicAssistantCallRejectsBadInput(t *testing.T) {
 }
 
 func TestConfigLoadsMusicAssistantFields(t *testing.T) {
-	t.Setenv("MUSIC_ASSISTANT_URL", "https://ma.home.lan:8095")
-	t.Setenv("MUSIC_ASSISTANT_TOKEN", "ma-token")
-	t.Setenv("MUSIC_ASSISTANT_FAMILY_ID", "family-1")
-	t.Setenv("MUSIC_ASSISTANT_KIOSK_ID", "kiosk-kitchen")
-	t.Setenv("MUSIC_ASSISTANT_PLAYER_ID", "player-living-room")
-	t.Setenv("MUSIC_ASSISTANT_ALLOWED_PLAYERS", "player-living-room, player-kitchen ,,player-patio")
+	// The server URL, token, family, kiosk and allowed speakers now live in the
+	// database per family (Settings > Integrations > Music), so the only music
+	// value the environment still carries is the deployment-wide dev-origins
+	// switch.
 	t.Setenv("MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS", "true")
 
 	cfg := config.Load()
 
-	if cfg.MusicAssistantURL != "https://ma.home.lan:8095" {
-		t.Errorf("MusicAssistantURL = %q", cfg.MusicAssistantURL)
-	}
-	if cfg.MusicAssistantToken != "ma-token" {
-		t.Errorf("MusicAssistantToken = %q", cfg.MusicAssistantToken)
-	}
-	if cfg.MusicAssistantFamilyID != "family-1" {
-		t.Errorf("MusicAssistantFamilyID = %q", cfg.MusicAssistantFamilyID)
-	}
-	if cfg.MusicAssistantKioskID != "kiosk-kitchen" {
-		t.Errorf("MusicAssistantKioskID = %q", cfg.MusicAssistantKioskID)
-	}
-	if cfg.MusicAssistantPlayerID != "player-living-room" {
-		t.Errorf("MusicAssistantPlayerID = %q", cfg.MusicAssistantPlayerID)
-	}
-	want := []string{"player-living-room", "player-kitchen", "player-patio"}
-	if !reflect.DeepEqual(cfg.MusicAssistantAllowedPlayers, want) {
-		t.Errorf("MusicAssistantAllowedPlayers = %#v, want %#v", cfg.MusicAssistantAllowedPlayers, want)
-	}
 	if !cfg.MusicAssistantAllowDevOrigins {
 		t.Error("MusicAssistantAllowDevOrigins = false, want the configured true")
-	}
-
-	// The configured origin and token have to be usable by the client as is.
-	if _, err := NewMusicAssistantClient(cfg.MusicAssistantURL, cfg.MusicAssistantToken); err != nil {
-		t.Errorf("client rejected the configured URL and token: %v", err)
 	}
 }
 
 func TestConfigMusicAssistantDefaults(t *testing.T) {
-	t.Setenv("MUSIC_ASSISTANT_URL", "")
-	t.Setenv("MUSIC_ASSISTANT_TOKEN", "")
-	t.Setenv("MUSIC_ASSISTANT_ALLOWED_PLAYERS", "")
 	t.Setenv("MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS", "")
 
 	cfg := config.Load()
 
-	if cfg.MusicAssistantURL == "" {
-		t.Error("MusicAssistantURL should default to the local Music Assistant origin")
-	}
-	if _, err := NewMusicAssistantClient(cfg.MusicAssistantURL, "token"); err != nil {
-		t.Errorf("default MusicAssistantURL %q is not a usable origin: %v", cfg.MusicAssistantURL, err)
-	}
-	if cfg.MusicAssistantToken != "" {
-		t.Errorf("MusicAssistantToken = %q, want empty until configured", cfg.MusicAssistantToken)
-	}
-	if len(cfg.MusicAssistantAllowedPlayers) != 0 {
-		t.Errorf("MusicAssistantAllowedPlayers = %#v, want none", cfg.MusicAssistantAllowedPlayers)
-	}
 	if cfg.MusicAssistantAllowDevOrigins {
 		t.Error("MusicAssistantAllowDevOrigins should default to false so production never trusts the dev frontends")
-	}
-	if _, err := NewMusicAssistantClient(cfg.MusicAssistantURL, cfg.MusicAssistantToken); err == nil {
-		t.Error("an unconfigured token should not build a client")
 	}
 }

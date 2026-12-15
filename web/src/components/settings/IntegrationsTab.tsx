@@ -4,12 +4,13 @@ import { useEffect, useState } from 'react';
 import { api, type Camera } from '../../api/client';
 import { AIProviderSettings } from './AIProviderSettings';
 import { ImmichSourcesSettings } from './ImmichSourcesSettings';
+import { MusicSettings } from './MusicSettings';
 import { invalidateCurrencyNameCache } from '../../hooks/useCurrencyName';
 
 type Settings = Record<string, string>;
 import { KidParticipation } from './KidParticipation';
 
-type Section = 'family' | 'frigate' | 'mqtt' | 'gatus' | 'overseerr' | 'vikunja' | 'immich' | 'weather' | 'ai';
+type Section = 'family' | 'frigate' | 'mqtt' | 'gatus' | 'overseerr' | 'vikunja' | 'immich' | 'music' | 'weather' | 'ai';
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'family', label: 'Family' },
@@ -19,6 +20,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'overseerr', label: 'Overseerr' },
   { id: 'vikunja', label: 'Vikunja' },
   { id: 'immich', label: 'Immich' },
+  { id: 'music', label: 'Music' },
   { id: 'weather', label: 'Weather' },
   { id: 'ai', label: 'AI Providers' },
 ];
@@ -439,6 +441,16 @@ export function IntegrationsTab() {
                 {saveBtn(saveTimeout, timeoutSaving, timeoutSaved, 'Save Timeout')}
               </div>
               <p className="text-text-dim text-xs mt-1">Set to 0 to disable the screensaver.</p>
+            </div>
+          </div>
+        );
+
+      case 'music':
+        return (
+          <div className="space-y-5">
+            <div>
+              <h3 className="text-lg font-semibold text-text-bright mb-3">Music Assistant</h3>
+              <MusicSettings />
             </div>
           </div>
         );
