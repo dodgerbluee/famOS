@@ -13,6 +13,8 @@ import {
   MUSIC_PLAY_PATH,
   MUSIC_SEARCH_DEBOUNCE_MS,
   MUSIC_SEARCH_MAX_CHARS,
+  MUSIC_SECTIONS,
+  MUSIC_SORTS,
   MUSIC_STATUS_POLL_MS,
   MUSIC_TOUCH_TARGET_CLASS,
   MUSIC_TOUCH_TARGET_PX,
@@ -21,6 +23,8 @@ import {
   MUSIC_VOLUME_MIN,
   clampMusicVolume,
   musicActionBody,
+  musicCardSubtitle,
+  musicCountLabel,
   musicControlsDisabled,
   musicErrorMessage,
   musicErrorPanel,
@@ -31,9 +35,13 @@ import {
   musicIsPlaying,
   musicLibraryPath,
   musicMergeLibraryPages,
-  musicNowPlayingLabel,
+  musicNowPlayingLines,
   musicNowPlayingPath,
   musicPlayBody,
+  musicProgressPercent,
+  musicSectionCount,
+  musicShowingRange,
+  musicTimeLabel,
   musicView,
   musicVolumeBody,
   musicVolumeReadout,
@@ -58,11 +66,21 @@ const LIBRARY = {
     { uri: 'library://playlist/playlist-family-favourites', name: 'Family favourites', favorite: true, artwork: 'https://music-assistant.local:8095/thumb/p1.jpg' },
     { uri: 'library://playlist/playlist-dinner-jazz', name: 'Dinner jazz', favorite: false, artwork: '' },
   ],
+  // Albums carry the two things that give a card its second line, and only
+  // when Music Assistant has them: the second one has neither, which is how a
+  // partially tagged collection arrives.
+  albums: [
+    { uri: 'library://album/album-she-hangs-brightly', name: 'She Hangs Brightly', favorite: true, artwork: '', year: 2009, artists: ['Hania Rani'] },
+    { uri: 'library://album/album-untitled-sessions', name: 'Untitled sessions', favorite: false, artwork: '' },
+  ],
   artists: [
     { uri: 'library://artist/artist-ambient-shapes', name: 'Ambient shapes', favorite: true, artwork: '' },
     { uri: 'library://artist/artist-unknown-noise', name: 'Unknown noise', favorite: false, artwork: '' },
   ],
   players: PLAYERS,
+  // The counts are what the collection holds in all, not what one page carried:
+  // this listing is two albums out of sixty-four.
+  totals: { playlists: 17, albums: 64, artists: 55 },
 };
 
 const NOW_PLAYING = {
@@ -74,6 +92,9 @@ const NOW_PLAYING = {
   state: 'playing',
   volume: 42,
   available: true,
+  // The queue's own clock, in whole seconds: 1:24 of 3:56.
+  elapsed: 84,
+  duration: 236,
 };
 
 function viewFor(overrides = {}) {
@@ -144,13 +165,17 @@ test('the living room speaker is the default and an unapproved pick is dropped',
   assert.equal(viewFor({ preferredPlayer: 'player-patio' }).selectedPlayer, 'player-patio');
 });
 
-test('family favorites gather starred playlists and artists once each', () => {
-  const favorites = musicFavorites([...LIBRARY.playlists, ...LIBRARY.artists]);
-  assert.deepEqual(favorites.map((item) => item.name), ['Ambient shapes', 'Family favourites']);
-  const doubled = musicFavorites([...LIBRARY.playlists, ...LIBRARY.playlists, ...LIBRARY.artists]);
+test('family favorites gather starred playlists, albums and artists once each', () => {
+  const favorites = musicFavorites([...LIBRARY.playlists, ...LIBRARY.albums, ...LIBRARY.artists]);
+  // The order the server answered with is kept as it arrived. The Sort control
+  // asks the upstream for that order, so re-sorting the merged list here would
+  // quietly undo whatever the family member just chose - and a random order
+  // would arrive alphabetized.
+  assert.deepEqual(favorites.map((item) => item.name), ['Family favourites', 'She Hangs Brightly', 'Ambient shapes']);
+  const doubled = musicFavorites([...LIBRARY.playlists, ...LIBRARY.playlists, ...LIBRARY.albums, ...LIBRARY.artists]);
   assert.equal(doubled.length, favorites.length);
   assert.deepEqual(musicFavorites([]), []);
-  assert.equal(viewFor().favorites.length, 2);
+  assert.equal(viewFor().favorites.length, 3);
 });
 
 test('favorites come from the server listing, not from the first browse page', () => {
@@ -170,12 +195,13 @@ test('favorites come from the server listing, not from the first browse page', (
   };
   const starredOutsidePage = {
     playlists: [{ uri: 'library://playlist/playlist-zzz', name: 'Zzz bedtime', favorite: true, artwork: '' }],
+    albums: [{ uri: 'library://album/album-late', name: 'Late night', favorite: true, artwork: '' }],
     artists: [{ uri: 'library://artist/artist-quiet', name: 'Quiet hours', favorite: true, artwork: '' }],
     players: PLAYERS,
   };
 
   const view = viewFor({ library: truncatedBrowse, favorites: starredOutsidePage });
-  assert.deepEqual(view.favorites.map((item) => item.name), ['Quiet hours', 'Zzz bedtime']);
+  assert.deepEqual(view.favorites.map((item) => item.name), ['Zzz bedtime', 'Late night', 'Quiet hours']);
   // The browse sections still show exactly the page the server returned.
   assert.equal(view.playlists.length, MUSIC_PAGE_SIZE);
 
@@ -187,16 +213,17 @@ test('favorites come from the server listing, not from the first browse page', (
   );
   assert.ok(MUSIC_FAVORITES_LIMIT > MUSIC_PAGE_SIZE);
 
-  // Only that request names favorites_only. A plain browse leaves the argument
-  // out, so the upstream default is never overridden, and the server's fake
-  // upstream filters on the flag - which is what makes the difference between
-  // 'starred items only' and 'whatever the first page held' observable rather
-  // than assumed.
+  // Only that request names `favorite` - the argument Music Assistant 2.10
+  // actually reads, verified against the household's own server. A plain browse
+  // leaves it out, so the upstream default is never overridden, and the
+  // server's fake upstream filters on the flag - which is what makes the
+  // difference between 'starred items only' and 'whatever the first page held'
+  // observable rather than assumed.
   assert.equal(musicLibraryPath({ limit: MUSIC_PAGE_SIZE }), `/api/music/library?limit=${MUSIC_PAGE_SIZE}`);
   assert.doesNotMatch(musicLibraryPath({ limit: MUSIC_PAGE_SIZE }), /favorites/);
   assert.match(
     sourceOf('../../docs/music-assistant.md'),
-    /Only the\s+favorites request sends `favorites_only`/,
+    /Only the\s+favorites request sends `favorite`/,
   );
 
   // Without the favorites listing there is nothing to show, even when the
@@ -229,7 +256,7 @@ test('a failed favorites request reads as an error, not as an empty section', ()
   // one, so a browse failure cannot silence it and vice versa.
   const page = sourceOf('../src/pages/Music.tsx');
   assert.match(page, /favoritesError: favorites\.error/);
-  assert.match(page, /view\.favoritesError/);
+  assert.match(page, /section === 'favorites' && view\.favoritesError/);
 });
 
 test('the now-playing bar follows the selected speaker, never a stale one', () => {
@@ -254,27 +281,28 @@ test('the now-playing bar follows the selected speaker, never a stale one', () =
   assert.equal(noSpeaker.controlsEnabled, false);
 });
 
-test('the rendered now-playing label never shows a stale speaker track', () => {
+test('the rendered now-playing bar never shows a stale speaker track', () => {
   // The acceptance line 'the living room's track is not shown against it' is
-  // about the rendered label, not just the derived flags.
-  assert.equal(musicNowPlayingLabel(viewFor()), 'Bellitane — Hania Rani');
+  // about what the bar renders, not just the derived flags. The bar prints the
+  // track over the artist, so both lines are checked.
+  assert.deepEqual(musicNowPlayingLines(viewFor()), { title: 'Bellitane', subtitle: 'Hania Rani' });
 
   const kitchen = viewFor({ preferredPlayer: 'player-kitchen' });
   assert.equal(kitchen.nowPlaying, null);
-  const label = musicNowPlayingLabel(kitchen);
-  assert.doesNotMatch(label, /Bellitane|Hania Rani/);
-  assert.equal(label, 'Nothing is playing on Kitchen');
+  const idle = musicNowPlayingLines(kitchen);
+  assert.doesNotMatch(`${idle.title} ${idle.subtitle}`, /Bellitane|Hania Rani/);
+  assert.deepEqual(idle, { title: 'Nothing is playing', subtitle: 'Idle on Kitchen' });
 
-  // A playing queue with no track name still reads as playing, and a payload
-  // without an artist omits the dash.
-  assert.equal(musicNowPlayingLabel(viewFor({ nowPlaying: { ...NOW_PLAYING, track: '', artist: '' } })), 'Unknown track');
+  // A playing queue with no track name still reads as playing, and an item
+  // with no artist falls back to the speaker rather than an empty second line.
+  assert.deepEqual(musicNowPlayingLines(viewFor({ nowPlaying: { ...NOW_PLAYING, track: '', artist: '' } })), {
+    title: 'Unknown track',
+    subtitle: 'Playing on Living room',
+  });
+  assert.equal(musicNowPlayingLines(viewFor({ nowPlaying: { ...NOW_PLAYING, artist: '' } })).subtitle, 'On Living room');
   assert.equal(
-    musicNowPlayingLabel(viewFor({ nowPlaying: { ...NOW_PLAYING, artist: '' } })),
-    'Bellitane',
-  );
-  assert.equal(
-    musicNowPlayingLabel(viewFor({ library: { ...LIBRARY, players: [] }, favorites: null, nowPlaying: null })),
-    'Nothing is playing on your speaker',
+    musicNowPlayingLines(viewFor({ library: { ...LIBRARY, players: [] }, favorites: null, nowPlaying: null })).subtitle,
+    'Idle on your speaker',
   );
 });
 
@@ -329,7 +357,7 @@ test('a session without music.control browses read-only', () => {
   assert.equal(musicControlsDisabled(readOnly, ''), true);
   assert.equal(readOnly.offline, false);
   assert.equal(readOnly.playlists.length, LIBRARY.playlists.length);
-  assert.equal(readOnly.favorites.length, 2);
+  assert.equal(readOnly.favorites.length, 3);
   assert.equal(readOnly.nowPlaying.track, NOW_PLAYING.track);
   assert.equal(readOnly.volume, 42);
 });
@@ -350,7 +378,11 @@ test('a saved library survives a reload while offline', () => {
 
   const fresh = parseStoredLibrary(envelope, savedAt + 60_000);
   assert.deepEqual(fresh?.playlists.map((item) => item.name), LIBRARY.playlists.map((item) => item.name));
+  assert.deepEqual(fresh?.albums.map((item) => item.name), LIBRARY.albums.map((item) => item.name));
   assert.deepEqual(fresh?.players, PLAYERS);
+  // The counts survive too, because a section header that quotes "64 items"
+  // while offline has to keep quoting the same number it quoted online.
+  assert.deepEqual(fresh?.totals, LIBRARY.totals);
 
   // Inside the reuse window it paints; past it the save is too old to trust.
   assert.ok(parseStoredLibrary(envelope, savedAt + MUSIC_PERSISTED_LIBRARY_MAX_AGE_MS));
@@ -368,6 +400,19 @@ test('a saved library survives a reload while offline', () => {
       ?.playlists.length,
     0,
   );
+  // An envelope written before albums and counts existed still paints: those
+  // are additions to the library rather than the library itself, and throwing
+  // the whole save away would leave an offline reload blank.
+  const legacy = parseStoredLibrary(
+    JSON.stringify({ savedAt, data: { playlists: LIBRARY.playlists, artists: LIBRARY.artists, players: PLAYERS } }),
+    savedAt + 1000,
+  );
+  assert.deepEqual(legacy?.albums, []);
+  assert.equal(legacy?.totals, undefined);
+  // A hand-edited count that is not a whole number is dropped rather than
+  // quoted, so a corrupt save cannot print "64.5 items".
+  const corruptCounts = parseStoredLibrary(JSON.stringify({ savedAt, data: { ...LIBRARY, totals: { albums: 'many' } } }), savedAt + 1000);
+  assert.equal(corruptCounts?.totals, undefined);
   assert.ok(MUSIC_LIBRARY_STORAGE_PREFIX.startsWith('famos.music.'));
 });
 
@@ -403,6 +448,10 @@ test('the saved library round-trips through storage so an offline reload paints 
     assert.deepEqual(replayed?.playlists.map((item) => item.name), LIBRARY.playlists.map((item) => item.name));
     assert.deepEqual(replayed?.artists.map((item) => item.name), LIBRARY.artists.map((item) => item.name));
     assert.deepEqual(replayed?.players, PLAYERS);
+    // An album's year and credits are what its card's second line is made of,
+    // so they have to come back out of storage intact.
+    assert.deepEqual(replayed?.albums, LIBRARY.albums);
+    assert.deepEqual(replayed?.totals, LIBRARY.totals);
     assert.equal(musicErrorPanel(new Error('music assistant unreachable'), replayed), null);
     assert.equal(musicErrorPanel(new Error('music assistant unreachable'), null), 'unavailable');
 
@@ -455,19 +504,17 @@ test('the page paints the saved library without a render-phase cache write', () 
 });
 
 test('paging merges pages without repeats and stops at a short page', () => {
+  const listed = (collection, idPrefix, label, offset, count) =>
+    Array.from({ length: count }, (_, i) => ({
+      uri: `library://${collection}/${idPrefix}${offset + i}`,
+      name: `${label} ${offset + i}`,
+      favorite: false,
+      artwork: '',
+    }));
   const page = (kind, offset, count) => ({
-    playlists: kind === 'playlists' ? Array.from({ length: count }, (_, i) => ({
-      uri: `library://playlist/p${offset + i}`,
-      name: `Playlist ${offset + i}`,
-      favorite: false,
-      artwork: '',
-    })) : [],
-    artists: kind === 'artists' ? Array.from({ length: count }, (_, i) => ({
-      uri: `library://artist/a${offset + i}`,
-      name: `Artist ${offset + i}`,
-      favorite: false,
-      artwork: '',
-    })) : [],
+    playlists: kind === 'playlists' ? listed('playlist', 'p', 'Playlist', offset, count) : [],
+    albums: kind === 'albums' ? listed('album', 'al', 'Album', offset, count) : [],
+    artists: kind === 'artists' ? listed('artist', 'a', 'Artist', offset, count) : [],
     players: PLAYERS,
   });
 
@@ -482,6 +529,17 @@ test('paging merges pages without repeats and stops at a short page', () => {
   assert.equal(merged.playlists[MUSIC_PAGE_SIZE].uri, `library://playlist/p${MUSIC_PAGE_SIZE}`);
   assert.deepEqual(musicMergeLibraryPages([null]).playlists, []);
 
+  // Albums ride the same offset as the other two collections, so one walk
+  // advances all three together and none of them is left behind.
+  const albumsFirst = page('albums', 0, MUSIC_PAGE_SIZE);
+  const mergedAlbums = musicMergeLibraryPages([albumsFirst, page('albums', MUSIC_PAGE_SIZE, 2), albumsFirst]);
+  assert.equal(mergedAlbums.albums.length, MUSIC_PAGE_SIZE + 2);
+  assert.equal(mergedAlbums.albums[MUSIC_PAGE_SIZE].uri, `library://album/al${MUSIC_PAGE_SIZE}`);
+  assert.equal(musicHasMorePage(albumsFirst, MUSIC_PAGE_SIZE), true);
+  // A full album page is a full page: the button stays even when the other two
+  // collections came back short.
+  assert.equal(musicHasMorePage({ ...page('albums', 0, MUSIC_PAGE_SIZE), playlists: [], artists: [] }, MUSIC_PAGE_SIZE), true);
+
   // The page walks the server's paging contract with offset, which the
   // server's own tests prove it forwards.
   assert.equal(
@@ -491,10 +549,10 @@ test('paging merges pages without repeats and stops at a short page', () => {
 });
 
 test("'Load more' is decided by the newest page, not by any page", () => {
-  // Paging is shared between playlists and artists on purpose: one library
-  // request carries one offset and the server answers both kinds with it. What
-  // that leaves to get wrong is the button. Asking whether *any* page was full
-  // keeps 'Load more' on screen forever - the first page of a 60-playlist
+  // Paging is shared between the three collections on purpose: one library
+  // request carries one offset and the server answers all three kinds with it.
+  // What that leaves to get wrong is the button. Asking whether *any* page was
+  // full keeps 'Load more' on screen forever - the first page of a 60-playlist
   // collection was full, and stays in the history, even after the second page
   // comes back with three items and nothing behind it.
   const page = (count, offset) => ({
@@ -526,6 +584,95 @@ test("'Load more' is decided by the newest page, not by any page", () => {
   assert.match(pageSource, /musicHasMorePages\(\[libraryData, \.\.\.extraPages\], MUSIC_PAGE_SIZE\)/);
   assert.doesNotMatch(pageSource, /musicHasMorePage\(/);
   assert.match(pageSource, /offset: MUSIC_PAGE_SIZE \* \(extraPages\.length \+ 1\)/);
+  // The order is asked for again on every page, or the walk drifts: the server
+  // pages whatever order it was given, so a page fetched without it arrives in
+  // the default one and repeats items the screen has already shown.
+  assert.match(pageSource, /sort,/);
+});
+
+test('the Sort control only ever offers the orders the server accepts', () => {
+  // The four names are the ones the server maps to a column it will actually
+  // order by, and it refuses anything else with a 400. That matters because
+  // Music Assistant takes unknown arguments quietly: an order name nobody
+  // offered would come back unsorted with no error to show for it.
+  assert.deepEqual(MUSIC_SORTS.map((entry) => entry.id), ['title', 'added', 'played', 'random']);
+  assert.deepEqual(MUSIC_SORTS.map((entry) => entry.label), ['Title', 'Recently Added', 'Most Played', 'Random']);
+  assert.equal(musicLibraryPath({ limit: MUSIC_PAGE_SIZE, sort: 'added' }), `/api/music/library?limit=${MUSIC_PAGE_SIZE}&sort=added`);
+  // No choice sends nothing at all, which leaves the listing in the order
+  // Music Assistant keeps it in rather than asking for a column nobody chose.
+  assert.doesNotMatch(musicLibraryPath({ limit: MUSIC_PAGE_SIZE }), /sort/);
+  assert.doesNotMatch(musicLibraryPath({ limit: MUSIC_PAGE_SIZE, sort: '' }), /sort/);
+
+  const page = sourceOf('../src/pages/Music.tsx');
+  assert.match(page, /MUSIC_SORTS\.map/);
+  assert.match(page, /useState<MusicSort>\('added'\)/);
+});
+
+test('a section header quotes the whole collection, not the page on screen', () => {
+  const view = viewFor();
+  // Sixty-four albums exist; two of them are on this page.
+  assert.equal(musicSectionCount('albums', view, 2, false), 64);
+  assert.equal(musicSectionCount('playlists', view, 2, false), 17);
+  // A search narrows the listing to something the counts say nothing about, so
+  // the header quotes its own hits instead of a library-wide total.
+  assert.equal(musicSectionCount('albums', view, 3, true), 3);
+  // A count that never arrived - an older Music Assistant, or a count that
+  // failed - falls back to what is on screen rather than inventing a total.
+  assert.equal(musicSectionCount('albums', viewFor({ library: { ...LIBRARY, totals: {} } }), 2, false), 2);
+  assert.equal(musicSectionCount('albums', viewFor({ library: null, favorites: null }), 2, false), 2);
+  // Favorites are sized by the starred counts, and only when all three of them
+  // arrived: one missing count would understate a number the header states.
+  assert.equal(musicSectionCount('favorites', view, 3, false), 136);
+  assert.equal(musicSectionCount('favorites', viewFor({ favorites: { ...LIBRARY, totals: { playlists: 17, albums: 64 } } }), 3, false), 3);
+  assert.equal(musicCountLabel(1), '1 item');
+  assert.equal(musicCountLabel(24), '24 items');
+});
+
+test('the line under a listing says what is on screen and stays quiet about a search', () => {
+  const view = viewFor();
+  assert.equal(musicShowingRange('albums', view, LIBRARY.albums, false), 'Showing 1-2 of 64');
+  // Everything that exists is on screen, so there is no slice to name.
+  const small = viewFor({ library: { ...LIBRARY, totals: { albums: 2 } } });
+  assert.equal(musicShowingRange('albums', small, LIBRARY.albums, false), 'All 2 items shown');
+  // The counts are library-wide and the count command has no search argument to
+  // carry, so 'of 64' beside three search hits would quote a number that has
+  // nothing to do with what is showing.
+  assert.equal(musicShowingRange('albums', view, LIBRARY.albums, true), '');
+  // Nothing on screen has no range either, and the line leaves the screen.
+  assert.equal(musicShowingRange('albums', view, [], false), '');
+});
+
+test('the progress bar measures the queue clock against the track length', () => {
+  // 1:24 of 3:56, the mockup's own numbers.
+  assert.equal(musicProgressPercent(NOW_PLAYING.elapsed, NOW_PLAYING.duration), (84 / 236) * 100);
+  assert.equal(musicTimeLabel(NOW_PLAYING.elapsed), '1:24');
+  assert.equal(musicTimeLabel(NOW_PLAYING.duration), '3:56');
+  assert.equal(musicTimeLabel(3848), '1:04:08');
+  assert.equal(musicTimeLabel(0), '0:00');
+  assert.equal(musicTimeLabel(-5), '0:00');
+  assert.equal(musicTimeLabel(Number.NaN), '0:00');
+  // A track with no length has nothing to measure against - live radio arrives
+  // this way - so the bar stays empty rather than filling on the strength of a
+  // clock that has nowhere to go, and no NaN reaches the width.
+  assert.equal(musicProgressPercent(12, 0), 0);
+  assert.equal(musicProgressPercent(0, 236), 0);
+  // The clock can run past the end between two polls; the bar stops at 100.
+  assert.equal(musicProgressPercent(300, 236), 100);
+});
+
+test('an album card gets its year and credits, and nothing else gets a filler line', () => {
+  const [starred, untagged] = LIBRARY.albums;
+  assert.equal(musicCardSubtitle(starred), '2009 · Hania Rani');
+  // An album the upstream knows nothing about shows only its name, which is
+  // what keeps the grid's rows level instead of drifting by one line.
+  assert.equal(musicCardSubtitle(untagged), '');
+  // A playlist or artist has no second line unless it is starred.
+  assert.equal(musicCardSubtitle(LIBRARY.playlists[0]), 'Family favorite');
+  assert.equal(musicCardSubtitle(LIBRARY.playlists[1]), '');
+  // Credits without a year still read, and a blank credit is dropped rather
+  // than printed as a separator around nothing.
+  assert.equal(musicCardSubtitle({ uri: 'a', name: 'n', favorite: false, artwork: '', artists: ['', 'Kiasmos'] }), 'Kiasmos');
+  assert.equal(musicCardSubtitle({ uri: 'a', name: 'n', favorite: false, artwork: '', year: 0 }), '');
 });
 
 test('a failed music request becomes something a family member can act on', () => {
@@ -693,9 +840,13 @@ function parseLovelaceView(source) {
 test('the music page renders the library, favorites and a persistent player', () => {
   const page = sourceOf('../src/pages/Music.tsx');
   assert.match(page, /export function Music\(\)/);
-  assert.match(page, /title="Family favorites"/);
-  assert.match(page, /title="Playlists"/);
-  assert.match(page, /title="Artists"/);
+  // The four tabs come from one list, so a tab cannot appear on the screen
+  // without its listing being named in the same place.
+  assert.deepEqual(MUSIC_SECTIONS.map((entry) => entry.id), ['favorites', 'playlists', 'albums', 'artists']);
+  assert.deepEqual(MUSIC_SECTIONS.map((entry) => entry.label), ['Favorites', 'Playlists', 'Albums', 'Artists']);
+  assert.match(page, /MUSIC_SECTIONS\.map/);
+  assert.match(page, /activeSection\.label/);
+  assert.match(page, /aria-labelledby="music-section-heading"/);
   assert.match(page, /item\.artwork/);
   assert.match(page, /type="search"/);
   assert.match(page, /maxLength=\{MUSIC_SEARCH_MAX_CHARS\}/);
@@ -708,24 +859,40 @@ test('the music page renders the library, favorites and a persistent player', ()
   assert.match(page, /md:h-full md:min-h-0/);
   assert.match(page, /min-h-0 flex-1 flex-col md:overflow-y-auto/);
   assert.doesNotMatch(page, /sticky bottom-0/);
-  // The three views are switched with segmented tab buttons, the way the
+  // The four views are switched with segmented tab buttons, the way the
   // homelab page switches its widget filters, rather than stacked.
   assert.match(page, /role="group"/);
   assert.match(page, /aria-pressed=\{section === entry\.id\}/);
-  // Poster cards carry the picture, five to a row on a wide screen.
-  assert.match(page, /aspect-square/);
-  assert.match(page, /xl:grid-cols-5/);
+  // Search and the tabs share one row, the way the mockup draws them: the tabs
+  // switch what the screen shows, so they belong beside the box that narrows it.
+  assert.match(page, /role="search"[\s\S]{0,1200}role="group"/);
+  // Poster cards are the shape of the sleeve they came in, twelve to a row on a
+  // wide screen - the mockup's own measure - and step down as the window
+  // narrows, so the same page works on a tablet and a phone.
+  assert.match(page, /aspect-\[4\/5\]/);
+  assert.match(page, /2xl:grid-cols-12/);
+  // The section header quotes how many items the collection holds, and the
+  // line under the grid says which slice of them is on screen.
+  assert.match(page, /musicSectionCount\(section, view, items\.length, searching\)/);
+  assert.match(page, /musicShowingRange\(/);
+  assert.match(page, /musicCardSubtitle\(item\)/);
   assert.match(page, /aria-label=\{view\.playing \? 'Pause' : 'Play'\}/);
   assert.match(page, /aria-label="Previous"/);
   assert.match(page, /aria-label="Next"/);
   assert.match(page, /aria-label=\{`Volume for \$\{speakerName\}`\}/);
   assert.match(page, /window\.addEventListener\('offline', sync\)/);
-  // The bar renders from the filtered payload and the derived label, never
+  // The bar renders from the filtered payload and the derived two lines, never
   // from the raw fetch, and favorites come from the server's own listing.
-  assert.match(page, /musicNowPlayingLabel\(view\)/);
+  assert.match(page, /musicNowPlayingLines\(view\)/);
   assert.match(page, /nowPlaying\?\.artwork/);
   assert.doesNotMatch(page, /status\.data\?\.(track|artist|artwork)/);
   assert.match(page, /favorites: true/);
+  // The progress bar is the queue's clock over the track's length, and it eases
+  // between the readings instead of jumping a whole track's width at a time.
+  assert.match(page, /musicProgressPercent\(/);
+  assert.match(page, /musicTimeLabel\(/);
+  assert.match(page, /role="progressbar"/);
+  assert.match(page, /transition-\[width\]/);
   // A library larger than one page stays reachable through the server's paging.
   assert.match(page, /'Load more'/);
 });

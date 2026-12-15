@@ -69,14 +69,20 @@ unknown fields are rejected, so nothing extra can change what Music Assistant do
 
 | Route | Shape | Upstream command |
 | --- | --- | --- |
-| `GET /api/music/library` | `?search=&limit=&offset=&favorites=` → `{playlists, artists, players}` | `music/playlists/library_items`, `music/artists/library_items`, `players/get` |
-| `GET /api/music/now-playing` | `?player=` → `{playerId, playerName, track, artist, artwork, state, volume, available}` | `players/get`, `player_queues/get_active_queue` |
+| `GET /api/music/library` | `?search=&limit=&offset=&favorites=&sort=` → `{playlists, albums, artists, players, totals}` | `music/playlists/library_items`, `music/albums/library_items`, `music/artists/library_items`, `music/{playlists,albums,artists}/count`, `players/all` |
+| `GET /api/music/now-playing` | `?player=` → `{playerId, playerName, track, artist, artwork, state, volume, available, elapsed, duration}` | `players/get`, `player_queues/get_active_queue` |
 | `POST /api/music/play` | `{uri, player}` | `player_queues/play_media` |
 | `POST /api/music/control` | `{action, player}` **or** `{volume, player}` | `player_queues/play` / `pause` / `next` / `previous`, `players/cmd/volume_set` |
 
+The active queue is read with `player_queues/get_active_queue` keyed by `player_id`,
+which is the argument that command takes: the queue id is what the command answers with,
+not what it is asked for. The speaker list on the page comes from one `players/all`
+rather than a `players/get` per approved speaker.
+
 Bounds worth knowing when something is refused: `limit` 1–200 (default 50), `offset` up
-to 10 000, `search` up to 100 characters, `volume` 0–100, `uri` must be
-`library://playlist/<id>` or `library://artist/<id>` — a remote stream URL is rejected
+to 10 000, `search` up to 100 characters, `sort` one of `title`, `added`, `played` or
+`random`, `volume` 0–100, `uri` must be `library://playlist/<id>`,
+`library://album/<id>` or `library://artist/<id>` — a remote stream URL is rejected
 outright. `volume` is a whole-number percentage everywhere the family sees it — the
 slider, the API body, the now-playing payload — while Music Assistant's own
 `players/cmd/volume_set` takes a fraction of 1. The server converts in both directions:
@@ -107,31 +113,60 @@ provider items) are listed because they carry no credentials, `javascript:` and 
 are dropped, and `/play` still accepts only `library://` so a provider item can be seen
 but never sent to `play_media`.
 
-The page itself keeps the library for 60 s per search term (`MUSIC_LIBRARY_CACHE_MS`)
-because the collection changes rarely, and re-reads playback state every 5 s
-(`MUSIC_STATUS_POLL_MS`) so the bar follows the selected speaker instead of the last
-tap. The bar renders only a payload whose `playerId` matches the selected speaker, so
-another speaker's track never appears against it. Favorites come from their own
+The page itself keeps the library for 60 s per search term and sort order
+(`MUSIC_LIBRARY_CACHE_MS`) because the collection changes rarely, and re-reads playback
+state every 5 s (`MUSIC_STATUS_POLL_MS`) so the bar follows the selected speaker instead
+of the last tap. The bar renders only a payload whose `playerId` matches the selected
+speaker, so another speaker's track never appears against it. Its progress bar is the
+queue's own `elapsed_time` measured against the current item's `duration` - whole
+seconds, clamped so a clock that runs past the end between two polls cannot push the bar
+past 100 %, and eased between the readings rather than jumping a track's width at a
+time. A track with no length, which is how live radio arrives, leaves the progress row
+out instead of printing a clock that runs up against zero. Favorites come from their own
 `favorites=true` request (`MUSIC_FAVORITES_LIMIT`, the server's maximum page), not from
 whatever the first browse page happened to contain, and the browse listing pages with
 `limit`/`offset` behind a 'Load more' button (`MUSIC_PAGE_SIZE`), so a library larger
-than one page stays reachable. Pages belong to the search term that fetched them, so a
-new term starts the listing over rather than appending to the old one, and whether
-another page exists is asked of the newest page alone - older pages say nothing about
-what comes after the last one, so the button cannot go dead while items remain. Only the
-favorites request sends `favorites_only`; a plain browse leaves the argument out
-altogether instead of overriding the upstream default with `false`, and the fake
-upstream in the server tests filters on that flag, so the difference is checked rather
-than assumed. That favorites
+than one page stays reachable: one offset walks playlists, albums and artists together,
+because the server answers all three collections with the same paging parameters. Pages
+belong to the search term that fetched them, so a new term starts the listing over
+rather than appending to the old one, and whether another page exists is asked of the
+newest page alone - older pages say nothing about what comes after the last one, so the
+button cannot go dead while items remain. The Sort control sends `sort`, and the order
+is asked for again on every page, because the server pages whatever order it was given:
+a page fetched without it arrives in the default order and repeats items the screen has
+already shown. The dropdown offers only the four names the server maps to a column it
+will order by, and the server refuses anything else with a 400 rather than passing an
+unmapped name upstream - Music Assistant drops an argument it does not know without
+saying so, which is how a wrong name would otherwise arrive as an unsorted listing and no
+error at all. Only the favorites request sends `favorite`; a plain browse leaves the
+argument out altogether instead of overriding the upstream default with `false`, and the
+fake upstream in the server tests filters on that flag, so the difference is checked
+rather than assumed. That favorites
 request is separate from the browse request and can fail on its own: when it does and
-nothing is cached behind it, the Family favorites section says the favorites could not
-be loaded instead of claiming nothing is marked favorite, and stays quiet when a
-listing is already on screen. Each library response is also saved to `localStorage`
+nothing is cached behind it, the Favorites section says the favorites could not be
+loaded instead of claiming nothing is marked favorite, and stays quiet when a listing is
+already on screen.
+
+A section header quotes how many items the collection holds - "64 items" over a grid of
+fifty covers - because the server counts them with `music/{type}/count` in the same fan-
+out as the listing, and the line under the grid says which slice of them is on screen.
+Both numbers are best-effort: a count that fails, or a Music Assistant too old to have
+the command, leaves the header quoting the items actually on screen rather than inventing
+a total, and a search quotes its own hits either way, because the counts are library-wide
+and the count command has no search argument to carry. An album card's second line is the
+release year and the credited artists, which the album listing carries and the playlist
+and artist listings do not; an album with neither shows only its name, and no other card
+gets a filler line.
+
+Each library response is also saved to `localStorage`
 (`MUSIC_LIBRARY_STORAGE_PREFIX`, fresh for `MUSIC_PERSISTED_LIBRARY_MAX_AGE_MS`) and
 replayed on an offline reload, so AC13's "already-cached items" survive a page reload
 and not just a network blip. A replay is a fallback rather than a new response: the page
 shows the saved listing without writing it back, so reloading a stale snapshot cannot
-keep extending its own age. A speaker that never reported a level shows '—' rather
+keep extending its own age. A save written by an older build still paints: albums and
+counts are additions to the library rather than the library itself, so a missing or
+corrupt one of those is dropped while the playlists, artists and speakers that are there
+still load. A speaker that never reported a level shows '—' rather
 than a fake 0 %, and volume posts one command per interaction - on release, or after
 `MUSIC_VOLUME_COMMIT_MS` of keyboard stillness - never one per arrow keypress.
 Controls go dark when the browser is offline, while a command is in flight, or when
@@ -227,6 +262,25 @@ exactly as Vite expects, and a test asserts both.
       least 48 px tall and wide; the shared target class floors both dimensions.
 - [x] The Lovelace card and the page agree about what the living room speaker is doing.
 
+The lines above were checked against the build that shipped them. The redesign that
+followed - the Albums tab, the Sort control, the collection counts, the poster grid and
+the progress bar - has not been walked on the kiosk yet, so its lines stay open until it
+has:
+
+- [ ] The four tabs switch between favorites, playlists, albums and artists, and an
+      album card shows its release year and credited artists as its second line.
+- [ ] Sort changes the order on screen, and 'Load more' keeps that order instead of
+      drifting back to the default one partway through a listing.
+- [ ] The section header quotes the whole collection - this household has 64 albums, and
+      the header says so over a grid of the first page - and the line under the grid says
+      which slice of it is showing.
+- [ ] Tapping Play on an album starts the album on the selected speaker.
+- [ ] The progress bar tracks the queue: it moves while a track plays, the two clocks
+      beside it agree with the speaker, and a stream with no stated length leaves the
+      progress row out entirely.
+- [ ] Twelve poster columns fit the kiosk's width without the page itself scrolling, and
+      the now-playing bar stays put while covers move behind it.
+
 ## When it does not work
 
 The server sends short, fixed messages. They are the fastest way to the cause.
@@ -239,11 +293,12 @@ The server sends short, fixed messages. They are the fastest way to the cause.
 | `that music player is not available` | The speaker was never ticked in the checkbox list for that server, or belongs to a different server. |
 | `no music player is configured` | The server has no allowed speakers yet - tick at least one under Settings > Integrations > Music - and the request named no speaker. |
 | `request must come from the app` | The page's origin is not the server's own origin or `FRONTEND_URL`. On a development box, `MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS=true` also trusts the Vite dev origins. |
-| `uri must name a library playlist or artist` | Something other than `library://playlist/<id>` or `library://artist/<id>` reached `/play`. |
+| `uri must name a library playlist, album or artist` | Something other than `library://playlist/<id>`, `library://album/<id>` or `library://artist/<id>` reached `/play`. |
 | `send either an action or a volume` | A `/control` body carried both, or neither. |
 | `volume must be between 0 and 100` | A volume outside 0–100 reached `/control`. |
 | `action must be play, pause, next or previous` | An action outside those four reached `/control`. |
 | `search is too long` | More than 100 characters reached `/library`. |
+| `sort must be title, added, played or random` | A `sort` value outside those four reached `/library`. The page's dropdown offers only those four, so this is something other than the page asking; the request is refused rather than passed upstream, where an unknown argument would be dropped without a word. |
 | `invalid music command` | The body was not one JSON object, or it had a field the server does not know. |
 
 ## Turning it off
