@@ -320,7 +320,7 @@ func (s *MusicService) SetPlayers(id, familyID string, players []MusicPlayer) er
 	return tx.Commit()
 }
 
-// maDiscoveredPlayer mirrors the fields players/get-style answers carry.
+// maDiscoveredPlayer mirrors the fields players/all reports for each speaker.
 // Available is a pointer because older Music Assistant builds omit it, and
 // "unknown" must not read as "off" in a checkbox list.
 type maDiscoveredPlayer struct {
@@ -330,9 +330,9 @@ type maDiscoveredPlayer struct {
 }
 
 // TestConfig checks a not-yet-saved URL/token pair and returns the speakers
-// the Settings page turns into checkboxes. players/list is the modern
-// command; get_players is the pre-2.5 spelling, tried only when the modern
-// one is rejected, so an older Music Assistant still answers the test.
+// the Settings page turns into checkboxes. Music Assistant refuses a command
+// name it has not registered with HTTP 400, so discovery has to ask by its real
+// name: players/all is the command that lists every speaker it knows.
 func (s *MusicService) TestConfig(ctx context.Context, rawURL, token string) ([]DiscoveredPlayer, error) {
 	client, err := NewMusicAssistantClient(rawURL, token)
 	if err != nil {
@@ -355,11 +355,12 @@ func (s *MusicService) TestServer(ctx context.Context, id, familyID string) ([]D
 }
 
 func listDiscoveredPlayers(ctx context.Context, client *MusicAssistantClient) ([]DiscoveredPlayer, error) {
+	// One command, by its real name. Retrying a second guessed name would only
+	// be a second refusal in front of the user, and the message below already
+	// says what a refusal means.
 	var upstream []maDiscoveredPlayer
-	if err := client.Call(ctx, "players/list", nil, &upstream); err != nil {
-		if err := client.Call(ctx, "get_players", nil, &upstream); err != nil {
-			return nil, err
-		}
+	if err := client.Call(ctx, "players/all", nil, &upstream); err != nil {
+		return nil, err
 	}
 
 	players := make([]DiscoveredPlayer, 0, len(upstream))
