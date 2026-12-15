@@ -536,6 +536,29 @@ CREATE TABLE IF NOT EXISTS immich_sources (
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS music_servers (
+	id TEXT PRIMARY KEY,
+	family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+	name TEXT NOT NULL DEFAULT 'Music Assistant',
+	url TEXT NOT NULL DEFAULT '',
+	token TEXT NOT NULL DEFAULT '',
+	enabled INTEGER NOT NULL DEFAULT 1,
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_music_servers_family
+	ON music_servers(family_id, enabled);
+
+CREATE TABLE IF NOT EXISTS music_players (
+	id TEXT PRIMARY KEY,
+	server_id TEXT NOT NULL REFERENCES music_servers(id) ON DELETE CASCADE,
+	player_id TEXT NOT NULL,
+	name TEXT NOT NULL DEFAULT '',
+	is_default INTEGER NOT NULL DEFAULT 0,
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	UNIQUE(server_id, player_id)
+);
+
 CREATE TABLE IF NOT EXISTS ai_providers (
 	id TEXT PRIMARY KEY,
 	name TEXT NOT NULL,

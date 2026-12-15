@@ -7,8 +7,8 @@
 # Home Assistant builds the entity id from the player name, so
 # media_player.living_room_speaker below is a placeholder. Confirm the real id
 # under Developer Tools > States once the Music Assistant integration is set up,
-# and change it here and MUSIC_ASSISTANT_PLAYER_ID together whenever the
-# default speaker changes.
+# and change it here and the default speaker under Settings > Integrations >
+# Music together whenever the default speaker changes.
 type: view
 title: Music
 path: music
