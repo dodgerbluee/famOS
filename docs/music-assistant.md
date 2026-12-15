@@ -28,10 +28,10 @@ household, and one family never sees another family's servers. Each entry takes:
 | Access key | `<music-assistant-long-lived-token>` | Sent as a bearer header on every command. Stored server-side and never echoed back to the browser. |
 
 Press **Test Connection** before saving: the server asks Music Assistant for its
-players and the page turns the answer into a checkbox list. Tick the speakers the
-household may control and pick the default — the speaker a bare "play" request
-lands on. A household can add more than one server, each with its own allowed
-speakers, and each can be switched off without removing it.
+players (`players/all`) and the page turns the answer into a checkbox list. Tick
+the speakers the household may control and pick the default — the speaker a bare
+"play" request lands on. A household can add more than one server, each with its
+own allowed speakers, and each can be switched off without removing it.
 
 Only one music environment variable is left:
 
