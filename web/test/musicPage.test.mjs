@@ -859,18 +859,32 @@ test('the music page renders the library, favorites and a persistent player', ()
   assert.match(page, /md:h-full md:min-h-0/);
   assert.match(page, /min-h-0 flex-1 flex-col md:overflow-y-auto/);
   assert.doesNotMatch(page, /sticky bottom-0/);
-  // The four views are switched with segmented tab buttons, the way the
-  // homelab page switches its widget filters, rather than stacked.
+  // The four views are switched with loose pills of equal width, the way the
+  // mockup draws them: only the one in use is filled, which is what makes the
+  // current section legible from across a room.
   assert.match(page, /role="group"/);
   assert.match(page, /aria-pressed=\{section === entry\.id\}/);
+  assert.match(page, /grid-cols-4 gap-3/);
+  assert.match(page, /bg-brand\/55/);
   // Search and the tabs share one row, the way the mockup draws them: the tabs
   // switch what the screen shows, so they belong beside the box that narrows it.
-  assert.match(page, /role="search"[\s\S]{0,1200}role="group"/);
-  // Poster cards are the shape of the sleeve they came in, twelve to a row on a
-  // wide screen - the mockup's own measure - and step down as the window
-  // narrows, so the same page works on a tablet and a phone.
-  assert.match(page, /aspect-\[4\/5\]/);
+  assert.match(page, /role="search"[\s\S]{0,2000}role="group"/);
+  // Covers are square - the shape Music Assistant stores its artwork in -
+  // twelve to a row on a wide screen, the mockup's own measure, and they step
+  // down as the window narrows, so the same page works on a tablet and a phone.
+  assert.match(page, /aspect-square/);
   assert.match(page, /2xl:grid-cols-12/);
+  // The heading, the covers and the line under them sit inside one raised
+  // panel, and the player is its own floating panel rather than a strip welded
+  // to the bottom edge of the screen - both as the mockup draws them.
+  assert.match(page, /rounded-card border border-border-subtle border-t-border bg-surface-light\/40/);
+  assert.match(page, /rounded-card border border-border-subtle bg-surface-light\/70/);
+  assert.doesNotMatch(page, /rounded-t-card|border-t border-border/);
+  // The volume slider is drawn rather than native: a native one keeps its own
+  // grey groove, a foreign object beside the progress track the mockup draws
+  // the same slider next to.
+  assert.match(page, /horizon-range/);
+  assert.match(sourceOf('../src/index.css'), /\.horizon-range::-webkit-slider-thumb/);
   // The section header quotes how many items the collection holds, and the
   // line under the grid says which slice of them is on screen.
   assert.match(page, /musicSectionCount\(section, view, items\.length, searching\)/);
@@ -992,8 +1006,8 @@ test('every music control measures at least 48 px in both dimensions', () => {
 
   // The controls AC11 names by name are among those measured above.
   assert.match(page, /<Select[\s\S]{0,80}className=\{MUSIC_TOUCH_TARGET_CLASS\}/);
-  assert.match(page, /type="search"[\s\S]{0,400}className=\{`\$\{MUSIC_TOUCH_TARGET_CLASS\} w-full/);
-  assert.match(page, /type="range"[\s\S]{0,600}className=\{`\$\{MUSIC_TOUCH_TARGET_CLASS\} w-32`\}/);
+  assert.match(page, /type="search"[\s\S]{0,400}className=\{`\$\{MUSIC_TOUCH_TARGET_CLASS\} h-14 w-full/);
+  assert.match(page, /type="range"[\s\S]{0,600}className=\{`\$\{MUSIC_TOUCH_TARGET_CLASS\} w-36/);
   assert.equal((page.match(/aria-label="Previous"/g) ?? []).length, 1);
   assert.equal((page.match(/aria-label="Next"/g) ?? []).length, 1);
 });
