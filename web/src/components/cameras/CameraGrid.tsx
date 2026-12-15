@@ -231,8 +231,7 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
   }, [name, streamUrl, candidatesKey]);
 
   useEffect(() => {
-    if (shouldStream) controller.current?.activate();
-    else controller.current?.deactivate();
+    if (shouldStream) controller.current?.activate(); else controller.current?.deactivate();
   }, [name, streamUrl, candidatesKey, shouldStream]);
 
   return (

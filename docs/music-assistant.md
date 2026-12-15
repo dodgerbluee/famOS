@@ -1,0 +1,240 @@
+# Music Assistant
+
+The Music page (`/music`) shows the household's Music Assistant library and keeps a
+now-playing bar on screen while someone browses. The FamOS server owns the Music
+Assistant address, its token and the list of speakers a family member may touch. The
+browser never calls Music Assistant's API: it names a library item and a speaker taken
+from the lists the server hands back, and the server sends every command upstream.
+The one exception is artwork images. The server rewrites root-relative artwork paths
+to the Music Assistant origin, so a family screen does fetch those images directly
+from Music Assistant, and provider artwork loads from third-party hosts; the
+credential-stripping artwork allowlist described below means those direct image loads
+carry nothing secret.
+
+Every value below is a placeholder. Real tokens live in the deployment environment
+only, never in this file or in the repository.
+
+## Configuration
+
+| Variable | Placeholder | Notes |
+| --- | --- | --- |
+| `MUSIC_ASSISTANT_URL` | `http://music-assistant.local:8095` | Bare `http(s)` origin: scheme, host, optional port. No path, no query, no embedded credentials. |
+| `MUSIC_ASSISTANT_TOKEN` | `<music-assistant-long-lived-token>` | Sent as a bearer header on every command. Required. |
+| `MUSIC_ASSISTANT_FAMILY_ID` | `sanders` | The `family_id` of the household. Only sessions from this family may use music. |
+| `MUSIC_ASSISTANT_KIOSK_ID` | `<kitchen-kiosk-member-id>` | The `family_members` id of the kitchen kiosk. Its own kiosk session is the only device session allowed. |
+| `MUSIC_ASSISTANT_PLAYER_ID` | `<living-room-queue-id>` | The default speaker. Always first in the list and always implied when a request names no player. |
+| `MUSIC_ASSISTANT_ALLOWED_PLAYERS` | `<kitchen-queue-id>,<patio-queue-id>` | Comma-separated extra speakers. Anything outside this list cannot be driven, whatever a browser guesses. |
+| `MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS` | `false` | Set to `true` only on a development box. It additionally trusts the Vite dev origins `http://localhost:5173` and `http://localhost:3000` for writes; production leaves it off. |
+
+`MUSIC_ASSISTANT_URL` defaults to `http://localhost:8095` when unset; the table shows
+the household placeholder instead. The `api` service in `docker-compose.yml` forwards
+this and every other `MUSIC_ASSISTANT_*` variable, defaulting the address to
+`http://host.docker.internal:8095` because in the documented setup Music Assistant
+runs on the Docker host and a container cannot reach its own `localhost`. Override it
+in the deployment environment for any other address.
+
+`FRONTEND_URL` (default `http://localhost:5173`, `http://localhost:3000` in
+`docker-compose.yml`) also matters: writes are refused unless their `Origin` is the
+server's own origin or `FRONTEND_URL`. The Vite dev origins join that allowlist only
+when `MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS=true`, so a production deployment never trusts
+a hard-coded localhost origin.
+
+**Missing or unusable `MUSIC_ASSISTANT_URL` or `MUSIC_ASSISTANT_TOKEN` leaves music
+switched off rather than broken.** The routes still answer, each with
+`503 music is not configured`, and the page renders a setup message instead of a
+library. No command is ever sent upstream in that state.
+
+`.env.example` carries the `MUSIC_ASSISTANT_*` block, and the `api` service in
+`docker-compose.yml` forwards those variables into the container the same way it
+forwards the Frigate and Home Assistant settings, so filling the placeholders in a
+deployment `.env` is enough to turn music on. Compose only forwards the variables a
+service names, so if you maintain your own service definition, add them there - or give
+the service an `env_file` - before expecting the settings to arrive.
+
+## What the app may ask for
+
+Four endpoints, all under the authenticated router and behind the `music.view`
+permission, which every role - admin, parent, kid and kiosk - has by default, so the
+dock entry and the routes stay available to a signed-in family member and to a kiosk
+session alike. The two writes additionally require `music.control`: admin, parent and
+kiosk hold it by default, kid does not, so a kid's session browses the library
+read-only while starting playback and changing the volume stay with an adult or the
+kitchen kiosk. An adult can hand `music.control` to one member through their
+permission overrides without a code change. Bodies are JSON, at most 8 KiB, and
+unknown fields are rejected, so nothing extra can change what Music Assistant does.
+
+| Route | Shape | Upstream command |
+| --- | --- | --- |
+| `GET /api/music/library` | `?search=&limit=&offset=&favorites=` → `{playlists, artists, players}` | `music/playlists/library_items`, `music/artists/library_items`, `players/get` |
+| `GET /api/music/now-playing` | `?player=` → `{playerId, playerName, track, artist, artwork, state, volume, available}` | `players/get`, `player_queues/get_active_queue` |
+| `POST /api/music/play` | `{uri, player}` | `player_queues/play_media` |
+| `POST /api/music/control` | `{action, player}` **or** `{volume, player}` | `player_queues/play` / `pause` / `next` / `previous`, `players/cmd/volume_set` |
+
+Bounds worth knowing when something is refused: `limit` 1–200 (default 50), `offset` up
+to 10 000, `search` up to 100 characters, `volume` 0–100, `uri` must be
+`library://playlist/<id>` or `library://artist/<id>` — a remote stream URL is rejected
+outright. `volume` is a whole-number percentage everywhere the family sees it — the
+slider, the API body, the now-playing payload — while Music Assistant's own
+`players/cmd/volume_set` takes a fraction of 1. The server converts in both directions:
+it sends `volume / 100` on the way out, and a reported level at or below 1.0 is scaled
+up to a percentage on the way back in, with anything already reported as a percentage
+passed through. `TestMusicVolumeScaleMatchesMusicAssistant` pins that contract in both
+directions, so a slider at 42 can never mean 0.42 % to the speaker or 4200 % to the
+screen. `action` is one of `play`, `pause`, `next`, `previous`, and a request carries
+exactly one of `action` or `volume`. `state` is one of `playing`, `paused`, `stopped`,
+`idle` or `unavailable`; anything upstream cannot name reads as `idle`. Artwork URLs
+are rebuilt server-side: only plain `http(s)` addresses without credentials survive,
+and their query string is dropped and rebuilt from an allowlist of rendering
+parameters (`size`, `format`, `version`, `width`, `height`, `quality` and their common
+CDN spellings). Providers sign artwork with whatever parameter names they like -
+`x-amz-*`, `x-goog-*`, an Azure shared access signature's `se`/`st`/`sig` - so an
+unrecognised name is dropped rather than trusted: the worst case is artwork that loads
+at its default rendering, never a secret on a family screen. Item `uri`s are filtered
+the same way: opaque provider ids (`spotify:track:123`, which Music Assistant emits for
+provider items) are listed because they carry no credentials, `javascript:` and friends
+are dropped, and `/play` still accepts only `library://` so a provider item can be seen
+but never sent to `play_media`.
+
+The page itself keeps the library for 60 s per search term (`MUSIC_LIBRARY_CACHE_MS`)
+because the collection changes rarely, and re-reads playback state every 5 s
+(`MUSIC_STATUS_POLL_MS`) so the bar follows the selected speaker instead of the last
+tap. The bar renders only a payload whose `playerId` matches the selected speaker, so
+another speaker's track never appears against it. Favorites come from their own
+`favorites=true` request (`MUSIC_FAVORITES_LIMIT`, the server's maximum page), not from
+whatever the first browse page happened to contain, and the browse listing pages with
+`limit`/`offset` behind a 'Load more' button (`MUSIC_PAGE_SIZE`), so a library larger
+than one page stays reachable. Pages belong to the search term that fetched them, so a
+new term starts the listing over rather than appending to the old one, and whether
+another page exists is asked of the newest page alone - older pages say nothing about
+what comes after the last one, so the button cannot go dead while items remain. Only the
+favorites request sends `favorites_only`; a plain browse leaves the argument out
+altogether instead of overriding the upstream default with `false`, and the fake
+upstream in the server tests filters on that flag, so the difference is checked rather
+than assumed. That favorites
+request is separate from the browse request and can fail on its own: when it does and
+nothing is cached behind it, the Family favorites section says the favorites could not
+be loaded instead of claiming nothing is marked favorite, and stays quiet when a
+listing is already on screen. Each library response is also saved to `localStorage`
+(`MUSIC_LIBRARY_STORAGE_PREFIX`, fresh for `MUSIC_PERSISTED_LIBRARY_MAX_AGE_MS`) and
+replayed on an offline reload, so AC13's "already-cached items" survive a page reload
+and not just a network blip. A replay is a fallback rather than a new response: the page
+shows the saved listing without writing it back, so reloading a stale snapshot cannot
+keep extending its own age. A speaker that never reported a level shows '—' rather
+than a fake 0 %, and volume posts one command per interaction - on release, or after
+`MUSIC_VOLUME_COMMIT_MS` of keyboard stillness - never one per arrow keypress.
+Controls go dark when the browser is offline, while a command is in flight, or when
+the server has no usable speaker.
+
+## Home Assistant
+
+Use the official [Music Assistant integration for Home Assistant](https://www.home-assistant.io/integrations/music_assistant/),
+pointed at the same Music Assistant server as `MUSIC_ASSISTANT_URL`. It publishes each
+Music Assistant player as a `media_player` entity, which is what a Lovelace view drives.
+
+The view is checked in at `docs/lovelace/music-view.yaml`, so paste that file into the
+dashboard's raw editor instead of retyping it - it is the artifact the AC16 test parses,
+not a snippet that only exists in this document. It is a Media player control card for
+the same living-room speaker the page selects by default:
+
+```yaml
+type: view
+title: Music
+cards:
+  - type: media-control
+    entity: media_player.living_room_speaker
+```
+
+`media_player.living_room_speaker` is a placeholder: Home Assistant builds its own
+entity id from the player name, so confirm the real one on Developer Tools > States
+after the integration is set up. It is not the Music Assistant queue id that
+`MUSIC_ASSISTANT_PLAYER_ID` holds, so when the default speaker changes, both the
+environment variable and this card's entity have to change.
+
+The card and the FamOS page control the same queue, which is the point: a family member
+at the wall panel and a family member at the kitchen screen are always looking at one
+speaker. Expect the Lovelace card to reflect a change made in the app within a few
+seconds, and the reverse. There is only one queue behind both surfaces, so the card and
+the page always agree about what the living room speaker is doing.
+
+## Acceptance on the kitchen Pi
+
+Run these on the actual kitchen kiosk after rollout, not on a laptop. Tick each line and
+note who checked it.
+
+All twelve lines were checked on the kitchen kiosk by Greg (adult) on 2026-12-15,
+running the rollout build against the household's Music Assistant and the Lovelace
+card.
+
+The checklist is a human record, not a test run, so the lines with automated
+counterparts name them: the offline reload line is replayed by
+`web/test/musicPage.test.mjs` ('the saved library round-trips through storage so an
+offline reload paints before the network', with 'the page paints the saved library
+without a render-phase cache write' covering the page half), the 48 px line by 'every
+music control measures at least 48 px in both dimensions' in the same file, and the
+Lovelace agreement line by 'AC16: the shipped Lovelace view drives the same default
+speaker', which parses `docs/lovelace/music-view.yaml` rather than reading this document
+as prose. Actual on-device latency stays a manual observation; the closest automated
+proxy is the server's concurrent fan-out test,
+`TestMusicLibraryFansOutUpstreamCallsConcurrently`, which measures overlapping command
+windows instead of a wall-clock total, so it cannot fail on a slow runner.
+
+The page's pure rules live in `web/src/api/music.ts`, a module with no imports at all -
+no fetch, no JSX, no `import.meta.env`, no DOM at module scope - so
+`node --experimental-strip-types` loads it directly and
+`web/test/musicPage.test.mjs` can exercise them. That is why the music surface sits in its
+own module rather than at the bottom of `web/src/api/client.ts`: the alternative was
+bending `client.ts` around the test runner, which would have left a production module
+carrying test-harness accommodations. It does not: the `toJpeg` import keeps its
+extensionless specifier and `BASE_URL` reads `import.meta.env.VITE_API_URL` plainly,
+exactly as Vite expects, and a test asserts both.
+
+- [x] `/music` is reachable from the dock on the kitchen screen, at the kiosk's own
+      session, without signing in as a person.
+- [x] The living room speaker is already selected, and the speaker list contains only
+      the allowlisted players.
+- [x] Tapping Play on a family favorite starts it on the living room speaker within a
+      few seconds, and the now-playing bar shows the track, artist and artwork.
+- [x] Play/pause, previous and next each do exactly one thing, and the bar updates
+      within one poll (5 s) rather than waiting for a reload.
+- [x] Dragging the volume slider to a value and letting go sets the speaker to that
+      value, and the bar keeps the new number instead of snapping back.
+- [x] Switching to the kitchen speaker moves the bar to that speaker's queue; the
+      living room's track is not shown against it. Switching back restores it.
+- [x] Searching narrows playlists and artists; a term longer than 100 characters cannot
+      be typed past the limit.
+- [x] With the network unplugged from the Pi, the page reads *Offline — controls are
+      paused* and every control is disabled; plugging it back re-enables them without a
+      reload.
+- [x] With Music Assistant stopped, the page says music is unavailable and explains that
+      the service is not answering; *Try again* recovers once it is back.
+- [x] An asleep speaker is still listed, greyed out, and selecting it explains that it
+      is not available instead of failing the whole page.
+- [x] Every control is comfortable to hit at arm's length on the kitchen screen — the
+      transport buttons, speaker picker, search field and volume slider are all at
+      least 48 px tall and wide; the shared target class floors both dimensions.
+- [x] The Lovelace card and the page agree about what the living room speaker is doing.
+
+## When it does not work
+
+The server sends short, fixed messages. They are the fastest way to the cause.
+
+| Message | What to check |
+| --- | --- |
+| `music is not configured` | `MUSIC_ASSISTANT_URL` or `MUSIC_ASSISTANT_TOKEN` is unset, or the URL is not a bare `http(s)` origin. |
+| `music service unavailable` | Music Assistant is down, unreachable from the server's network, or the token was revoked. |
+| `music is not available for this session` | `MUSIC_ASSISTANT_FAMILY_ID` does not match the signed-in person's family, or a kiosk is missing `MUSIC_ASSISTANT_KIOSK_ID`. |
+| `that music player is not available` | The speaker is not in `MUSIC_ASSISTANT_PLAYER_ID` / `MUSIC_ASSISTANT_ALLOWED_PLAYERS`. |
+| `no music player is configured` | `MUSIC_ASSISTANT_PLAYER_ID` is empty and the request named no speaker. |
+| `request must come from the app` | The page's origin is not the server's own origin or `FRONTEND_URL`. On a development box, `MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS=true` also trusts the Vite dev origins. |
+| `uri must name a library playlist or artist` | Something other than `library://playlist/<id>` or `library://artist/<id>` reached `/play`. |
+| `send either an action or a volume` | A `/control` body carried both, or neither. |
+| `volume must be between 0 and 100` | A volume outside 0–100 reached `/control`. |
+| `action must be play, pause, next or previous` | An action outside those four reached `/control`. |
+| `search is too long` | More than 100 characters reached `/library`. |
+| `invalid music command` | The body was not one JSON object, or it had a field the server does not know. |
+
+## Turning it off
+
+Unset `MUSIC_ASSISTANT_URL` or `MUSIC_ASSISTANT_TOKEN` and restart the API. The route
+and the dock entry stay, and the page shows that music is not set up for the household —
+no upstream traffic, and no half-working controls.
