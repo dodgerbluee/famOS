@@ -8,12 +8,16 @@ import {
   MUSIC_PLAY_PATH,
   MUSIC_SEARCH_DEBOUNCE_MS,
   MUSIC_SEARCH_MAX_CHARS,
+  MUSIC_SECTIONS,
+  MUSIC_SORTS,
   MUSIC_STATUS_POLL_MS,
   MUSIC_TOUCH_TARGET_CLASS,
   MUSIC_VOLUME_COMMIT_MS,
   MUSIC_VOLUME_MAX,
   MUSIC_VOLUME_MIN,
   musicActionBody,
+  musicCardSubtitle,
+  musicCountLabel,
   musicControlsDisabled,
   musicErrorMessage,
   musicErrorPanel,
@@ -21,9 +25,13 @@ import {
   musicIsNotConfigured,
   musicLibraryPath,
   musicMergeLibraryPages,
-  musicNowPlayingLabel,
+  musicNowPlayingLines,
   musicNowPlayingPath,
   musicPlayBody,
+  musicProgressPercent,
+  musicSectionCount,
+  musicShowingRange,
+  musicTimeLabel,
   musicView,
   musicVolumeBody,
   musicVolumeReadout,
@@ -36,6 +44,8 @@ import {
   type MusicLibraryResponse,
   type MusicNowPlaying,
   type MusicPlaybackAction,
+  type MusicSectionId,
+  type MusicSort,
 } from '../api/music';
 import { Select } from '../components/ui/Select';
 import { useAuth } from '../contexts/AuthContext';
@@ -67,10 +77,16 @@ function writeStoredPlayer(playerId: string) {
 /** Stable empty list for the derived 'Load more' pages, so the memos below do not churn. */
 const EMPTY_PAGES: MusicLibraryResponse[] = [];
 
+/**
+ * A cover, in the tall shape of the sleeve it was made for. Music Assistant's
+ * artwork is square, so it is cropped from the centre rather than stretched,
+ * and an item with no artwork at all keeps the same shape and shows the note
+ * glyph, which is what holds the grid's columns level.
+ */
 function ItemArtwork({ src }: { src: string }) {
   if (!src) {
     return (
-      <div aria-hidden="true" className="grid aspect-square w-full place-items-center bg-surface text-text-dim">
+      <div aria-hidden="true" className="grid aspect-[4/5] w-full place-items-center bg-surface text-text-dim">
         <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
           <path d="M9 18V5l12-2v13" />
           <circle cx="6" cy="18" r="3" />
@@ -79,7 +95,7 @@ function ItemArtwork({ src }: { src: string }) {
       </div>
     );
   }
-  return <img src={src} alt="" loading="lazy" className="aspect-square w-full object-cover" />;
+  return <img src={src} alt="" loading="lazy" className="aspect-[4/5] w-full object-cover" />;
 }
 
 function MediaCard({
@@ -93,6 +109,7 @@ function MediaCard({
   starting: boolean;
   onPlay: (item: MusicLibraryItem) => void;
 }) {
+  const subtitle = starting ? 'Starting…' : musicCardSubtitle(item);
   return (
     <article className="overflow-hidden rounded-card bg-surface-light">
       <div className="relative">
@@ -115,64 +132,16 @@ function MediaCard({
           )}
         </button>
       </div>
-      <div className="min-w-0 p-3">
-        <h3 className="truncate text-sm font-semibold text-text-bright">{item.name}</h3>
-        <p className="truncate text-xs text-text-dim">{starting ? 'Starting…' : item.favorite ? 'Family favorite' : 'From the library'}</p>
+      {/* Cards are barely wider than a cover at the widest layout, so both
+          lines are kept short and cut off with an ellipsis rather than
+          wrapping and pushing the rows below them out of step. */}
+      <div className="min-w-0 px-2 py-1.5">
+        <h3 className="truncate text-xs font-semibold text-text-bright">{item.name}</h3>
+        {subtitle && <p className="truncate text-[11px] text-text-dim">{subtitle}</p>}
       </div>
     </article>
   );
 }
-
-function MediaSection({
-  id,
-  title,
-  items,
-  emptyLabel,
-  disabled,
-  busyKey,
-  onPlay,
-}: {
-  id: string;
-  title: string;
-  items: MusicLibraryItem[];
-  emptyLabel: string;
-  disabled: boolean;
-  busyKey: string;
-  onPlay: (item: MusicLibraryItem) => void;
-}) {
-  return (
-    <section aria-labelledby={id}>
-      {/* The tab button above the grid already names the section in print;
-          the heading stays for screen readers only, so the covers get the
-          vertical space instead. */}
-      <h2 id={id} className="sr-only">
-        {title}
-      </h2>
-      {items.length === 0 ? (
-        <p className="rounded-card bg-surface p-4 text-sm text-text-dim">{emptyLabel}</p>
-      ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {items.map((item) => (
-            <MediaCard key={item.uri} item={item} disabled={disabled} starting={busyKey === item.uri} onPlay={onPlay} />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-/**
- * The three library views, switched with a segmented tab button rather than
- * stacked one under another: the page itself never scrolls, so each view
- * gets the whole content area and scrolls inside it.
- */
-const MUSIC_SECTIONS = [
-  { id: 'favorites', label: 'Favorites' },
-  { id: 'playlists', label: 'Playlists' },
-  { id: 'artists', label: 'Artists' },
-] as const;
-
-type MusicSectionId = (typeof MUSIC_SECTIONS)[number]['id'];
 
 /**
  * Music: the household's Music Assistant library, plus a now-playing bar that
@@ -186,11 +155,11 @@ type MusicSectionId = (typeof MUSIC_SECTIONS)[number]['id'];
  * is polled (MUSIC_STATUS_POLL_MS) so the bar follows the speaker rather than
  * what was last tapped. Family favorites come from the server's own
  * `favorites=true` listing, so a starred item outside the first browse page
- * still appears near the top, and 'Load more' walks the rest of a large
- * library with the server's paging contract. Every control is disabled while
- * the browser is offline, while a command is in flight, or when the server has
- * no usable speaker for this session, and each failure is explained in words a
- * family member can act on.
+ * still appears, the Sort control asks the upstream for the order it shows,
+ * and 'Load more' walks the rest of a large library with the server's paging
+ * contract. Every control is disabled while the browser is offline, while a
+ * command is in flight, or when the server has no usable speaker for this
+ * session, and each failure is explained in words a family member can act on.
  */
 export function Music() {
   // music.control is what lets this session write to the speakers. A kid
@@ -200,6 +169,9 @@ export function Music() {
   const canControl = hasPermission('music.control');
   const [preferredPlayer, setPreferredPlayer] = useState(readStoredPlayer);
   const [section, setSection] = useState<MusicSectionId>('favorites');
+  // Recently added first, which is what the screen looks like on a fresh
+  // install: the newest things in the library are the ones worth finding.
+  const [sort, setSort] = useState<MusicSort>('added');
   const [searchDraft, setSearchDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
@@ -245,15 +217,16 @@ export function Music() {
     };
   }, []);
 
-  // One cache key per search term, so returning to the browse view - or to a
-  // term that was already typed - reuses the library instead of re-requesting
-  // it on every tap.
-  const libraryKey = musicLibraryPath(searchQuery ? { search: searchQuery, limit: MUSIC_PAGE_SIZE } : { limit: MUSIC_PAGE_SIZE });
-  const favoritesKey = musicLibraryPath(
-    searchQuery
-      ? { search: searchQuery, favorites: true, limit: MUSIC_FAVORITES_LIMIT }
-      : { favorites: true, limit: MUSIC_FAVORITES_LIMIT },
-  );
+  // One cache key per search term and order, so returning to the browse view -
+  // or to a term that was already typed - reuses the library instead of
+  // re-requesting it on every tap.
+  const libraryKey = musicLibraryPath({ ...(searchQuery ? { search: searchQuery } : {}), limit: MUSIC_PAGE_SIZE, sort });
+  const favoritesKey = musicLibraryPath({
+    ...(searchQuery ? { search: searchQuery } : {}),
+    favorites: true,
+    limit: MUSIC_FAVORITES_LIMIT,
+    sort,
+  });
 
   // A reload while offline paints the last library this exact request returned
   // before the network is even tried; the fetch still runs and takes over when
@@ -376,9 +349,14 @@ export function Music() {
         musicLibraryPath({
           ...(searchQuery ? { search: searchQuery } : {}),
           limit: MUSIC_PAGE_SIZE,
-          // One offset walks both kinds, because the server answers playlists
-          // and artists with the same paging parameters: the page after the
-          // last one this screen fetched is the next page for both of them.
+          // The order is asked for again on every page, because a listing
+          // that is being walked one page at a time has to stay in the order
+          // the control chose - and the server pages whatever that order is.
+          sort,
+          // One offset walks all three collections, because the server answers
+          // playlists, albums and artists with the same paging parameters: the
+          // page after the last one this screen fetched is the next page for
+          // all of them.
           offset: MUSIC_PAGE_SIZE * (extraPages.length + 1),
         }),
       );
@@ -391,7 +369,7 @@ export function Music() {
     } finally {
       setLoadingMore(false);
     }
-  }, [online, loadingMore, searchQuery, extraPages.length]);
+  }, [online, loadingMore, searchQuery, sort, extraPages.length]);
 
   const merged = useMemo(() => musicMergeLibraryPages([libraryData, ...extraPages]), [libraryData, extraPages]);
   // Only the newest page decides whether another one is worth asking for, so a
@@ -404,19 +382,46 @@ export function Music() {
   // says which room the speaker lives in.
   const speakerName = view.selectedPlayerName || 'your speaker';
   const nowPlaying = view.nowPlaying;
-  const nowPlayingLabel = musicNowPlayingLabel(view);
+  const nowPlayingLines = musicNowPlayingLines(view);
   const volumeValue = musicVolumeSliderValue(view, volumeDraft);
+
+  const activeSection = MUSIC_SECTIONS.find((entry) => entry.id === section) ?? MUSIC_SECTIONS[0];
+  // One grid for all four tabs: favorites come from their own request, the
+  // collections from the paged browse listing.
+  const items = section === 'favorites' ? view.favorites : merged[section];
+  const canPage = section !== 'favorites' && hasMore;
+  // A search narrows the listing to something the server's counts say nothing
+  // about, so everything that quotes a total falls back to the hits on screen.
+  const searching = searchQuery !== '';
+  const showing = musicShowingRange(section, view, items, searching);
+  const emptyLabels: Record<MusicSectionId, string> = {
+    favorites: view.favoritesError
+      ? 'The favorites list could not be loaded, so this section may be empty even though favorites exist.'
+      : searching
+        ? 'No favorite matches that search.'
+        : 'Nothing is marked favorite yet. Star an item in Music Assistant and it appears here.',
+    playlists: searching ? 'No playlist matches that search.' : 'No playlists in Music Assistant yet.',
+    albums: searching ? 'No album matches that search.' : 'No albums in Music Assistant yet.',
+    artists: searching ? 'No artist matches that search.' : 'No artists in Music Assistant yet.',
+  };
+  // A track with no known length has nothing to measure against, which is how
+  // live radio arrives: the bar leaves the progress row out rather than
+  // printing a clock that runs up against zero.
+  const showProgress = Boolean(nowPlaying && nowPlaying.duration > 0);
+  const progress = musicProgressPercent(nowPlaying?.elapsed ?? 0, nowPlaying?.duration ?? 0);
 
   return (
     <div className="flex min-h-full flex-col gap-4 p-[var(--page-gutter)] md:h-full md:min-h-0">
-      <div className="horizon-page-header flex shrink-0 flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-bright">Music</h1>
-          <p className="text-sm text-text-dim">
-            {view.players.length === 0 ? 'No speaker has been approved for music yet' : `Playing on ${speakerName}`}
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
+      <div className="horizon-page-header flex shrink-0 flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-bold text-text-bright">Music</h1>
+        <p className="flex min-w-0 items-center gap-2 text-sm text-text-dim">
+          {/* A bullet, not a status light: the pill across the row already says
+              whether this is online, and a green dot beside 'Playing on' would
+              claim a track is playing when nothing is. */}
+          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-brand" />
+          {view.players.length === 0 ? 'No speaker has been approved for music yet' : `Playing on ${speakerName}`}
+        </p>
+        <div className="ml-auto flex items-center gap-3">
           <span
             className={`rounded-full px-3 py-1 text-xs font-medium ${
               view.offline ? 'bg-negative/20 text-negative' : 'bg-surface-light text-text-dim'
@@ -457,28 +462,50 @@ export function Music() {
         </section>
       ) : (
         <>
-          <form
-            role="search"
-            className="shrink-0"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setSearchQuery(searchDraft.trim());
-            }}
-          >
-            <label className="sr-only" htmlFor="music-search">
-              Search playlists and artists
-            </label>
-            <input
-              id="music-search"
-              type="search"
-              placeholder="Search playlists and artists"
-              value={searchDraft}
-              maxLength={MUSIC_SEARCH_MAX_CHARS}
-              disabled={view.offline}
-              onChange={(event) => setSearchDraft(event.target.value)}
-              className={`${MUSIC_TOUCH_TARGET_CLASS} w-full max-w-md rounded-control bg-surface-light px-4 text-sm text-text-bright placeholder:text-text-dim disabled:opacity-40`}
-            />
-          </form>
+          {/* Search and the four library tabs share one row: the tabs switch
+              what the screen shows, so they belong beside the box that narrows
+              it rather than stacked above and below it. */}
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
+            <form
+              role="search"
+              className="min-w-0 flex-1 md:max-w-md"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setSearchQuery(searchDraft.trim());
+              }}
+            >
+              <label className="sr-only" htmlFor="music-search">
+                Search playlists, albums and artists
+              </label>
+              <input
+                id="music-search"
+                type="search"
+                placeholder="Search playlists, albums and artists"
+                value={searchDraft}
+                maxLength={MUSIC_SEARCH_MAX_CHARS}
+                disabled={view.offline}
+                onChange={(event) => setSearchDraft(event.target.value)}
+                className={`${MUSIC_TOUCH_TARGET_CLASS} w-full rounded-control bg-surface-light px-4 text-sm text-text-bright placeholder:text-text-dim disabled:opacity-40`}
+              />
+            </form>
+            <div
+              role="group"
+              aria-label="Library sections"
+              className="ml-auto grid shrink-0 grid-cols-4 divide-x divide-border overflow-hidden rounded-control border border-border bg-surface"
+            >
+              {MUSIC_SECTIONS.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  aria-pressed={section === entry.id}
+                  onClick={() => setSection(entry.id)}
+                  className={`inline-flex ${MUSIC_TOUCH_TARGET_CLASS} items-center justify-center px-3 text-sm font-medium transition-colors ${section === entry.id ? 'bg-primary/20 text-text-bright' : 'text-text-dim hover:bg-surface-light'}`}
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           {library.error && !errorPanel && (
             <p role="alert" className="text-sm text-negative">
@@ -507,101 +534,86 @@ export function Music() {
               <div className="h-20 animate-pulse rounded-card bg-surface-light" />
             </div>
           ) : (
-            <>
-              <div
-                role="group"
-                aria-label="Library sections"
-                className="grid shrink-0 grid-cols-3 divide-x divide-border overflow-hidden rounded-control border border-border bg-surface"
-              >
-                {MUSIC_SECTIONS.map((entry) => (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    aria-pressed={section === entry.id}
-                    onClick={() => setSection(entry.id)}
-                    className={`inline-flex ${MUSIC_TOUCH_TARGET_CLASS} items-center justify-center text-sm font-medium transition-colors ${section === entry.id ? 'bg-primary/20 text-text-bright' : 'text-text-dim hover:bg-surface-light'}`}
-                  >
-                    {entry.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* The page stops here: the active view owns the rest of the
-                  height and scrolls inside it, so the now-playing bar keeps
-                  its place at the bottom while covers move behind it. */}
-              <div className="flex min-h-0 flex-1 flex-col md:overflow-y-auto">
-                {section === 'favorites' && (
-                  <>
-                    {/* A favorites request that fails must not read as
-                        'nothing is marked favorite yet'. The message is only
-                        set when nothing is cached behind it, so a stale
-                        listing stays quiet. */}
-                    {view.favoritesError && (
-                      <p role="alert" className="mb-3 text-sm text-negative">
-                        {view.favoritesError}
-                      </p>
-                    )}
-                    <MediaSection
-                      id="music-favorites"
-                      title="Family favorites"
-                      items={view.favorites}
-                      emptyLabel={
-                        view.favoritesError
-                          ? 'The favorites list could not be loaded, so this section may be empty even though favorites exist.'
-                          : searchQuery
-                            ? 'No favorite playlist or artist matches that search.'
-                            : 'Nothing is marked favorite yet. Star a playlist in Music Assistant and it appears here.'
-                      }
-                      disabled={controlsDisabled}
-                      busyKey={busyKey}
-                      onPlay={playItem}
-                    />
-                  </>
-                )}
-                {section === 'playlists' && (
-                  <MediaSection
-                    id="music-playlists"
-                    title="Playlists"
-                    items={merged.playlists}
-                    emptyLabel={searchQuery ? 'No playlist matches that search.' : 'No playlists in Music Assistant yet.'}
-                    disabled={controlsDisabled}
-                    busyKey={busyKey}
-                    onPlay={playItem}
-                  />
-                )}
-                {section === 'artists' && (
-                  <MediaSection
-                    id="music-artists"
-                    title="Artists"
-                    items={merged.artists}
-                    emptyLabel={searchQuery ? 'No artist matches that search.' : 'No artists in Music Assistant yet.'}
-                    disabled={controlsDisabled}
-                    busyKey={busyKey}
-                    onPlay={playItem}
-                  />
-                )}
-                {/* 'Load more' walks the browse listing, which is what the
-                    playlists and artists tabs show; the favorites tab answers
-                    from its own single request. */}
-                {section !== 'favorites' && hasMore && (
-                  <div className="mt-4 flex flex-col items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={loadMore}
-                      disabled={loadingMore || !online}
-                      className={`inline-flex ${MUSIC_TOUCH_TARGET_CLASS} items-center rounded-control bg-surface-light px-5 text-sm font-medium text-text-bright transition-colors hover:bg-primary/20 disabled:opacity-40`}
+            /* The page stops here: the listing owns the rest of the height and
+               scrolls inside it, so the now-playing bar keeps its place at the
+               bottom while covers move behind it. */
+            <div className="flex min-h-0 flex-1 flex-col md:overflow-y-auto">
+              {/* A favorites request that fails must not read as 'nothing is
+                  marked favorite yet'. The message is only set when nothing is
+                  cached behind it, so a stale listing stays quiet, and it
+                  belongs to the tab it describes: a favorites failure says
+                  nothing about the albums on screen. */}
+              {section === 'favorites' && view.favoritesError && (
+                <p role="alert" className="mb-3 text-sm text-negative">
+                  {view.favoritesError}
+                </p>
+              )}
+              <section aria-labelledby="music-section-heading" className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-baseline gap-2">
+                    <h2 id="music-section-heading" className="text-lg font-semibold text-text-bright">
+                      {activeSection.label}
+                    </h2>
+                    <span className="text-sm text-text-dim">
+                      {musicCountLabel(musicSectionCount(section, view, items.length, searching))}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-text-dim">Sort</span>
+                    <Select
+                      aria-label="Sort the listing"
+                      className={MUSIC_TOUCH_TARGET_CLASS}
+                      value={sort}
+                      disabled={view.offline}
+                      onValueChange={(value) => setSort(value as MusicSort)}
                     >
-                      {loadingMore ? 'Loading…' : 'Load more'}
-                    </button>
-                    {moreError && (
-                      <p role="alert" className="text-sm text-negative">
-                        {moreError}
-                      </p>
-                    )}
+                      {MUSIC_SORTS.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {entry.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                </div>
+
+                {items.length === 0 ? (
+                  <p className="rounded-card bg-surface p-4 text-sm text-text-dim">{emptyLabels[section]}</p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 2xl:grid-cols-12">
+                    {items.map((item) => (
+                      <MediaCard key={item.uri} item={item} disabled={controlsDisabled} starting={busyKey === item.uri} onPlay={playItem} />
+                    ))}
                   </div>
                 )}
-              </div>
-            </>
+
+                {/* The line under a listing says which slice of the collection
+                    is on screen, and 'Load more' - which the mockup leaves out,
+                    because a mockup is one screen - is how the rest of a
+                    collection larger than one page is still reachable. */}
+                {(canPage || showing || moreError) && (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      {canPage && (
+                        <button
+                          type="button"
+                          onClick={loadMore}
+                          disabled={loadingMore || !online}
+                          className={`inline-flex ${MUSIC_TOUCH_TARGET_CLASS} items-center rounded-control bg-surface-light px-5 text-sm font-medium text-text-bright transition-colors hover:bg-primary/20 disabled:opacity-40`}
+                        >
+                          {loadingMore ? 'Loading…' : 'Load more'}
+                        </button>
+                      )}
+                      {moreError && (
+                        <p role="alert" className="text-sm text-negative">
+                          {moreError}
+                        </p>
+                      )}
+                    </div>
+                    {showing && <p className="text-sm text-text-dim">{showing}</p>}
+                  </div>
+                )}
+              </section>
+            </div>
           )}
         </>
       )}
@@ -616,10 +628,8 @@ export function Music() {
           <div aria-hidden="true" className="h-14 w-14 shrink-0 rounded-card bg-surface-light" />
         )}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-text-bright">{nowPlayingLabel}</p>
-          <p className="truncate text-xs text-text-dim">
-            {view.playing ? `Playing on ${speakerName}` : `Idle on ${speakerName}`}
-          </p>
+          <p className="truncate text-sm font-semibold text-text-bright">{nowPlayingLines.title}</p>
+          <p className="truncate text-xs text-text-dim">{nowPlayingLines.subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -664,6 +674,25 @@ export function Music() {
             </svg>
           </button>
         </div>
+        {showProgress && (
+          <div className="order-last flex w-full items-center gap-2 md:order-none md:w-64">
+            <span className="w-10 shrink-0 text-right text-xs tabular-nums text-text-dim">{musicTimeLabel(nowPlaying?.elapsed ?? 0)}</span>
+            <div
+              role="progressbar"
+              aria-label="Playback progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(progress)}
+              className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-surface-light"
+            >
+              {/* The clock only moves once every few seconds, so the bar is
+                  eased between readings instead of jumping the whole width of
+                  a track at once. */}
+              <div className="h-full rounded-full bg-primary transition-[width] duration-1000 ease-linear" style={{ width: `${progress}%` }} />
+            </div>
+            <span className="w-10 shrink-0 text-xs tabular-nums text-text-dim">{musicTimeLabel(nowPlaying?.duration ?? 0)}</span>
+          </div>
+        )}
         <div className="flex items-center gap-2">
           <label className="text-xs text-text-dim" htmlFor="music-volume">
             Volume

@@ -88,11 +88,12 @@ type musicAssistantFixture struct {
 	t      *testing.T
 	server *httptest.Server
 
-	mu      sync.Mutex
-	calls   []musicCommand
-	windows []musicCallWindow
-	failure int
-	delays  map[string]time.Duration
+	mu       sync.Mutex
+	calls    []musicCommand
+	windows  []musicCallWindow
+	failure  int
+	failures map[string]int
+	delays   map[string]time.Duration
 }
 
 func newMusicAssistantFixture(t *testing.T) *musicAssistantFixture {
@@ -112,6 +113,20 @@ func (f *musicAssistantFixture) failWith(status int) {
 	f.failure = status
 }
 
+// failCommandWith makes one named command come back rejected while every other
+// one still answers, until the next reset. It stands in for a Music Assistant
+// build that does not know that command at all, which is how a handler that
+// treats an optional read as a required one gets caught: the library still has
+// to arrive.
+func (f *musicAssistantFixture) failCommandWith(command string, status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failures == nil {
+		f.failures = map[string]int{}
+	}
+	f.failures[command] = status
+}
+
 // delayFor makes every command with this name take at least d to answer. It
 // stands in for a slow Music Assistant so a test can insist the handler fans
 // its commands out in parallel instead of waiting on them one after another.
@@ -129,6 +144,7 @@ func (f *musicAssistantFixture) reset() {
 	defer f.mu.Unlock()
 	f.calls = nil
 	f.windows = nil
+	f.failures = nil
 }
 
 func (f *musicAssistantFixture) recorded() []musicCommand {
@@ -173,6 +189,9 @@ func (f *musicAssistantFixture) handle(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.calls = append(f.calls, call)
 	failure := f.failure
+	if per, rejected := f.failures[call.name]; rejected {
+		failure = per
+	}
 	delay := f.delays[call.name]
 	f.mu.Unlock()
 
@@ -232,6 +251,34 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 				"image": map[string]any{"type": "thumb", "path": "https://art.example.test/cover/7.png?stamp=render7",
 					"provider": "qobuz", "remotely_accessible": false}},
 		}, call)
+	case "music/albums/library_items":
+		return musicFavoriteFilter([]map[string]any{
+			// An album listing is the only one that carries a release year and
+			// credited artists, and they are what gives an album card its
+			// second line.
+			{"uri": "library://album/1", "name": "Kind of Blue", "favorite": true, "year": 1959,
+				"artists": []any{map[string]any{"name": "Miles Davis", "artist_id": "a-1"}},
+				"image": map[string]any{"type": "thumb", "path": "https://art.example.test/album/1.jpg",
+					"provider": "library", "remotely_accessible": true}},
+			{"uri": "library://album/2", "name": "A Love Supreme", "favorite": false, "year": 1965,
+				"artists": []any{map[string]any{"name": "John Coltrane"}}, "image": "/image/album/2"},
+			// An album with neither a year nor a credit: both fields must be left
+			// out of the response rather than sent as 0 and an empty list.
+			{"uri": "library://album/3", "name": "Untitled Sessions", "favorite": false,
+				"year": 0, "artists": []any{}, "image": "/image/album/3"},
+			// Credits arrive blank, oversized and normal in one listing: the
+			// blank is dropped, the oversized one clipped like any other name,
+			// and the rest keep their order.
+			{"uri": "library://album/4", "name": "Many Credits", "favorite": false, "year": 2001,
+				"artists": []any{map[string]any{"name": "   "},
+					map[string]any{"name": strings.Repeat("c", musicMaxNameLen+40)},
+					map[string]any{"name": "The Band"}},
+				"image": "/image/album/4"},
+			// A listing that omits the artists key entirely, the way a slim
+			// summary may: no credit at all, not an empty one.
+			{"uri": "library://album/5", "name": "No Credits Key", "favorite": false,
+				"image": "/image/album/5"},
+		}, call)
 	case "music/artists/library_items":
 		return musicFavoriteFilter([]map[string]any{
 			// A fragment is stripped; credentials are dropped outright.
@@ -254,6 +301,22 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 				"image": map[string]any{"type": "thumb", "path": "https://art.example.test/artist/11.jpg",
 					"provider": "library", "remotely_accessible": true}},
 		}, call)
+	case "music/playlists/count", "music/albums/count", "music/artists/count":
+		// The count command spells its starred filter favorite_only, which is
+		// not the name the listing command uses for the same filter, and it
+		// takes no search argument at all. The stand-in reads only the name the
+		// live server reads, so a handler that sends the listing's spelling
+		// gets the unfiltered total back and fails its assertion rather than
+		// quietly sizing a favorites section against the whole library.
+		counts, known := musicFixtureTotals[call.name]
+		if !known {
+			f.t.Errorf("count asked for a listing the stand-in does not size: %q", call.name)
+			return 0
+		}
+		if only, _ := call.args["favorite_only"].(bool); only {
+			return counts.starred
+		}
+		return counts.all
 	case "players/all":
 		return []map[string]any{
 			{"player_id": musicPlayerLivingRoom, "name": "Living Room Speaker",
@@ -277,21 +340,46 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 			return nil
 		}
 	case "player_queues/get_active_queue":
+		// The live server keys the queue by player_id and answers with the
+		// track's own display fields at the top of the queue item, the full
+		// track one level down under media_item. It answers a request that
+		// leaves player_id out with a server error, which the stand-in can
+		// only report as its own failure.
+		playerID, ok := call.args["player_id"].(string)
+		if !ok {
+			f.t.Errorf("get_active_queue asked without a player_id: %v", call.args)
+			return map[string]any{"state": "idle"}
+		}
+		if playerID == musicPlayerKitchen {
+			// A queue item with no full track under it: the only name the
+			// upstream filled in is the queue item's own display name, which
+			// it formats as "Artist - Title", and there is no length or
+			// picture at all.
+			return map[string]any{
+				"queue_id": "queue-kitchen", "name": "Kitchen Speaker", "active": true,
+				"state": "playing", "current_index": 0, "elapsed_time": 12.5,
+				"current_item": map[string]any{"queue_item_id": "4",
+					"name": "Glenn Miller - Moonlight Serenade", "image": ""},
+			}
+		}
 		return map[string]any{
-			"queue_id":      call.args["queue_id"],
-			"name":          "Living Room Speaker",
-			"active":        true,
-			"state":         "playing",
-			"current_index": 2,
+			"queue_id": "queue-living-room", "name": "Living Room Speaker", "active": true,
+			"state": "playing", "current_index": 2, "elapsed_time": 84.6,
 			"current_item": map[string]any{
-				"queue_item_id": "9",
-				"image":         "",
-				"media": map[string]any{
-					"uri":      "library://track/9",
-					"name":     "Moonlight Serenade",
-					"artist":   "Glenn Miller",
-					"image":    "https://art.example.test/track/9.jpg",
-					"duration": 214,
+				"queue_item_id": "9", "name": "Glenn Miller - Moonlight Serenade",
+				"duration": 214.9, "image": "",
+				"media_item": map[string]any{
+					"uri": "library://track/9", "name": "Moonlight Serenade", "duration": 214.9,
+					"artists": []any{map[string]any{"name": "Glenn Miller", "artist_id": "a-9"},
+						map[string]any{"name": "   "}},
+					// The queue item's own picture is blank here, so the now-playing
+					// artwork has to come from the full track's thumbnails.
+					"metadata": map[string]any{"images": []any{
+						map[string]any{"type": "fanart", "path": "https://art.example.test/fanart/9.jpg",
+							"provider": "library", "remotely_accessible": true},
+						map[string]any{"type": "thumb", "path": "https://art.example.test/track/9.jpg",
+							"provider": "library", "remotely_accessible": true},
+					}},
 				},
 			},
 		}
@@ -304,13 +392,17 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 	}
 }
 
-// musicFavoriteFilter stands in for library_items' favorites_only argument the
-// way the stand-in has to answer every other argument: Music Assistant returns
-// starred items only for a favorites_only request, and the whole collection for
-// the same command without it. A fixture that ignored the flag would let a
-// handler that always sends it, or never sends it, look correct.
+// musicFavoriteFilter stands in for library_items' favorite argument the way
+// the stand-in has to answer every other argument: Music Assistant returns
+// starred items only for a favorite request, and the whole collection for the
+// same command without it. A fixture that ignored the flag would let a handler
+// that always sends it, or never sends it, look correct. It reads that one name
+// and no other because the live server takes unknown keyword arguments quietly:
+// a handler that sends the filter under a name the upstream does not read gets
+// the unfiltered collection back, which is the mistake this fixture exists to
+// catch.
 func musicFavoriteFilter(items []map[string]any, call musicCommand) []map[string]any {
-	only, ok := call.args["favorites_only"].(bool)
+	only, ok := call.args["favorite"].(bool)
 	if !ok || !only {
 		return items
 	}
@@ -321,6 +413,16 @@ func musicFavoriteFilter(items []map[string]any, call musicCommand) []map[string
 		}
 	}
 	return filtered
+}
+
+// musicFixtureTotals is how many items each stand-in listing holds in all and
+// how many of them are starred. Both numbers match the usable items the
+// listings above hand back, so a screen that heads a section "6 items" and
+// footers it "Showing 1-2 of 6" is quoting something the fixture agrees with.
+var musicFixtureTotals = map[string]struct{ all, starred int }{
+	"music/playlists/count": {all: 6, starred: 1},
+	"music/albums/count":    {all: 5, starred: 1},
+	"music/artists/count":   {all: 5, starred: 1},
 }
 
 // musicTestConfig is the deployment-level configuration the handler still reads
@@ -570,6 +672,29 @@ func musicPeakConcurrency(windows []musicCallWindow) int {
 	return peak
 }
 
+// musicWantLibraryCommands is the upstream fan-out one library reload costs:
+// three listings, one player listing and three counts. The listings carry the
+// browser's search, page and starred filter; the counts carry only the starred
+// filter, and under the different name their own command uses for it, because
+// a count has no search argument to carry and no page to be a page of.
+func musicWantLibraryCommands(t *testing.T, fixture *musicAssistantFixture, listing map[string]any, favorites bool) {
+	t.Helper()
+
+	countArgs := map[string]any{}
+	if favorites {
+		countArgs["favorite_only"] = true
+	}
+	musicWantCommandsUnordered(t, fixture,
+		musicCall("music/playlists/library_items", listing),
+		musicCall("music/albums/library_items", listing),
+		musicCall("music/artists/library_items", listing),
+		musicCall("players/all", map[string]any{}),
+		musicCall("music/playlists/count", countArgs),
+		musicCall("music/albums/count", countArgs),
+		musicCall("music/artists/count", countArgs),
+	)
+}
+
 // musicWantNoLeak insists a response carries neither the upstream credential
 // nor anything from an upstream error body.
 func musicWantNoLeak(t *testing.T, rec *httptest.ResponseRecorder) {
@@ -697,20 +822,15 @@ func TestMusicLibraryServesSafeItemsAndPlayers(t *testing.T) {
 		t.Fatalf("GET /library returned %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// A browse listing sends no favorites_only at all. Music Assistant already
+	// A browse listing sends no starred filter at all. Music Assistant already
 	// means "the whole collection" when the argument is absent, so sending an
 	// explicit false makes the upstream answer a filter it does not need.
 	searchArgs := map[string]any{"search": "jazz", "limit": float64(2), "offset": float64(10)}
-	musicWantCommandsUnordered(t, fixture,
-		musicCall("music/playlists/library_items", searchArgs),
-		musicCall("music/artists/library_items", searchArgs),
-		musicCall("players/get", map[string]any{"player_id": musicPlayerLivingRoom}),
-		musicCall("players/get", map[string]any{"player_id": musicPlayerKitchen}),
-		musicCall("players/get", map[string]any{"player_id": musicPlayerPatio}),
-	)
+	musicWantLibraryCommands(t, fixture, searchArgs, false)
 
-	// Dropping favorites_only must not quietly turn every browse listing into a
-	// favorites-only listing: the unstarred playlist below still has to arrive.
+	// Dropping the starred filter must not quietly turn every browse listing
+	// into a favorites-only listing: the unstarred playlist below still has to
+	// arrive.
 	var library musicLibraryResponse
 	musicDecode(t, rec, &library)
 
@@ -758,20 +878,14 @@ func TestMusicLibraryServesSafeItemsAndPlayers(t *testing.T) {
 
 	musicWantNoLeak(t, rec)
 
-	// Defaults: an unfiltered request still pages and still asks for both
+	// Defaults: an unfiltered request still pages and still asks for all three
 	// library kinds.
 	fixture.reset()
 	if rec = musicGet(t, handler, "kid", "/api/music/library"); rec.Code != http.StatusOK {
 		t.Fatalf("GET /library without parameters returned %d: %s", rec.Code, rec.Body.String())
 	}
 	defaultArgs := map[string]any{"search": "", "limit": float64(50), "offset": float64(0)}
-	musicWantCommandsUnordered(t, fixture,
-		musicCall("music/playlists/library_items", defaultArgs),
-		musicCall("music/artists/library_items", defaultArgs),
-		musicCall("players/get", map[string]any{"player_id": musicPlayerLivingRoom}),
-		musicCall("players/get", map[string]any{"player_id": musicPlayerKitchen}),
-		musicCall("players/get", map[string]any{"player_id": musicPlayerPatio}),
-	)
+	musicWantLibraryCommands(t, fixture, defaultArgs, false)
 
 	// The unbounded request shows every artist, including the ones whose
 	// artwork arrives as signed provider URLs: the credential-bearing query
@@ -824,11 +938,20 @@ func TestMusicLibraryServesSafeItemsAndPlayers(t *testing.T) {
 	if !providerListed {
 		t.Errorf("library dropped the provider playlist with an opaque uri: %s", rec.Body.String())
 	}
+	// The counts ride along with the listings so a screen can head a section
+	// "5 items" and footer it "Showing 1-5 of 5" instead of only what the page
+	// it happens to be holding.
+	if full.Totals.Playlists == nil || *full.Totals.Playlists != 6 ||
+		full.Totals.Albums == nil || *full.Totals.Albums != 5 ||
+		full.Totals.Artists == nil || *full.Totals.Artists != 5 {
+		t.Errorf("library totals = %+v, want 6 playlists, 5 albums and 5 artists", full.Totals)
+	}
 	musicWantNoLeak(t, rec)
 
-	// favorites=true is the one case favorites_only is for, and the upstream
+	// favorites=true is the one case the starred filter is for, and the upstream
 	// answers it with starred items only. The stand-in filters, so a handler
-	// that sent the flag on every request - or on none - fails here rather than
+	// that sent the flag on every request - or on none, or under the name the
+	// count command uses rather than the listing's - fails here rather than
 	// looking correct while the Family favorites section quietly mirrors the
 	// whole collection.
 	fixture.reset()
@@ -836,14 +959,8 @@ func TestMusicLibraryServesSafeItemsAndPlayers(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /library?favorites=true returned %d: %s", rec.Code, rec.Body.String())
 	}
-	favoriteArgs := map[string]any{"search": "", "limit": float64(50), "offset": float64(0), "favorites_only": true}
-	musicWantCommandsUnordered(t, fixture,
-		musicCall("music/playlists/library_items", favoriteArgs),
-		musicCall("music/artists/library_items", favoriteArgs),
-		musicCall("players/get", map[string]any{"player_id": musicPlayerLivingRoom}),
-		musicCall("players/get", map[string]any{"player_id": musicPlayerKitchen}),
-		musicCall("players/get", map[string]any{"player_id": musicPlayerPatio}),
-	)
+	favoriteArgs := map[string]any{"search": "", "limit": float64(50), "offset": float64(0), "favorite": true}
+	musicWantLibraryCommands(t, fixture, favoriteArgs, true)
 	var starred musicLibraryResponse
 	musicDecode(t, rec, &starred)
 	if len(starred.Playlists) != 1 || starred.Playlists[0].URI != "library://playlist/1" {
@@ -856,6 +973,18 @@ func TestMusicLibraryServesSafeItemsAndPlayers(t *testing.T) {
 		if !item.Favorite {
 			t.Errorf("favorites listing contains %q, which is not starred", item.URI)
 		}
+	}
+	if len(starred.Albums) != 1 || starred.Albums[0].URI != "library://album/1" {
+		t.Errorf("favorites albums = %+v, want only the starred album", starred.Albums)
+	}
+	// A starred section is sized by its starred count, not by the whole
+	// library. The count command spells that filter favorite_only, and a
+	// handler that sends the listing's name instead gets the library-wide
+	// number back here.
+	if starred.Totals.Playlists == nil || *starred.Totals.Playlists != 1 ||
+		starred.Totals.Albums == nil || *starred.Totals.Albums != 1 ||
+		starred.Totals.Artists == nil || *starred.Totals.Artists != 1 {
+		t.Errorf("favorites totals = %+v, want one starred item per listing", starred.Totals)
 	}
 	musicWantNoLeak(t, rec)
 
@@ -876,6 +1005,163 @@ func TestMusicLibraryServesSafeItemsAndPlayers(t *testing.T) {
 	}
 }
 
+func TestMusicAlbumItemsCarryYearAndCreditedArtists(t *testing.T) {
+	fixture, handler := setupMusicAPI(t)
+
+	rec := musicGet(t, handler, "parent", "/api/music/library")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /library returned %d: %s", rec.Code, rec.Body.String())
+	}
+	musicWantLibraryCommands(t, fixture, map[string]any{"search": "", "limit": float64(50), "offset": float64(0)}, false)
+
+	var library musicLibraryResponse
+	musicDecode(t, rec, &library)
+
+	if len(library.Albums) != 5 {
+		t.Fatalf("library returned %d albums, want 5: %s", len(library.Albums), rec.Body.String())
+	}
+	first := library.Albums[0]
+	if first.Name != "Kind of Blue" || first.Year != 1959 || len(first.Artists) != 1 || first.Artists[0] != "Miles Davis" {
+		t.Errorf("first album = %+v, want the release year and the credit an album card prints", first)
+	}
+	if want := "https://art.example.test/album/1.jpg"; first.Artwork != want {
+		t.Errorf("album artwork = %q, want %q", first.Artwork, want)
+	}
+
+	// An album with no year and no credit leaves both fields out of the response
+	// entirely: a card that printed "0 · " for an album whose year the upstream
+	// never filled in would be a lie, not a blank.
+	third := library.Albums[2]
+	if third.Year != 0 || third.Artists != nil {
+		t.Errorf("album without a year or credit = %+v, want both fields left out", third)
+	}
+	if body := rec.Body.String(); strings.Contains(body, `"year":0`) || strings.Contains(body, `"artists":[]`) {
+		t.Errorf("library response carries an empty year or credit: %s", body)
+	}
+
+	// Credits arrive blank, oversized and normal in one listing: the blank is
+	// dropped, the oversized name clipped like any other upstream string, and
+	// the rest keep the order the upstream gave them.
+	fourth := library.Albums[3]
+	if len(fourth.Artists) != 2 || fourth.Artists[0] != strings.Repeat("c", musicMaxNameLen)+"…" || fourth.Artists[1] != "The Band" {
+		t.Errorf("album credits = %q, want the blank dropped and the oversized name clipped", fourth.Artists)
+	}
+	if library.Albums[4].Artists != nil {
+		t.Errorf("album with no artists key = %+v, want no credit at all", library.Albums[4])
+	}
+	musicWantNoLeak(t, rec)
+}
+
+func TestMusicSortAsksTheUpstreamToOrderTheListing(t *testing.T) {
+	fixture, handler := setupMusicAPI(t)
+
+	// A sort the screen offers has to reach the upstream as the order field it
+	// reads. The names are bound to a fixed map rather than passed through: a
+	// query string cannot ask for a column nobody offered, and because the
+	// upstream takes unknown arguments quietly, a sort it does not read would
+	// answer in an order nobody chose rather than failing. The match is
+	// case-insensitive, which is what lets a localized screen send its own
+	// capitalization.
+	for _, tc := range []struct{ sent, order string }{
+		{"title", "sort_name"},
+		{"added", "timestamp_added"},
+		{"played", "play_count"},
+		{"random", "random"},
+		{"Added", "timestamp_added"},
+	} {
+		fixture.reset()
+		rec := musicGet(t, handler, "parent", "/api/music/library?sort="+tc.sent)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /library?sort=%s returned %d: %s", tc.sent, rec.Code, rec.Body.String())
+		}
+		args := map[string]any{"search": "", "limit": float64(50), "offset": float64(0), "order_by": tc.order}
+		musicWantLibraryCommands(t, fixture, args, false)
+	}
+
+	// No sort at all sends no order_by, which leaves the listing in whatever
+	// order the upstream keeps it in rather than asking for one nobody chose.
+	fixture.reset()
+	if rec := musicGet(t, handler, "parent", "/api/music/library"); rec.Code != http.StatusOK {
+		t.Fatalf("GET /library without a sort returned %d: %s", rec.Code, rec.Body.String())
+	}
+	musicWantLibraryCommands(t, fixture, map[string]any{"search": "", "limit": float64(50), "offset": float64(0)}, false)
+
+	// A sort the screen never offers is refused here rather than reaching the
+	// upstream, where it would be dropped without a word.
+	for _, sort := range []string{"name", "sort_name", "year", "timestamp_added", "; delete from tracks"} {
+		fixture.reset()
+		rec := musicGet(t, handler, "parent", "/api/music/library?sort="+url.QueryEscape(sort))
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("GET /library?sort=%q returned %d, want 400: %s", sort, rec.Code, rec.Body.String())
+		}
+		if body := rec.Body.String(); !strings.Contains(body, musicBadSort) {
+			t.Errorf("GET /library?sort=%q said %q, want it to name %q", sort, body, musicBadSort)
+		}
+		musicWantCommands(t, fixture)
+	}
+}
+
+func TestMusicLibrarySurvivesReadsItCannotGet(t *testing.T) {
+	fixture, handler := setupMusicAPI(t)
+
+	// The counts are an addition to the library, not part of it: a Music
+	// Assistant that has never heard of them still gets a library, and a screen
+	// with no total to quote shows the page it did get.
+	for _, command := range []string{"music/playlists/count", "music/albums/count", "music/artists/count"} {
+		fixture.reset()
+		fixture.failCommandWith(command, http.StatusInternalServerError)
+		rec := musicGet(t, handler, "parent", "/api/music/library")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /library with %s rejected returned %d: %s", command, rec.Code, rec.Body.String())
+		}
+		var library musicLibraryResponse
+		musicDecode(t, rec, &library)
+		if len(library.Playlists) == 0 || len(library.Albums) == 0 || len(library.Artists) == 0 {
+			t.Errorf("library with %s rejected = %+v, want every listing that did answer", command, library)
+		}
+		set := []*int{library.Totals.Playlists, library.Totals.Albums, library.Totals.Artists}
+		reported := 0
+		for _, total := range set {
+			if total != nil {
+				reported++
+			}
+		}
+		if reported != 2 {
+			t.Errorf("library with %s rejected reported %d totals, want the 2 that answered: %+v",
+				command, reported, library.Totals)
+		}
+		musicWantNoLeak(t, rec)
+	}
+
+	// A player listing that fails outright still leaves the family its speakers:
+	// they are listed greyed out, in the same order with the default first,
+	// rather than the library failing along with the listing.
+	fixture.reset()
+	fixture.failCommandWith("players/all", http.StatusInternalServerError)
+	rec := musicGet(t, handler, "parent", "/api/music/library")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /library with players/all rejected returned %d: %s", rec.Code, rec.Body.String())
+	}
+	var listed musicLibraryResponse
+	musicDecode(t, rec, &listed)
+	if len(listed.Players) != 3 {
+		t.Fatalf("library listed %d players, want the 3 allowlisted ones even with no listing: %s",
+			len(listed.Players), rec.Body.String())
+	}
+	for i, player := range listed.Players {
+		if player.Available {
+			t.Errorf("player %d = %+v, want it greyed out when the listing never answered", i, player)
+		}
+		if player.Name == "" || player.ID == "" {
+			t.Errorf("player %d = %+v, want a speaker a screen can still name", i, player)
+		}
+	}
+	if !listed.Players[0].Default {
+		t.Errorf("players = %+v, want the default speaker first even with no listing", listed.Players)
+	}
+	musicWantNoLeak(t, rec)
+}
+
 func TestMusicNowPlayingReportsTrackStateAndVolume(t *testing.T) {
 	fixture, handler := setupMusicAPI(t)
 
@@ -885,7 +1171,7 @@ func TestMusicNowPlayingReportsTrackStateAndVolume(t *testing.T) {
 	}
 	musicWantCommands(t, fixture,
 		musicCall("players/get", map[string]any{"player_id": musicPlayerLivingRoom}),
-		musicCall("player_queues/get_active_queue", map[string]any{"queue_id": musicPlayerLivingRoom}),
+		musicCall("player_queues/get_active_queue", map[string]any{"player_id": musicPlayerLivingRoom}),
 	)
 
 	var now musicNowPlaying
@@ -910,6 +1196,13 @@ func TestMusicNowPlayingReportsTrackStateAndVolume(t *testing.T) {
 	if !now.Available {
 		t.Errorf("available = false, want the online speaker reported available")
 	}
+	// The progress bar reads the queue's running clock and the current track's
+	// length. Both arrive as fractional seconds; the screen gets whole ones, and
+	// a clock that has run past the length is pulled back to it rather than
+	// filling a bar that is already full.
+	if now.Elapsed != 84 || now.Duration != 214 {
+		t.Errorf("progress = %d/%d, want 84 of 214 whole seconds", now.Elapsed, now.Duration)
+	}
 	musicWantNoLeak(t, rec)
 
 	// An allowlisted alternative is eligible too.
@@ -920,12 +1213,23 @@ func TestMusicNowPlayingReportsTrackStateAndVolume(t *testing.T) {
 	}
 	musicWantCommands(t, fixture,
 		musicCall("players/get", map[string]any{"player_id": musicPlayerKitchen}),
-		musicCall("player_queues/get_active_queue", map[string]any{"queue_id": musicPlayerKitchen}),
+		musicCall("player_queues/get_active_queue", map[string]any{"player_id": musicPlayerKitchen}),
 	)
 	var alt musicNowPlaying
 	musicDecode(t, rec, &alt)
 	if alt.PlayerID != musicPlayerKitchen || alt.Volume == nil || *alt.Volume != 11 {
 		t.Errorf("kitchen speaker = %+v, want its own volume", alt)
+	}
+	// Its queue item has no full track under it, so the only name the upstream
+	// filled in is the queue item's own display name, which it formats as
+	// "Artist - Title". A screen would rather print that than an empty card, and
+	// with no length on the item the bar stays empty rather than dividing by
+	// nothing.
+	if alt.Track != "Glenn Miller - Moonlight Serenade" || alt.Artist != "" || alt.Artwork != "" {
+		t.Errorf("kitchen now playing = %+v, want the queue item's display name, no artist and no artwork", alt)
+	}
+	if alt.Elapsed != 0 || alt.Duration != 0 {
+		t.Errorf("kitchen progress = %d/%d, want an empty bar for a track with no length", alt.Elapsed, alt.Duration)
 	}
 
 	// An offline speaker is an unavailable state, not an error, and its queue
@@ -968,7 +1272,7 @@ func TestMusicNowPlayingReportsTrackStateAndVolume(t *testing.T) {
 	}
 	musicWantCommands(t, fixture,
 		musicCall("players/get", map[string]any{"player_id": musicPlayerLivingRoom}),
-		musicCall("player_queues/get_active_queue", map[string]any{"queue_id": musicPlayerLivingRoom}),
+		musicCall("player_queues/get_active_queue", map[string]any{"player_id": musicPlayerLivingRoom}),
 	)
 }
 
@@ -1000,6 +1304,19 @@ func TestMusicPlaySendsLibraryMediaToTheAllowedQueue(t *testing.T) {
 	musicWantCommands(t, fixture, musicCall("player_queues/play_media", map[string]any{
 		"queue_id": musicPlayerLivingRoom,
 		"media":    []any{"library://artist/7"},
+	}))
+
+	// An album is playable too, because the page lists albums and gives every
+	// card a play button: a uri the listing hands out that /play refuses would
+	// turn that button into an error message.
+	fixture.reset()
+	rec = musicWrite(t, handler, "parent", "/api/music/play", `{"uri":"library://album/1","player":"`+musicPlayerKitchen+`"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /play for an album returned %d: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture, musicCall("player_queues/play_media", map[string]any{
+		"queue_id": musicPlayerKitchen,
+		"media":    []any{"library://album/1"},
 	}))
 
 	for _, tc := range []struct {
@@ -1339,37 +1656,35 @@ func TestMusicWithoutAConfiguredFamilyOrSpeakerRefusesService(t *testing.T) {
 }
 
 func TestMusicLibraryFansOutUpstreamCallsConcurrently(t *testing.T) {
-	// AC13 gives a reload two seconds. The handler fans five upstream commands
+	// AC13 gives a reload two seconds. The handler fans seven upstream commands
 	// out at once, so a slow Music Assistant costs one round trip rather than
-	// five. What is asserted is the shape of the traffic - every command still
+	// seven. What is asserted is the shape of the traffic - every command still
 	// in flight when the last one started - rather than the reload's elapsed
 	// time. A wall-clock threshold measures how loaded the machine running the
 	// test happens to be, so it fails on a busy runner even when the handler is
 	// perfectly parallel; overlapping windows are a fact about the handler.
 	fixture, handler := setupMusicAPI(t)
 	fixture.delayFor("music/playlists/library_items", 300*time.Millisecond)
+	fixture.delayFor("music/albums/library_items", 300*time.Millisecond)
 	fixture.delayFor("music/artists/library_items", 300*time.Millisecond)
-	fixture.delayFor("players/get", 300*time.Millisecond)
+	fixture.delayFor("players/all", 300*time.Millisecond)
+	fixture.delayFor("music/playlists/count", 300*time.Millisecond)
+	fixture.delayFor("music/albums/count", 300*time.Millisecond)
+	fixture.delayFor("music/artists/count", 300*time.Millisecond)
 
 	rec := musicGet(t, handler, "parent", "/api/music/library")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /library returned %d: %s", rec.Code, rec.Body.String())
 	}
 
-	musicWantCommandsUnordered(t, fixture,
-		musicCall("music/playlists/library_items", map[string]any{"search": "", "limit": float64(50), "offset": float64(0)}),
-		musicCall("music/artists/library_items", map[string]any{"search": "", "limit": float64(50), "offset": float64(0)}),
-		musicCall("players/get", map[string]any{"player_id": musicPlayerLivingRoom}),
-		musicCall("players/get", map[string]any{"player_id": musicPlayerKitchen}),
-		musicCall("players/get", map[string]any{"player_id": musicPlayerPatio}),
-	)
+	musicWantLibraryCommands(t, fixture, map[string]any{"search": "", "limit": float64(50), "offset": float64(0)}, false)
 
 	windows := fixture.recordedWindows()
-	if len(windows) != 5 {
-		t.Fatalf("assistant saw %d commands, want 5 windows to compare", len(windows))
+	if len(windows) != 7 {
+		t.Fatalf("assistant saw %d commands, want 7 windows to compare", len(windows))
 	}
-	if peak := musicPeakConcurrency(windows); peak != 5 {
-		t.Errorf("at most %d of the 5 upstream commands were in flight at once, want all 5 together: %s",
+	if peak := musicPeakConcurrency(windows); peak != 7 {
+		t.Errorf("at most %d of the 7 upstream commands were in flight at once, want all 7 together: %s",
 			peak, musicDescribeWindows(windows))
 	}
 }
