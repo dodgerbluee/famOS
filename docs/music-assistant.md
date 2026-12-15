@@ -6,32 +6,38 @@ Assistant address, its token and the list of speakers a family member may touch.
 browser never calls Music Assistant's API: it names a library item and a speaker taken
 from the lists the server hands back, and the server sends every command upstream.
 The one exception is artwork images. The server rewrites root-relative artwork paths
-to the Music Assistant origin, so a family screen does fetch those images directly
-from Music Assistant, and provider artwork loads from third-party hosts; the
-credential-stripping artwork allowlist described below means those direct image loads
-carry nothing secret.
+to the Music Assistant origin, and routes pictures that only Music Assistant can
+resolve through its unauthenticated image proxy, so a family screen does fetch those
+images directly from Music Assistant, and directly loadable provider artwork loads
+from third-party hosts; the credential-stripping artwork allowlist described below
+means those direct image loads carry nothing secret.
 
-Every value below is a placeholder. Real tokens live in the deployment environment
-only, never in this file or in the repository.
+Every value below is a placeholder. Real tokens live in the database and in the
+deployment environment only, never in this file or in the repository.
 
 ## Configuration
 
+Music is configured per family in the app: sign in and open **Settings >
+Integrations > Music**. Whoever is signed in adds the server for their own
+household, and one family never sees another family's servers. Each entry takes:
+
+| Field | Placeholder | Notes |
+| --- | --- | --- |
+| Name | `Home` | A label for the household's own list. |
+| Music Assistant URL | `http://music-assistant.local:8095` | Bare `http(s)` origin: scheme, host, optional port. No path, no query, no embedded credentials. |
+| Access key | `<music-assistant-long-lived-token>` | Sent as a bearer header on every command. Stored server-side and never echoed back to the browser. |
+
+Press **Test Connection** before saving: the server asks Music Assistant for its
+players and the page turns the answer into a checkbox list. Tick the speakers the
+household may control and pick the default — the speaker a bare "play" request
+lands on. A household can add more than one server, each with its own allowed
+speakers, and each can be switched off without removing it.
+
+Only one music environment variable is left:
+
 | Variable | Placeholder | Notes |
 | --- | --- | --- |
-| `MUSIC_ASSISTANT_URL` | `http://music-assistant.local:8095` | Bare `http(s)` origin: scheme, host, optional port. No path, no query, no embedded credentials. |
-| `MUSIC_ASSISTANT_TOKEN` | `<music-assistant-long-lived-token>` | Sent as a bearer header on every command. Required. |
-| `MUSIC_ASSISTANT_FAMILY_ID` | `sanders` | The `family_id` of the household. Only sessions from this family may use music. |
-| `MUSIC_ASSISTANT_KIOSK_ID` | `<kitchen-kiosk-member-id>` | The `family_members` id of the kitchen kiosk. Its own kiosk session is the only device session allowed. |
-| `MUSIC_ASSISTANT_PLAYER_ID` | `<living-room-queue-id>` | The default speaker. Always first in the list and always implied when a request names no player. |
-| `MUSIC_ASSISTANT_ALLOWED_PLAYERS` | `<kitchen-queue-id>,<patio-queue-id>` | Comma-separated extra speakers. Anything outside this list cannot be driven, whatever a browser guesses. |
 | `MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS` | `false` | Set to `true` only on a development box. It additionally trusts the Vite dev origins `http://localhost:5173` and `http://localhost:3000` for writes; production leaves it off. |
-
-`MUSIC_ASSISTANT_URL` defaults to `http://localhost:8095` when unset; the table shows
-the household placeholder instead. The `api` service in `docker-compose.yml` forwards
-this and every other `MUSIC_ASSISTANT_*` variable, defaulting the address to
-`http://host.docker.internal:8095` because in the documented setup Music Assistant
-runs on the Docker host and a container cannot reach its own `localhost`. Override it
-in the deployment environment for any other address.
 
 `FRONTEND_URL` (default `http://localhost:5173`, `http://localhost:3000` in
 `docker-compose.yml`) also matters: writes are refused unless their `Origin` is the
@@ -39,17 +45,15 @@ server's own origin or `FRONTEND_URL`. The Vite dev origins join that allowlist 
 when `MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS=true`, so a production deployment never trusts
 a hard-coded localhost origin.
 
-**Missing or unusable `MUSIC_ASSISTANT_URL` or `MUSIC_ASSISTANT_TOKEN` leaves music
-switched off rather than broken.** The routes still answer, each with
+**A household with no enabled server — or one saved without an access key — leaves
+music switched off rather than broken.** The routes still answer, each with
 `503 music is not configured`, and the page renders a setup message instead of a
 library. No command is ever sent upstream in that state.
 
-`.env.example` carries the `MUSIC_ASSISTANT_*` block, and the `api` service in
-`docker-compose.yml` forwards those variables into the container the same way it
-forwards the Frigate and Home Assistant settings, so filling the placeholders in a
-deployment `.env` is enough to turn music on. Compose only forwards the variables a
-service names, so if you maintain your own service definition, add them there - or give
-the service an `env_file` - before expecting the settings to arrive.
+Servers and allowed speakers live in the database (`music_servers` and
+`music_players`), so saving one takes effect immediately with no restart, and the
+access key never travels through the container environment. The `api` service in
+`docker-compose.yml` therefore forwards only the dev-origins switch above.
 
 ## What the app may ask for
 
@@ -89,7 +93,15 @@ parameters (`size`, `format`, `version`, `width`, `height`, `quality` and their 
 CDN spellings). Providers sign artwork with whatever parameter names they like -
 `x-amz-*`, `x-goog-*`, an Azure shared access signature's `se`/`st`/`sig` - so an
 unrecognised name is dropped rather than trusted: the worst case is artwork that loads
-at its default rendering, never a secret on a family screen. Item `uri`s are filtered
+at its default rendering, never a secret on a family screen. Music Assistant has also
+serialized item pictures three different ways across its versions - a bare path or URL
+string on older builds, an object carrying the path plus how to reach it on current
+ones, and no top-level picture at all on slim summary listings, whose thumbnail sits
+under `metadata.images` - and each gets its own browser-loadable answer: a directly
+loadable image travels as itself, a current build's opaque `proxy_id` becomes its
+unauthenticated `/imageproxy/{id}` address, and an unreachable provider URL from a
+build with no proxy id travels through the legacy `/imageproxy?path=…&provider=…`
+form, where the path is encoded twice. Item `uri`s are filtered
 the same way: opaque provider ids (`spotify:track:123`, which Music Assistant emits for
 provider items) are listed because they carry no credentials, `javascript:` and friends
 are dropped, and `/play` still accepts only `library://` so a provider item can be seen
@@ -128,7 +140,8 @@ the server has no usable speaker.
 ## Home Assistant
 
 Use the official [Music Assistant integration for Home Assistant](https://www.home-assistant.io/integrations/music_assistant/),
-pointed at the same Music Assistant server as `MUSIC_ASSISTANT_URL`. It publishes each
+pointed at the same Music Assistant server the household added under
+Settings > Integrations > Music. It publishes each
 Music Assistant player as a `media_player` entity, which is what a Lovelace view drives.
 
 The view is checked in at `docs/lovelace/music-view.yaml`, so paste that file into the
@@ -146,9 +159,9 @@ cards:
 
 `media_player.living_room_speaker` is a placeholder: Home Assistant builds its own
 entity id from the player name, so confirm the real one on Developer Tools > States
-after the integration is set up. It is not the Music Assistant queue id that
-`MUSIC_ASSISTANT_PLAYER_ID` holds, so when the default speaker changes, both the
-environment variable and this card's entity have to change.
+after the integration is set up. It is not the Music Assistant queue id stored with the
+server under Settings > Integrations > Music, so when the default speaker changes, both
+the default speaker in Settings and this card's entity have to change.
 
 The card and the FamOS page control the same queue, which is the point: a family member
 at the wall panel and a family member at the kitchen screen are always looking at one
@@ -220,11 +233,11 @@ The server sends short, fixed messages. They are the fastest way to the cause.
 
 | Message | What to check |
 | --- | --- |
-| `music is not configured` | `MUSIC_ASSISTANT_URL` or `MUSIC_ASSISTANT_TOKEN` is unset, or the URL is not a bare `http(s)` origin. |
-| `music service unavailable` | Music Assistant is down, unreachable from the server's network, or the token was revoked. |
-| `music is not available for this session` | `MUSIC_ASSISTANT_FAMILY_ID` does not match the signed-in person's family, or a kiosk is missing `MUSIC_ASSISTANT_KIOSK_ID`. |
-| `that music player is not available` | The speaker is not in `MUSIC_ASSISTANT_PLAYER_ID` / `MUSIC_ASSISTANT_ALLOWED_PLAYERS`. |
-| `no music player is configured` | `MUSIC_ASSISTANT_PLAYER_ID` is empty and the request named no speaker. |
+| `music is not configured` | The signed-in person's household has no enabled server under Settings > Integrations > Music, or the saved entry is missing its access key or has a URL that is not a bare `http(s)` origin. |
+| `music service unavailable` | Music Assistant is down, unreachable from the server's network, or the access key was revoked. |
+| `music is not available for this session` | The session is not a signed-in family member or a properly issued kiosk session. |
+| `that music player is not available` | The speaker was never ticked in the checkbox list for that server, or belongs to a different server. |
+| `no music player is configured` | The server has no allowed speakers yet - tick at least one under Settings > Integrations > Music - and the request named no speaker. |
 | `request must come from the app` | The page's origin is not the server's own origin or `FRONTEND_URL`. On a development box, `MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS=true` also trusts the Vite dev origins. |
 | `uri must name a library playlist or artist` | Something other than `library://playlist/<id>` or `library://artist/<id>` reached `/play`. |
 | `send either an action or a volume` | A `/control` body carried both, or neither. |
@@ -235,6 +248,6 @@ The server sends short, fixed messages. They are the fastest way to the cause.
 
 ## Turning it off
 
-Unset `MUSIC_ASSISTANT_URL` or `MUSIC_ASSISTANT_TOKEN` and restart the API. The route
+Switch the server off (or remove it) under Settings > Integrations > Music. The route
 and the dock entry stay, and the page shows that music is not set up for the household —
 no upstream traffic, and no half-working controls.
