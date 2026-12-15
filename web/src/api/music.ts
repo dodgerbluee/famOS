@@ -31,8 +31,8 @@ export const MUSIC_SEARCH_MAX_CHARS = 100;
 
 /**
  * The browse listing asks for this many items of each kind per request - the
- * server's own default - and a 'Load more' button walks the rest with `offset`,
- * so a library larger than one page stays reachable without search.
+ * server's own default - and the two arrows under the grid walk the rest with
+ * `offset`, so a library larger than one page stays reachable without search.
  */
 export const MUSIC_PAGE_SIZE = 50;
 
@@ -404,16 +404,26 @@ export function musicCountLabel(count: number): string {
 }
 
 /**
- * The line under a listing: which slice of the collection is on screen. A
- * search is left out on purpose - the counts are library-wide, and the count
- * command has no search argument to carry, so "of 96" beside three search hits
- * would quote a number that has nothing to do with what is showing.
+ * The line under a listing: which slice of the collection is on screen. The
+ * page number is where that slice starts, so the second page of a 96-item
+ * collection reads 51-100 rather than 1-50 again. A search is left out on
+ * purpose - the counts are library-wide, and the count command has no search
+ * argument to carry, so "of 96" beside three search hits would quote a number
+ * that has nothing to do with what is showing.
  */
-export function musicShowingRange(section: MusicSectionId, view: MusicView, items: MusicLibraryItem[], searching: boolean): string {
+export function musicShowingRange(
+  section: MusicSectionId,
+  view: MusicView,
+  items: MusicLibraryItem[],
+  searching: boolean,
+  page: number,
+  limit: number,
+): string {
   if (searching || items.length === 0) return '';
   const total = musicSectionCount(section, view, items.length, false);
-  if (total <= items.length) return `All ${musicCountLabel(total)} shown`;
-  return `Showing 1-${items.length} of ${total}`;
+  const shown = page * limit + items.length;
+  if (shown >= total) return `All ${musicCountLabel(total)} shown`;
+  return `Showing ${page * limit + 1}-${shown} of ${total}`;
 }
 
 /**
@@ -499,70 +509,35 @@ export function musicErrorPanel(error: unknown, library: MusicLibraryResponse | 
   return library ? null : 'unavailable';
 }
 
-export interface MusicLibraryPage {
-  playlists: MusicLibraryItem[];
-  albums: MusicLibraryItem[];
-  artists: MusicLibraryItem[];
-}
-
 /**
- * Merges the browse page with any 'Load more' pages, keeping first-seen order
- * and dropping any uri the server repeats across pages.
- */
-export function musicMergeLibraryPages(pages: (MusicLibraryResponse | null)[]): MusicLibraryPage {
-  const playlists: MusicLibraryItem[] = [];
-  const albums: MusicLibraryItem[] = [];
-  const artists: MusicLibraryItem[] = [];
-  const seenPlaylists = new Set<string>();
-  const seenAlbums = new Set<string>();
-  const seenArtists = new Set<string>();
-  for (const page of pages) {
-    for (const item of page?.playlists ?? []) {
-      if (!item.uri || seenPlaylists.has(item.uri)) continue;
-      seenPlaylists.add(item.uri);
-      playlists.push(item);
-    }
-    for (const item of page?.albums ?? []) {
-      if (!item.uri || seenAlbums.has(item.uri)) continue;
-      seenAlbums.add(item.uri);
-      albums.push(item);
-    }
-    for (const item of page?.artists ?? []) {
-      if (!item.uri || seenArtists.has(item.uri)) continue;
-      seenArtists.add(item.uri);
-      artists.push(item);
-    }
-  }
-  return { playlists, albums, artists };
-}
-
-/** A full page means there is probably another one behind it; a short page ends the listing. */
-export function musicHasMorePage(page: MusicLibraryResponse | null, limit: number): boolean {
-  if (!page || limit <= 0) return false;
-  return (
-    (page.playlists?.length ?? 0) >= limit || (page.albums?.length ?? 0) >= limit || (page.artists?.length ?? 0) >= limit
-  );
-}
-
-/**
- * The same rule across a browse page and every 'Load more' page after it,
- * applied to the newest page and to nothing older.
+ * Whether the page after this one can hold anything for the section on screen.
  *
  * Paging is shared between the three collections on purpose: one library
  * request carries one `offset`, and the server answers playlists, albums and
- * artists with it, so the walk cannot advance one kind past the other. What
- * that leaves to get wrong is the button itself. Asking whether *any* page was
- * full keeps 'Load more' on screen forever - the first page of a 60-playlist
- * collection was full, and stays full in the history, even after the second
- * page comes back with ten items and nothing left. Only the newest page can say
- * whether there is anything behind it, so only the newest page is asked.
+ * artists with it. That only matters for the control that offers the next page,
+ * because the tab being read is the one that would come back empty - a page
+ * full of albums can still hold no playlists at all, and an empty grid is not
+ * something a family member can page past. So the section on screen is the one
+ * asked, and its own count is what decides.
+ *
+ * The count answers exactly when it arrived: 64 albums on a 50-item page have a
+ * second page and nothing after it. When no count arrived - a search, which the
+ * count command cannot answer, or an older Music Assistant - the only evidence
+ * left is that this page came back full, which is the guess the listing has
+ * always made in that case.
  */
-export function musicHasMorePages(pages: (MusicLibraryResponse | null)[], limit: number): boolean {
-  let newest: MusicLibraryResponse | null = null;
-  for (const page of pages) {
-    if (page) newest = page;
-  }
-  return musicHasMorePage(newest, limit);
+export function musicHasNextPage(
+  section: MusicSectionId,
+  view: MusicView,
+  filled: number,
+  page: number,
+  limit: number,
+  searching: boolean,
+): boolean {
+  if (limit <= 0 || page < 0) return false;
+  const total = searching || section === 'favorites' ? null : view.totals[section] ?? null;
+  if (total === null) return filled >= limit;
+  return (page + 1) * limit < total;
 }
 
 interface StoredLibrary {
