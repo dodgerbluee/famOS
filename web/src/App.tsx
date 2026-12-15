@@ -28,6 +28,7 @@ const Tasks = lazy(() => import('./pages/Tasks').then((m) => ({ default: m.Tasks
 const Activity = lazy(() => import('./pages/Activity').then((m) => ({ default: m.Activity })));
 const Notes = lazy(() => import('./pages/Notes').then((m) => ({ default: m.Notes })));
 const Countdowns = lazy(() => import('./pages/Countdowns').then((m) => ({ default: m.Countdowns })));
+const Music = lazy(() => import('./pages/Music').then((m) => ({ default: m.Music })));
 const Setup = lazy(() => import('./pages/Setup').then((m) => ({ default: m.Setup })));
 const JoinFamily = lazy(() => import('./pages/JoinFamily').then((m) => ({ default: m.JoinFamily })));
 const PairKiosk = lazy(() => import('./pages/PairKiosk').then((m) => ({ default: m.PairKiosk })));
@@ -190,6 +191,7 @@ export default function App() {
                 <Route path="/activity" element={<Navigate to="/chores/activity" replace />} />
                 <Route path="/notes" element={<Notes />} />
                 <Route path="/countdowns" element={<Countdowns />} />
+                <Route path="/music" element={<Music />} />
                 <Route path="/batch" element={<BatchProcesses />} />
                 <Route path="/settings" element={<Settings />} />
               </Route>

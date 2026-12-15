@@ -1,0 +1,18 @@
+# The Lovelace view AC16 asks for: the same living-room speaker the FamOS Music
+# page selects by default, driven from a Home Assistant dashboard. Add it to a
+# Lovelace dashboard as a view (raw configuration editor, or Dashboard > Edit
+# > Add view > Manual) and open it beside /music: both surfaces drive the one
+# Music Assistant queue, so they always agree about what the speaker is doing.
+#
+# Home Assistant builds the entity id from the player name, so
+# media_player.living_room_speaker below is a placeholder. Confirm the real id
+# under Developer Tools > States once the Music Assistant integration is set up,
+# and change it here and MUSIC_ASSISTANT_PLAYER_ID together whenever the
+# default speaker changes.
+type: view
+title: Music
+path: music
+icon: mdi:music-note
+cards:
+  - type: media-control
+    entity: media_player.living_room_speaker
