@@ -90,7 +90,7 @@ func (s *MusicService) players(serverID string) ([]MusicPlayer, error) {
 	}
 	defer rows.Close()
 
-	var players []MusicPlayer
+	players := []MusicPlayer{}
 	for rows.Next() {
 		var p MusicPlayer
 		if err := rows.Scan(&p.ID, &p.ServerID, &p.PlayerID, &p.Name, &p.IsDefault); err != nil {
@@ -121,7 +121,7 @@ func (s *MusicService) ListServers(familyID string) ([]MusicServer, error) {
 		return nil, err
 	}
 
-	var servers []MusicServer
+	servers := []MusicServer{}
 	for rows.Next() {
 		server, err := scanMusicServer(rows.Scan)
 		if err != nil {
@@ -194,6 +194,9 @@ func (s *MusicService) CreateServer(familyID, name, rawURL, token string) (*Musi
 		URL:      normalized,
 		Token:    strings.TrimSpace(token),
 		Enabled:  true,
+		// A brand new server has no speakers yet, and the settings screen maps
+		// over the list: leave it nil and the field marshals to null.
+		Players: []MusicPlayer{},
 	}
 	if _, err := s.db.Exec(
 		`INSERT INTO music_servers (id, family_id, name, url, token) VALUES (?, ?, ?, ?, ?)`,
