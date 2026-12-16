@@ -31,6 +31,7 @@ import {
   musicFavorites,
   musicHasNextPage,
   musicGridFit,
+  musicSliderConfirmed,
   musicIsNotConfigured,
   musicIsPlaying,
   musicLibraryPath,
@@ -503,11 +504,27 @@ test('the page paints the saved library without a render-phase cache write', () 
   assert.match(page, /library\.loading && !libraryData/);
 });
 
-test('an almost-full second row fits before paging without clipping captions', () => {
+test('two rows fit before paging, including on shorter screens', () => {
   assert.deepEqual(musicGridFit(295, 102, 42, 16), { rows: 2, coverCap: 97 });
   assert.deepEqual(musicGridFit(304, 102, 42, 16), { rows: 2, coverCap: null });
-  assert.deepEqual(musicGridFit(240, 102, 42, 16), { rows: 1, coverCap: null });
+  assert.deepEqual(musicGridFit(240, 102, 42, 16), { rows: 2, coverCap: 70 });
   assert.deepEqual(musicGridFit(464, 102, 42, 16), { rows: 3, coverCap: null });
+});
+
+test('slider confirmation ignores old polls and values a step behind', () => {
+  assert.equal(musicSliderConfirmed(73, 100, 73, 99), false);
+  assert.equal(musicSliderConfirmed(73, 100, 59, 101), false);
+  assert.equal(musicSliderConfirmed(73, 100, 72, 102), false);
+  assert.equal(musicSliderConfirmed(73, 100, 73, 103), true);
+  assert.equal(musicSliderConfirmed(110, 100, 113, 103, 5, 84), true);
+  assert.equal(musicSliderConfirmed(110, 100, null, 103, 5), false);
+});
+
+test('a short seek is not confirmed by a stale clock within tolerance', () => {
+  assert.equal(musicSliderConfirmed(100, 100, 96, 103, 5, 96), false);
+  assert.equal(musicSliderConfirmed(96, 100, 100, 103, 5, 100), false);
+  assert.equal(musicSliderConfirmed(96, 100, 101, 103, 5, 100), false);
+  assert.equal(musicSliderConfirmed(100, 100, 100, 103, 5, 96), true);
 });
 
 test('paging turns one page at a time and stops at the end of the collection', () => {
@@ -874,12 +891,11 @@ test('the music page renders the library, favorites and a persistent player', ()
   assert.doesNotMatch(page, /status\.data\?\.(track|artist|artwork)/);
   assert.equal(musicLibraryPath({ section: 'favorites', sort: 'added' }), '/api/music/library?section=favorites&sort=added');
   assert.equal(musicLibraryPath({ section: 'players' }), '/api/music/library?section=players');
-  // The progress bar is the queue's clock over the track's length, and it eases
-  // between the readings instead of jumping a whole track's width at a time.
+  // The queue clock can be changed using the same native controls as volume.
   assert.match(page, /musicProgressPercent\(/);
   assert.match(page, /musicTimeLabel\(/);
-  assert.match(page, /role="progressbar"/);
-  assert.match(page, /transition-\[width\]/);
+  assert.match(page, /aria-label="Playback position"/);
+  assert.match(page, /MUSIC_SEEK_PATH, \{ player: selectedPlayer, queueItemId, position \}/);
   // A library larger than one page stays reachable through the server's
   // paging: two arrows at the edge of the listing, each naming the way it
   // moves, and each only offered when there is a page to turn.

@@ -1808,17 +1808,22 @@ button.horizon-select > span { display: block; overflow: hidden; text-overflow: 
   background: linear-gradient(155deg, #172a43, #112136 60%, #101e31);
 }
 .music-library { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: hidden; }
+.music-library:has(.music-library-page) { min-height: min-content; }
 .music-library-heading, .music-library-footer { flex: none; padding: 0.35rem clamp(0.7rem, 1.5vw, 1.55rem); }
 .music-library-heading { border-bottom: 1px solid #304361; }
 .music-library-page {
+  --music-grid-padding: clamp(0.65rem, 1.25vw, 1.25rem);
+  --music-row-gap: 1rem;
   flex: 1;
-  min-height: 0;
+  /* Even at short kiosk sizes reserve space for two captions and two covers. */
+  min-height: calc(2 * (2.625rem + 1.5rem + var(--music-grid-padding)) + var(--music-row-gap) + 1px);
   overflow: clip;
   container-type: size;
-  padding: clamp(0.65rem, 1.25vw, 1.25rem) clamp(0.7rem, 1.55vw, 1.65rem);
+  padding: var(--music-grid-padding) clamp(0.7rem, 1.55vw, 1.65rem);
   background: rgb(6 16 28 / 0.23);
 }
-.music-page-grid { row-gap: 1rem; column-gap: clamp(0.5rem, 0.85vw, 0.9rem); }
+.music-page-grid { row-gap: var(--music-row-gap); column-gap: clamp(0.5rem, 0.85vw, 0.9rem); }
+.music-cover-badge { width: min(1.875rem, 55%); aspect-ratio: 1; right: min(0.375rem, 10%); bottom: min(0.375rem, 10%); }
 .music-cover { width: min(100%, max(1px, calc(100cqh - 2.625rem - 2px))); max-width: var(--music-cover-cap, none); }
 .music-cover[data-album="true"] { width: min(75%, max(1px, calc((100cqh - 2.625rem - 2px) * 0.75))); }
 .music-library-footer { min-height: calc(48px + 0.7rem + 1px); border-top: 1px solid #304361; }
@@ -1841,6 +1846,8 @@ button.horizon-select > span { display: block; overflow: hidden; text-overflow: 
 .music-transport-button:hover { filter: brightness(1.15); }
 .music-volume .horizon-range::-webkit-slider-thumb { width: 1rem; height: 1rem; margin-top: -0.3125rem; }
 .music-volume .horizon-range::-moz-range-thumb { width: 1rem; height: 1rem; }
+.music-progress .horizon-range::-webkit-slider-thumb { width: 1rem; height: 1rem; margin-top: -0.3125rem; }
+.music-progress .horizon-range::-moz-range-thumb { width: 1rem; height: 1rem; }
 @media (min-width: 64rem) {
   .music-toolbar { grid-template-columns: minmax(0, 47fr) minmax(0, 53fr); gap: clamp(1rem, 1.8vw, 1.9rem); padding-inline: 0.35rem; }
   .music-library-heading { min-height: 4.3rem; padding-inline-start: 2rem; }
@@ -1869,6 +1876,13 @@ button.horizon-select > span { display: block; overflow: hidden; text-overflow: 
   .music-volume > svg { display: none; }
   .music-tab svg { width: 1rem; height: 1rem; }
   .music-tab { flex-direction: column; gap: 0.1rem; }
+}
+@media (max-height: 48rem), (max-width: 39.99rem) {
+  .music-library-page { --music-grid-padding: 0.5rem; --music-row-gap: 0.5rem; }
+  .music-library-heading, .music-library-footer { padding-block: 0.15rem; }
+  .music-library-heading { min-height: 0; }
+  /* Reserve the full pager height even when all items fit on one page. */
+  .music-library-footer { min-height: calc(48px + 0.3rem + 1px); }
 }
 @media (max-height: 34rem) and (max-width: 63.99rem) {
   /* In landscape on a short phone, don't clip the player or the library. */
