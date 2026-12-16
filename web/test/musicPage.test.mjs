@@ -253,8 +253,8 @@ test('a failed favorites request reads as an error, not as an empty section', ()
   // for itself, and takes it from the favorites request rather than the browse
   // one, so a browse failure cannot silence it and vice versa.
   const page = sourceOf('../src/pages/Music.tsx');
-  assert.match(page, /favoritesError: favorites\.error/);
-  assert.match(page, /section === 'favorites' && view\.favoritesError/);
+  assert.match(page, /favoritesError: section === 'favorites' \? library\.error : null/);
+  assert.match(page, /view\.favoritesError \|\| musicErrorMessage\(library\.error\)/);
 });
 
 test('the now-playing bar follows the selected speaker, never a stale one', () => {
@@ -485,18 +485,18 @@ test('the page paints the saved library without a render-phase cache write', () 
   // nothing tested it.
   const page = sourceOf('../src/pages/Music.tsx');
   assert.doesNotMatch(page, /seedQueryData/);
-  assert.match(page, /const storedLibrary = useMemo\(\(\) => readStoredLibrary\(libraryKey\), \[libraryKey\]\);/);
+  assert.match(page, /persistLibrary \? readStoredLibrary\(libraryKey\) : null/);
   assert.match(page, /const libraryData = library\.data \?\? storedLibrary;/);
   // A response that actually came off the network is the only thing worth
   // re-saving, so an offline reload cannot keep re-stamping the age of its own
   // snapshot and keep a stale library alive forever.
-  assert.match(page, /if \(library\.data\) writeStoredLibrary\(libraryKey, library\.data\);/);
+  assert.match(page, /if \(persistLibrary && library\.data\) writeStoredLibrary\(libraryKey, library\.data\);/);
   assert.doesNotMatch(page, /writeStoredLibrary\(libraryKey, libraryData\)/);
   // Everything downstream reads the fallback: the view, the listing on screen,
   // the paging decision and the panel choice all take libraryData, so the
   // saved copy is what paints rather than a blank page while the request is
   // pending.
-  assert.match(page, /library: libraryData,/);
+  assert.match(page, /\.\.\.libraryData, players: playerData/);
   assert.match(page, /libraryData\?\.\[section\]/);
   assert.match(page, /musicErrorPanel\(library\.error, libraryData\)/);
   assert.match(page, /library\.loading && !libraryData/);
@@ -504,21 +504,13 @@ test('the page paints the saved library without a render-phase cache write', () 
 
 test('paging turns one page at a time and stops at the end of the collection', () => {
   const view = viewFor();
-  // The counts the server sends are what decide, so the answer is exact rather
-  // than a guess from a full page: 64 albums on a 50-item page have a second
-  // page, and nothing after it.
-  assert.equal(musicHasNextPage('albums', view, MUSIC_PAGE_SIZE, 0, MUSIC_PAGE_SIZE, false), true);
-  assert.equal(musicHasNextPage('albums', view, 14, 1, MUSIC_PAGE_SIZE, false), false);
-  assert.equal(musicHasNextPage('albums', view, MUSIC_PAGE_SIZE, 1, MUSIC_PAGE_SIZE, false), false);
-
-  // Paging is shared between the three collections on purpose: one library
-  // request carries one offset and the server answers all three kinds with it.
-  // What that leaves to get wrong is the arrow, because a page that is full of
-  // albums can still be empty of playlists - so the tab on screen is the one
-  // asked, and a 17-playlist collection stops after its first page even while
-  // the albums beside it keep going.
-  assert.equal(musicHasNextPage('playlists', view, MUSIC_PAGE_SIZE, 0, MUSIC_PAGE_SIZE, false), false);
-  assert.equal(musicHasNextPage('artists', view, MUSIC_PAGE_SIZE, 0, MUSIC_PAGE_SIZE, false), true);
+  // 64 albums fit on three 24-item pages. A different section's totals
+  // must not influence the active section's arrows.
+  assert.equal(musicHasNextPage('albums', view, 24, 0, 24, false), true);
+  assert.equal(musicHasNextPage('albums', view, 24, 1, 24, false), true);
+  assert.equal(musicHasNextPage('albums', view, 16, 2, 24, false), false);
+  assert.equal(musicHasNextPage('playlists', view, 17, 0, 24, false), false);
+  assert.equal(musicHasNextPage('artists', view, 24, 0, 24, false), true);
 
   // A search has no count to quote - the count command takes no search
   // argument - so a page that came back full is the only evidence left.
@@ -554,30 +546,15 @@ test('paging turns one page at a time and stops at the end of the collection', (
 });
 
 test('a page belongs to the tab, term and order it was fetched under', () => {
-  // Turning the page is state, and state that outlives the combination that
-  // produced it is a bug: page three of one search term is not page three of
-  // the next term typed. The page keys the number by all three and reads zero
-  // for anything else, so no effect has to remember to reset it - and the
-  // number is still there when the term comes back.
   const pageSource = sourceOf('../src/pages/Music.tsx');
-  assert.match(pageSource, /const pageKey = `\$\{section\}\\u0000\$\{searchQuery\}\\u0000\$\{sort\}`;/);
-  assert.match(pageSource, /const page = paging\.key === pageKey \? paging\.page : 0;/);
-  assert.match(pageSource, /setPaging\(\{ key: pageKey, page: next \}\)/);
-  // A new page is a new listing, so the grid goes back to its top rather than
-  // opening at row four and hiding the covers that just arrived.
-  assert.match(pageSource, /listTop\.current\?\.scrollTo\(\{ top: 0, behavior: 'smooth' \}\)/);
-  assert.match(pageSource, /ref=\{listTop\}/);
-  // The pager leaves the screen when there is nothing to turn: a collection
-  // that fits on one page has no second page to offer, and favorites are never
-  // paged at all - that request asks for the whole starred list in one go.
+  assert.match(pageSource, /setSearchQuery\(term\);\s*setPage\(0\)/);
+  assert.match(pageSource, /setSection\(entry.id\); setPage\(0\)/);
+  assert.match(pageSource, /setSort\(value as MusicSort\); setPage\(0\)/);
+  assert.match(pageSource, /listTop\.current\.scrollTop = 0/);
+  assert.match(pageSource, /ref=\{listTop\} className="music-library-scroll"/);
   assert.match(pageSource, /const canPage = section !== 'favorites' && \(page > 0 \|\| hasNext\)/);
-  // The ring around an arrow is the promise that tapping does something, which
-  // is how the mockup draws the pair: page one has no page before it, and a
-  // collection that has run out has no page after it, so neither arrow is
-  // dressed like a control that can answer.
-  assert.match(pageSource, /disabled=\{page === 0 \|\| !online\}/);
-  assert.match(pageSource, /disabled=\{!hasNext \|\| !online\}/);
-  assert.match(pageSource, /disabled \? 'border-transparent/);
+  assert.match(pageSource, /disabled=\{page === 0 \|\| !online \|\| library\.loading\}/);
+  assert.match(pageSource, /disabled=\{!hasNext \|\| !online \|\| library\.loading\}/);
 });
 
 test('the Sort control only ever offers the orders the server accepts', () => {
@@ -630,8 +607,8 @@ test('the line under a listing says what is on screen and stays quiet about a se
   // the arrow to the right has nowhere left to go.
   const big = viewFor({ library: { ...LIBRARY, totals: { albums: 120 } } });
   const slice = (count) => Array.from({ length: count }, (_, i) => ({ uri: `library://album/a${i}`, name: `Album ${i}`, artwork: '' }));
-  assert.equal(musicShowingRange('albums', big, slice(MUSIC_PAGE_SIZE), false, 1, MUSIC_PAGE_SIZE), 'Showing 51-100 of 120');
-  assert.equal(musicShowingRange('albums', view, slice(14), false, 1, MUSIC_PAGE_SIZE), 'All 64 items shown');
+  assert.equal(musicShowingRange('albums', big, slice(MUSIC_PAGE_SIZE), false, 1, MUSIC_PAGE_SIZE), 'Showing 25-48 of 120');
+  assert.equal(musicShowingRange('albums', view, slice(16), false, 2, MUSIC_PAGE_SIZE), 'Showing 49-64 of 64');
   // The counts are library-wide and the count command has no search argument to
   // carry, so 'of 64' beside three search hits would quote a number that has
   // nothing to do with what is showing.
@@ -851,33 +828,20 @@ test('the music page renders the library, favorites and a persistent player', ()
   assert.match(page, /staleTime: MUSIC_LIBRARY_CACHE_MS/);
   assert.match(page, /refetchInterval: MUSIC_STATUS_POLL_MS/);
   assert.match(page, /aria-label="Now playing"/);
-  // The page itself does not scroll: it is pinned to the viewport height and
-  // the active library view owns the rest of it, scrolling inside, so the
-  // now-playing bar keeps its place at the bottom without being sticky.
-  assert.match(page, /md:h-full md:min-h-0/);
-  assert.match(page, /min-h-0 flex-1 flex-col md:overflow-y-auto/);
-  assert.doesNotMatch(page, /sticky bottom-0/);
-  // The four views are switched with loose pills of equal width, the way the
-  // mockup draws them: only the one in use is filled, which is what makes the
-  // current section legible from across a room.
+  const css = sourceOf('../src/index.css');
+  assert.match(page, /className="music-page"/);
+  assert.match(css, /\.music-page \{[^}]*height: 100%/);
+  assert.match(css, /\.music-library-scroll \{[^}]*overflow: auto/);
+  assert.match(page, /className="music-library-footer/);
   assert.match(page, /role="group"/);
   assert.match(page, /aria-pressed=\{section === entry\.id\}/);
-  assert.match(page, /grid-cols-4 gap-3/);
-  assert.match(page, /bg-brand\/55/);
-  // Search and the tabs share one row, the way the mockup draws them: the tabs
-  // switch what the screen shows, so they belong beside the box that narrows it.
+  assert.match(page, /music-tabs grid grid-cols-4/);
   assert.match(page, /role="search"[\s\S]{0,2000}role="group"/);
-  // Covers are square - the shape Music Assistant stores its artwork in -
-  // twelve to a row on a wide screen, the mockup's own measure, and they step
-  // down as the window narrows, so the same page works on a tablet and a phone.
   assert.match(page, /aspect-square/);
   assert.match(page, /2xl:grid-cols-12/);
-  // The heading, the covers and the line under them sit inside one raised
-  // panel, and the player is its own floating panel rather than a strip welded
-  // to the bottom edge of the screen - both as the mockup draws them.
-  assert.match(page, /rounded-card border border-border-subtle border-t-border bg-surface-light\/40/);
-  assert.match(page, /rounded-card border border-border-subtle bg-surface-light\/70/);
-  assert.doesNotMatch(page, /rounded-t-card|border-t border-border/);
+  assert.match(page, /useState<MusicSectionId>\('playlists'\)/);
+  assert.match(page, /className="music-player"/);
+  assert.match(css, /\.horizon-bottom\.music-shell-bottom \{ display: none; \}/);
   // The volume slider is drawn rather than native: a native one keeps its own
   // grey groove, a foreign object beside the progress track the mockup draws
   // the same slider next to.
@@ -888,9 +852,8 @@ test('the music page renders the library, favorites and a persistent player', ()
   assert.match(page, /musicSectionCount\(section, view, items\.length, searching\)/);
   assert.match(page, /musicShowingRange\(/);
   assert.match(page, /musicCardSubtitle\(item\)/);
-  assert.match(page, /aria-label=\{view\.playing \? 'Pause' : 'Play'\}/);
-  assert.match(page, /aria-label="Previous"/);
-  assert.match(page, /aria-label="Next"/);
+  assert.match(page, /\['previous', playAction, 'stop', 'next'\]/);
+  assert.match(page, /aria-label=\{action\[0\]\.toUpperCase\(\) \+ action\.slice\(1\)\}/);
   assert.match(page, /aria-label=\{`Volume for \$\{speakerName\}`\}/);
   assert.match(page, /window\.addEventListener\('offline', sync\)/);
   // The bar renders from the filtered payload and the derived two lines, never
@@ -898,7 +861,8 @@ test('the music page renders the library, favorites and a persistent player', ()
   assert.match(page, /musicNowPlayingLines\(view\)/);
   assert.match(page, /nowPlaying\?\.artwork/);
   assert.doesNotMatch(page, /status\.data\?\.(track|artist|artwork)/);
-  assert.match(page, /favorites: true/);
+  assert.equal(musicLibraryPath({ section: 'favorites', sort: 'added' }), '/api/music/library?section=favorites&sort=added');
+  assert.equal(musicLibraryPath({ section: 'players' }), '/api/music/library?section=players');
   // The progress bar is the queue's clock over the track's length, and it eases
   // between the readings instead of jumping a whole track's width at a time.
   assert.match(page, /musicProgressPercent\(/);
@@ -1008,11 +972,10 @@ test('every music control measures at least 48 px in both dimensions', () => {
   assert.equal(sourceOf('../src/api/music.ts').match(/min-w-\[(\d+)px\]/g).length, 1);
 
   // The controls AC11 names by name are among those measured above.
-  assert.match(page, /<Select[\s\S]{0,80}className=\{MUSIC_TOUCH_TARGET_CLASS\}/);
-  assert.match(page, /type="search"[\s\S]{0,400}className=\{`\$\{MUSIC_TOUCH_TARGET_CLASS\} h-14 w-full/);
-  assert.match(page, /type="range"[\s\S]{0,600}className=\{`\$\{MUSIC_TOUCH_TARGET_CLASS\} w-36/);
-  assert.equal((page.match(/aria-label="Previous"/g) ?? []).length, 1);
-  assert.equal((page.match(/aria-label="Next"/g) ?? []).length, 1);
+  assert.match(page, /<Select aria-label="Speaker"\s+className=\{`\$\{MUSIC_TOUCH_TARGET_CLASS\} music-speaker-select/);
+  assert.match(page, /type="search"[\s\S]{0,400}className=\{`\$\{MUSIC_TOUCH_TARGET_CLASS\} music-search/);
+  assert.match(page, /type="range"[\s\S]{0,1800}className=\{`\$\{MUSIC_TOUCH_TARGET_CLASS\} w-0 flex-1 horizon-range/);
+  assert.match(page, /music-transport-button/);
 });
 
 test('unavailable music explains itself and never reaches Music Assistant directly', () => {
@@ -1026,7 +989,7 @@ test('unavailable music explains itself and never reaches Music Assistant direct
   assert.match(page, /MUSIC_CONTROL_PATH/);
   // The server owns the upstream contract: no raw fetch, no Music Assistant
   // command names, and no bearer token anywhere near the browser.
-  assert.doesNotMatch(page, /fetch\(/);
+  assert.doesNotMatch(page, /\bfetch\(/);
   assert.doesNotMatch(page, /player_queues|players\/get|get_active_queue/);
   assert.doesNotMatch(page, /MUSIC_ASSISTANT_TOKEN|bearer|8095/i);
   // The docs state the same invariant precisely: no API calls from the

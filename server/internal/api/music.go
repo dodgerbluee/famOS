@@ -67,7 +67,7 @@ const (
 	musicBadPlayer     = "that music player is not available"
 	musicBadURI        = "uri must name a library playlist, album or artist"
 	musicBadVolume     = "volume must be between 0 and 100"
-	musicBadAction     = "action must be play, pause, next or previous"
+	musicBadAction     = "action must be play, pause, stop, next or previous"
 	musicBadLimit      = "limit must be between 1 and 200"
 	musicBadOffset     = "offset is out of range"
 	musicBadSearch     = "search is too long"
@@ -91,6 +91,7 @@ var musicQueueCommands = map[string]string{
 	"pause":    "player_queues/pause",
 	"next":     "player_queues/next",
 	"previous": "player_queues/previous",
+	"stop":     "player_queues/stop",
 }
 
 // musicSortFields binds each sort a family screen may ask for to the order_by
@@ -494,6 +495,7 @@ func (i *maQueueItem) artist() string {
 
 // musicListQuery is the bounded library search a browser may ask for.
 type musicListQuery struct {
+	section   string
 	search    string
 	limit     int
 	offset    int
@@ -503,11 +505,8 @@ type musicListQuery struct {
 	sort string
 }
 
-// GetLibrary answers the family screens with playlists, albums, artists, the
-// speakers they may pick and how many items each listing holds in all. Three
-// fixed upstream commands fetch the library, the player list comes from the
-// speakers the family allowed on its own server annotated best-effort, and
-// three more count commands size each listing; every read runs concurrently.
+// GetLibrary returns one requested section or the speaker directory. Older
+// clients that omit section receive all collections and speakers as before.
 func (h *MusicHandler) GetLibrary(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.begin(w, r)
 	if !ok {
@@ -533,41 +532,41 @@ func (h *MusicHandler) GetLibrary(w http.ResponseWriter, r *http.Request) {
 		totals    musicLibraryTotals
 	)
 	group, gctx := errgroup.WithContext(ctx)
-	group.Go(func() error {
-		var err error
-		playlists, err = h.libraryItems(gctx, session, "music/playlists/library_items", query)
-		return err
-	})
-	group.Go(func() error {
-		var err error
-		albums, err = h.libraryItems(gctx, session, "music/albums/library_items", query)
-		return err
-	})
-	group.Go(func() error {
-		var err error
-		artists, err = h.libraryItems(gctx, session, "music/artists/library_items", query)
-		return err
-	})
-	group.Go(func() error {
-		players = h.availablePlayers(gctx, session)
-		return nil
-	})
-	// The three counts ride along in the same fan-out but answer for
-	// themselves: a screen that cannot show a total still has the page it
-	// fetched, so a count that fails upstream is left out of the response
-	// rather than failing the library with it.
-	group.Go(func() error {
-		totals.Playlists = h.libraryCount(gctx, session, "music/playlists/count", query.favorites)
-		return nil
-	})
-	group.Go(func() error {
-		totals.Albums = h.libraryCount(gctx, session, "music/albums/count", query.favorites)
-		return nil
-	})
-	group.Go(func() error {
-		totals.Artists = h.libraryCount(gctx, session, "music/artists/count", query.favorites)
-		return nil
-	})
+	for _, collection := range []struct {
+		name  string
+		items *[]musicLibraryItem
+		total **int
+	}{
+		{"playlists", &playlists, &totals.Playlists},
+		{"albums", &albums, &totals.Albums},
+		{"artists", &artists, &totals.Artists},
+	} {
+		*collection.items = []musicLibraryItem{}
+		if query.section != "" && query.section != "favorites" && query.section != collection.name {
+			continue
+		}
+		prefix := "music/" + collection.name
+		group.Go(func() error {
+			var err error
+			*collection.items, err = h.libraryItems(gctx, session, prefix+"/library_items", query)
+			return err
+		})
+		// Scoped searches cannot use collection totals. Preserve the legacy
+		// combined response for callers that don't specify a section.
+		if query.search == "" || query.section == "" {
+			group.Go(func() error {
+				*collection.total = h.libraryCount(gctx, session, prefix+"/count", query.favorites)
+				return nil
+			})
+		}
+	}
+	players = []musicPlayerRef{}
+	if query.section == "" || query.section == "players" {
+		group.Go(func() error {
+			players = h.availablePlayers(gctx, session)
+			return nil
+		})
+	}
 	if err := group.Wait(); err != nil {
 		writeError(w, http.StatusServiceUnavailable, musicUpstreamDown)
 		return
@@ -617,6 +616,15 @@ func (h *MusicHandler) libraryQuery(w http.ResponseWriter, r *http.Request) (mus
 			return query, false
 		}
 		query.favorites = favorites
+	}
+	query.section = values.Get("section")
+	switch query.section {
+	case "", "players", "playlists", "albums", "artists":
+	case "favorites":
+		query.favorites = true
+	default:
+		writeError(w, http.StatusBadRequest, "unknown music library section")
+		return query, false
 	}
 	if raw := strings.ToLower(strings.TrimSpace(values.Get("sort"))); raw != "" {
 		field, known := musicSortFields[raw]

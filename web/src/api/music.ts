@@ -34,7 +34,7 @@ export const MUSIC_SEARCH_MAX_CHARS = 100;
  * server's own default - and the two arrows under the grid walk the rest with
  * `offset`, so a library larger than one page stays reachable without search.
  */
-export const MUSIC_PAGE_SIZE = 50;
+export const MUSIC_PAGE_SIZE = 24;
 
 /**
  * Favorites are fetched in their own request at the server's maximum page, so
@@ -75,7 +75,7 @@ export const MUSIC_VOLUME_MAX = 100;
 export type MusicPlaybackState = 'playing' | 'paused' | 'stopped' | 'idle' | 'unavailable';
 
 /** The only queue actions the server will run. Seek, power and pause_all stay upstream. */
-export type MusicPlaybackAction = 'play' | 'pause' | 'next' | 'previous';
+export type MusicPlaybackAction = 'play' | 'pause' | 'stop' | 'next' | 'previous';
 
 export interface MusicLibraryItem {
   uri: string;
@@ -148,6 +148,7 @@ export interface MusicCommandResponse {
 }
 
 export interface MusicLibraryQuery {
+  section?: MusicSectionId | 'players';
   search?: string;
   favorites?: boolean;
   limit?: number;
@@ -166,6 +167,7 @@ export interface MusicLibraryQuery {
  */
 export function musicLibraryPath(query: MusicLibraryQuery = {}): string {
   const params = new URLSearchParams();
+  if (query.section) params.set('section', query.section);
   const search = (query.search ?? '').trim();
   if (search) params.set('search', search);
   if (query.favorites !== undefined) params.set('favorites', String(query.favorites));
@@ -422,7 +424,8 @@ export function musicShowingRange(
   if (searching || items.length === 0) return '';
   const total = musicSectionCount(section, view, items.length, false);
   const shown = page * limit + items.length;
-  if (shown >= total) return `All ${musicCountLabel(total)} shown`;
+  if (page === 0 && shown >= total) return `All ${musicCountLabel(total)} shown`;
+  if (shown > total) return `Showing ${page * limit + 1}-${shown}`;
   return `Showing ${page * limit + 1}-${shown} of ${total}`;
 }
 
@@ -633,7 +636,7 @@ const MUSIC_ERROR_GUIDANCE: { readonly match: string; readonly message: string }
   { match: 'request must come from the app', message: 'The music request was not accepted. Reload FamOS and try again.' },
   { match: 'uri must name a library playlist, album or artist', message: 'That item is not a library playlist, album or artist, so it cannot be played.' },
   { match: 'volume must be between 0 and 100', message: 'Volume has to stay between 0 and 100.' },
-  { match: 'action must be play, pause, next or previous', message: 'That playback action is not available.' },
+  { match: 'action must be play, pause, stop, next or previous', message: 'That playback action is not available.' },
   { match: 'session expired', message: 'Your session expired. Sign in again to control the speakers.' },
   { match: 'request timed out', message: 'Music Assistant took too long to answer. Try again.' },
 ];

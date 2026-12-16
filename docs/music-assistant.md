@@ -69,10 +69,10 @@ unknown fields are rejected, so nothing extra can change what Music Assistant do
 
 | Route | Shape | Upstream command |
 | --- | --- | --- |
-| `GET /api/music/library` | `?search=&limit=&offset=&favorites=&sort=` → `{playlists, albums, artists, players, totals}` | `music/playlists/library_items`, `music/albums/library_items`, `music/artists/library_items`, `music/{playlists,albums,artists}/count`, `players/all` |
+| `GET /api/music/library` | `?section=&search=&limit=&offset=&favorites=&sort=` → `{playlists, albums, artists, players, totals}` | `music/playlists/library_items`, `music/albums/library_items`, `music/artists/library_items`, `music/{playlists,albums,artists}/count`, `players/all` |
 | `GET /api/music/now-playing` | `?player=` → `{playerId, playerName, track, artist, artwork, state, volume, available, elapsed, duration}` | `players/get`, `player_queues/get_active_queue` |
 | `POST /api/music/play` | `{uri, player}` | `player_queues/play_media` |
-| `POST /api/music/control` | `{action, player}` **or** `{volume, player}` | `player_queues/play` / `pause` / `next` / `previous`, `players/cmd/volume_set` |
+| `POST /api/music/control` | `{action, player}` **or** `{volume, player}` | `player_queues/play` / `pause` / `stop` / `next` / `previous`, `players/cmd/volume_set` |
 
 The active queue is read with `player_queues/get_active_queue` keyed by `player_id`,
 which is the argument that command takes: the queue id is what the command answers with,
@@ -93,7 +93,7 @@ while the screen still read 42. On the way back in, a reported level with a frac
 it below 1.0 is read as the 0.0–1.0 scale older builds used and scaled up; a whole
 number is already a percentage. `TestMusicVolumeScaleMatchesMusicAssistant` pins that
 contract in both directions, so a slider at 42 can never mean 0.42 % to the speaker or
-4200 % to the screen. `action` is one of `play`, `pause`, `next`, `previous`, and a
+4200 % to the screen. `action` is one of `play`, `pause`, `stop`, `next`, `previous`, and a
 request carries exactly one of `action` or `volume`. `state` is one of `playing`,
 `paused`, `stopped`,
 `idle` or `unavailable`; anything upstream cannot name reads as `idle`. Artwork URLs
@@ -117,29 +117,29 @@ provider items) are listed because they carry no credentials, `javascript:` and 
 are dropped, and `/play` still accepts only `library://` so a provider item can be seen
 but never sent to `play_media`.
 
-The page itself keeps the library for 60 s per search term and sort order
-(`MUSIC_LIBRARY_CACHE_MS`) because the collection changes rarely, and re-reads playback
-state every 5 s (`MUSIC_STATUS_POLL_MS`) so the bar follows the selected speaker instead
-of the last tap. The bar renders only a payload whose `playerId` matches the selected
-speaker, so another speaker's track never appears against it. Its progress bar is the
-queue's own `elapsed_time` measured against the current item's `duration` - whole
-seconds, clamped so a clock that runs past the end between two polls cannot push the bar
-past 100 %, and eased between the readings rather than jumping a track's width at a
-time. A track with no length, which is how live radio arrives, leaves the progress row
-out instead of printing a clock that runs up against zero. Favorites come from their own
-`favorites=true` request (`MUSIC_FAVORITES_LIMIT`, the server's maximum page), not from
-whatever the first browse page happened to contain, and the browse listing pages with
-`limit`/`offset` behind two arrows at the edge of the grid (`MUSIC_PAGE_SIZE`), so a
-library larger than one page stays reachable: one offset walks playlists, albums and
-artists together, because the server answers all three collections with the same paging
-parameters. The page on screen belongs to the tab, the search term and the order
-together, so changing any of them starts the listing over rather than carrying a stale
-offset into a new one, and the first page sends no offset at all. Whether the right arrow
-is enabled is asked of the section being read: its count says so exactly when it arrived,
-and a search - which the count command has no argument for - falls back to whether
-this page came back full. Asking that question of any other collection would light
-an arrow that turns to an empty grid, because a page full of albums can still hold no
-playlists at all. The Sort control sends `sort`, and the order is asked for again on
+Music opens to Playlists. On wide screens, the speaker picker sits in the top bar and
+other pages are reachable from the account menu; smaller screens retain the dock.
+Only the artwork grid scrolls inside the library panel. The footer and now-playing bar
+stay visible while browsing.
+
+The page requests only the current collection (`section=playlists`, `albums`,
+`artists`, or `favorites`) and fetches `section=players` separately. Changing the
+search, sort, or page no longer reloads the speaker directory or the inactive tabs.
+Without `section`, the endpoint still returns the combined library for older clients.
+Scoped search requests skip collection counts, since Music Assistant cannot count
+search results. Unrequested collections return empty arrays.
+
+The browser reuses listings for 60 seconds and saves each default first page for
+an offline reload. Playback updates every five seconds while the browser is online
+and the tab is visible. The bar renders only playback for the selected speaker.
+Progress is the queue's elapsed time over its track duration; streams without a
+known duration omit the progress bar.
+
+Browse pages hold 24 items (`MUSIC_PAGE_SIZE`). The arrows change the offset, and
+changing section, search, or sort returns the grid to the first page. The selected
+section's total determines whether there is another page. Searches and other
+responses without a total use a full page as the indication to offer a next page.
+The Sort control sends `sort`, and the order is asked for again on
 every page, because the server pages whatever order it was given: a page fetched
 without it arrives in the default order and repeats items the screen has already
 shown. The dropdown offers only the four names the server maps to a column it
@@ -281,9 +281,9 @@ has:
 - [ ] Sort changes the order on screen, and the next page keeps that order instead of
       drifting back to the default one partway through a listing.
 - [ ] The two arrows under the grid walk a library larger than one page: the right one
-      brings the next slice, the line beside it counts it - 51-100 of 120, not 1-50
+      brings the next slice, the line beside it counts it - 25-48 of 120, not 1-24
       again - the grid returns to its top rather than opening partway down, and an arrow
-      with nowhere to go loses its ring instead of tapping without an answer.
+      with nowhere to go is dimmed instead of tapping without an answer.
 - [ ] The section header quotes the whole collection - this household has 64 albums, and
       the header says so over a grid of the first page - and the line under the grid says
       which slice of it is showing.
@@ -292,8 +292,7 @@ has:
       beside it agree with the speaker, and a stream with no stated length leaves the
       progress row out entirely.
 - [ ] Dragging the volume slider and letting go changes the volume you can hear, not
-      only the number on the screen: the speaker follows it down to 1 % and up to
-      100 %, playback keeps running through the change, and the readout keeps the value
+      only the number on the screen: the speaker follows it down to 1 % and back to a comfortable listening level, playback keeps running through the change, and the readout keeps the value
       it was given on the next poll instead of snapping to something else.
 - [ ] Twelve poster columns fit the kiosk's width without the page itself scrolling, and
       the now-playing bar stays put while covers move behind it.
@@ -313,7 +312,7 @@ The server sends short, fixed messages. They are the fastest way to the cause.
 | `uri must name a library playlist, album or artist` | Something other than `library://playlist/<id>`, `library://album/<id>` or `library://artist/<id>` reached `/play`. |
 | `send either an action or a volume` | A `/control` body carried both, or neither. |
 | `volume must be between 0 and 100` | A volume outside 0–100 reached `/control`. |
-| `action must be play, pause, next or previous` | An action outside those four reached `/control`. |
+| `action must be play, pause, stop, next or previous` | An action outside those five reached `/control`. |
 | `search is too long` | More than 100 characters reached `/library`. |
 | `sort must be title, added, played or random` | A `sort` value outside those four reached `/library`. The page's dropdown offers only those four, so this is something other than the page asking; the request is refused rather than passed upstream, where an unknown argument would be dropped without a word. |
 | `invalid music command` | The body was not one JSON object, or it had a field the server does not know. |

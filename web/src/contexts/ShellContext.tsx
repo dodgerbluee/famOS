@@ -3,6 +3,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 export interface ShellContext {
   editing: boolean;
   setEditing: (v: boolean | ((prev: boolean) => boolean)) => void;
+  musicSpeakerSlot?: HTMLDivElement | null;
 }
 
 const ShellStateContext = createContext<ShellContext>({

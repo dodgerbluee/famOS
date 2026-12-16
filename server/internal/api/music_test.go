@@ -384,7 +384,7 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 			},
 		}
 	case "player_queues/play", "player_queues/pause", "player_queues/next",
-		"player_queues/previous", "player_queues/play_media", "players/cmd/volume_set":
+		"player_queues/previous", "player_queues/stop", "player_queues/play_media", "players/cmd/volume_set":
 		return nil
 	default:
 		f.t.Errorf("music handler sent unexpected command %q with args %v", call.name, call.args)
@@ -1392,6 +1392,7 @@ func TestMusicControlRunsOnlyTheBoundCommands(t *testing.T) {
 		{"pause", "player_queues/pause"},
 		{"next", "player_queues/next"},
 		{"previous", "player_queues/previous"},
+		{"stop", "player_queues/stop"},
 	} {
 		fixture.reset()
 		rec := musicWrite(t, handler, "kitchen-kiosk", "/api/music/control",
@@ -1537,6 +1538,50 @@ func TestMusicVolumeScaleMatchesMusicAssistant(t *testing.T) {
 			t.Errorf("volume %d goes upstream as %v, which reads back as %d", percent, sent, back)
 		}
 	}
+}
+
+func TestMusicScopedLibraryOnlyReadsRequestedData(t *testing.T) {
+	fixture, handler := setupMusicAPI(t)
+	for _, tc := range []struct {
+		query string
+		want  []musicCommand
+	}{
+		{"section=albums&limit=24&offset=24&sort=added", []musicCommand{
+			musicCall("music/albums/library_items", map[string]any{"search": "", "limit": float64(24), "offset": float64(24), "order_by": "timestamp_added"}),
+			musicCall("music/albums/count", map[string]any{}),
+		}},
+		{"section=artists&search=jazz", []musicCommand{
+			musicCall("music/artists/library_items", map[string]any{"search": "jazz", "limit": float64(50), "offset": float64(0)}),
+		}},
+		{"section=players", []musicCommand{musicCall("players/all", map[string]any{})}},
+		{"section=favorites&search=jazz", []musicCommand{
+			musicCall("music/playlists/library_items", map[string]any{"search": "jazz", "limit": float64(50), "offset": float64(0), "favorite": true}),
+			musicCall("music/albums/library_items", map[string]any{"search": "jazz", "limit": float64(50), "offset": float64(0), "favorite": true}),
+			musicCall("music/artists/library_items", map[string]any{"search": "jazz", "limit": float64(50), "offset": float64(0), "favorite": true}),
+		}},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			fixture.reset()
+			rec := musicGet(t, handler, "parent", "/api/music/library?"+tc.query)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+			}
+			musicWantCommandsUnordered(t, fixture, tc.want...)
+			var body musicLibraryResponse
+			musicDecode(t, rec, &body)
+			if body.Playlists == nil || body.Albums == nil || body.Artists == nil || body.Players == nil {
+				t.Fatalf("omitted collections must still encode as empty arrays: %s", rec.Body.String())
+			}
+			if tc.query == "section=players" && len(body.Players) == 0 {
+				t.Fatal("speaker directory returned no allowed players")
+			}
+		})
+	}
+	fixture.reset()
+	if rec := musicGet(t, handler, "parent", "/api/music/library?section=unknown"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown section returned %d, want 400", rec.Code)
+	}
+	musicWantCommands(t, fixture)
 }
 
 func TestMusicUpstreamFailureIsNeverForwarded(t *testing.T) {
