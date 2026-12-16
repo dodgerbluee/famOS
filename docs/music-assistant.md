@@ -129,16 +129,20 @@ time. A track with no length, which is how live radio arrives, leaves the progre
 out instead of printing a clock that runs up against zero. Favorites come from their own
 `favorites=true` request (`MUSIC_FAVORITES_LIMIT`, the server's maximum page), not from
 whatever the first browse page happened to contain, and the browse listing pages with
-`limit`/`offset` behind a 'Load more' button (`MUSIC_PAGE_SIZE`), so a library larger
-than one page stays reachable: one offset walks playlists, albums and artists together,
-because the server answers all three collections with the same paging parameters. Pages
-belong to the search term that fetched them, so a new term starts the listing over
-rather than appending to the old one, and whether another page exists is asked of the
-newest page alone - older pages say nothing about what comes after the last one, so the
-button cannot go dead while items remain. The Sort control sends `sort`, and the order
-is asked for again on every page, because the server pages whatever order it was given:
-a page fetched without it arrives in the default order and repeats items the screen has
-already shown. The dropdown offers only the four names the server maps to a column it
+`limit`/`offset` behind two arrows at the edge of the grid (`MUSIC_PAGE_SIZE`), so a
+library larger than one page stays reachable: one offset walks playlists, albums and
+artists together, because the server answers all three collections with the same paging
+parameters. The page on screen belongs to the tab, the search term and the order
+together, so changing any of them starts the listing over rather than carrying a stale
+offset into a new one, and the first page sends no offset at all. Whether the right arrow
+is enabled is asked of the section being read: its count says so exactly when it arrived,
+and a search - which the count command has no argument for - falls back to whether
+this page came back full. Asking that question of any other collection would light
+an arrow that turns to an empty grid, because a page full of albums can still hold no
+playlists at all. The Sort control sends `sort`, and the order is asked for again on
+every page, because the server pages whatever order it was given: a page fetched
+without it arrives in the default order and repeats items the screen has already
+shown. The dropdown offers only the four names the server maps to a column it
 will order by, and the server refuses anything else with a 400 rather than passing an
 unmapped name upstream - Music Assistant drops an argument it does not know without
 saying so, which is how a wrong name would otherwise arrive as an unsorted listing and no
@@ -274,8 +278,12 @@ has:
 
 - [ ] The four tabs switch between favorites, playlists, albums and artists, and an
       album card shows its release year and credited artists as its second line.
-- [ ] Sort changes the order on screen, and 'Load more' keeps that order instead of
+- [ ] Sort changes the order on screen, and the next page keeps that order instead of
       drifting back to the default one partway through a listing.
+- [ ] The two arrows under the grid walk a library larger than one page: the right one
+      brings the next slice, the line beside it counts it - 51-100 of 120, not 1-50
+      again - the grid returns to its top rather than opening partway down, and an arrow
+      with nowhere to go loses its ring instead of tapping without an answer.
 - [ ] The section header quotes the whole collection - this household has 64 albums, and
       the header says so over a grid of the first page - and the line under the grid says
       which slice of it is showing.
