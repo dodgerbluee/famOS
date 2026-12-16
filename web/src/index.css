@@ -1011,6 +1011,36 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 .horizon-select:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 .horizon-select:disabled { opacity: 0.55; }
 
+/* The volume slider is drawn rather than native: a native one keeps its own
+   grey groove, which reads as a foreign object beside the playback bar's
+   progress track. The filled length arrives as --range-progress from the page,
+   the only thing that knows what value the browser is showing. */
+.horizon-range {
+  appearance: none;
+  -webkit-appearance: none;
+  border-radius: 9999px;
+  background: transparent;
+}
+.horizon-range::-webkit-slider-runnable-track {
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: linear-gradient(to right, var(--color-brand) var(--range-progress, 50%), var(--color-panel-hover) var(--range-progress, 50%));
+}
+.horizon-range::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-top: -0.1875rem;
+  border-radius: 9999px;
+  background: var(--color-ink);
+}
+.horizon-range::-moz-range-track { height: 0.375rem; border-radius: 9999px; background: var(--color-panel-hover); }
+.horizon-range::-moz-range-progress { height: 0.375rem; border-radius: 9999px; background: var(--color-brand); }
+.horizon-range::-moz-range-thumb { width: 0.75rem; height: 0.75rem; border: 0; border-radius: 9999px; background: var(--color-ink); }
+.horizon-range:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.horizon-range:disabled { opacity: 0.55; }
+
 .horizon-dialog {
   width: min(34rem, calc(100% - 1.5rem));
   max-height: calc(100dvh - 2rem);
