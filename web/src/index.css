@@ -1763,7 +1763,6 @@ button.horizon-select > span { display: block; overflow: hidden; text-overflow: 
   background: linear-gradient(110deg, #192b48, #1c3656 55%, #191f40);
 }
 .app-canvas[data-music="true"] .horizon-wordmark { font-size: clamp(1.25rem, 2.1vw, 2rem); }
-.music-menu-pages { display: none; }
 .music-speaker-slot { min-width: 0; }
 .music-speaker-slot:not(:empty) { margin-inline-end: clamp(0px, 1vw, 1rem); }
 .music-speaker-select.horizon-select {
@@ -1811,16 +1810,18 @@ button.horizon-select > span { display: block; overflow: hidden; text-overflow: 
 .music-library { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: hidden; }
 .music-library-heading, .music-library-footer { flex: none; padding: 0.35rem clamp(0.7rem, 1.5vw, 1.55rem); }
 .music-library-heading { border-bottom: 1px solid #304361; }
-.music-library-scroll {
+.music-library-page {
   flex: 1;
   min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
+  overflow: clip;
+  container-type: size;
   padding: clamp(0.65rem, 1.25vw, 1.25rem) clamp(0.7rem, 1.55vw, 1.65rem);
   background: rgb(6 16 28 / 0.23);
 }
-.music-library-scroll > .grid { row-gap: 1.4rem; column-gap: clamp(0.5rem, 0.85vw, 0.9rem); }
-.music-library-footer { border-top: 1px solid #304361; }
+.music-page-grid { row-gap: 1rem; column-gap: clamp(0.5rem, 0.85vw, 0.9rem); }
+.music-cover { width: min(100%, max(1px, calc(100cqh - 2.625rem - 2px))); }
+.music-cover[data-album="true"] { width: min(75%, max(1px, calc((100cqh - 2.625rem - 2px) * 0.75))); }
+.music-library-footer { min-height: calc(48px + 0.7rem + 1px); border-top: 1px solid #304361; }
 .music-pager-arrow { border-color: #6976bd; background-color: #253451; }
 .music-pager-arrow:disabled { border-color: #344a65; background-color: #172a40; }
 .music-player {
@@ -1841,8 +1842,6 @@ button.horizon-select > span { display: block; overflow: hidden; text-overflow: 
 .music-volume .horizon-range::-webkit-slider-thumb { width: 1rem; height: 1rem; margin-top: -0.3125rem; }
 .music-volume .horizon-range::-moz-range-thumb { width: 1rem; height: 1rem; }
 @media (min-width: 64rem) {
-  .horizon-bottom.music-shell-bottom { display: none; }
-  .music-menu-pages { display: block; }
   .music-toolbar { grid-template-columns: minmax(0, 47fr) minmax(0, 53fr); gap: clamp(1rem, 1.8vw, 1.9rem); padding-inline: 0.35rem; }
   .music-library-heading { min-height: 4.3rem; padding-inline-start: 2rem; }
   .music-library-footer { min-height: 4.25rem; }
@@ -1859,7 +1858,7 @@ button.horizon-select > span { display: block; overflow: hidden; text-overflow: 
   .music-player[data-progress="false"] .music-volume { border: 0; }
 }
 @media (min-width: 80rem) and (min-height: 49rem) {
-  .music-page { gap: 1.75rem; padding-block: 1.9rem calc(1rem + env(safe-area-inset-bottom)); padding-inline-end: calc(var(--music-side) - 0.2rem); }
+  .music-page { gap: 1rem; padding-block: 1rem; padding-inline-end: calc(var(--music-side) - 0.2rem); }
 }
 @media (max-width: 39.99rem) {
   .music-player { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

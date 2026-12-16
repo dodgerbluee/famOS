@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api/client';
 import {
@@ -81,7 +81,7 @@ function writeStoredPlayer(playerId: string) {
  * the listing and the loading skeleton use it, which is what keeps the page
  * from changing width under the reader while the first page arrives.
  */
-const MUSIC_GRID_CLASS = 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 2xl:grid-cols-12';
+const MUSIC_GRID_CLASS = 'music-page-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 2xl:grid-cols-12';
 
 /**
  * A cover, in the square shape Music Assistant stores it in: the image is
@@ -90,15 +90,17 @@ const MUSIC_GRID_CLASS = 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 l
  * grid's columns level. The corners are rounded here rather than on the card,
  * because the card has no background of its own to round.
  */
-function ItemArtwork({ src }: { src: string }) {
-  if (!src) {
-    return (
-      <span aria-hidden="true" className="grid aspect-square w-full place-items-center rounded-xl bg-surface text-text-dim">
-        <MusicNoteIcon className="h-8 w-8" />
-      </span>
-    );
-  }
-  return <img src={src} alt="" loading="lazy" decoding="async" className="aspect-square w-full rounded-xl object-cover" />;
+function ItemArtwork({ src, eager = false }: { src: string; eager?: boolean }) {
+  const [failedSrc, setFailedSrc] = useState('');
+  return (
+    <span aria-hidden="true" className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-xl bg-surface text-text-dim">
+      <MusicNoteIcon className="size-1/3" />
+      {src && failedSrc !== src && (
+        <img src={src} alt="" decoding="async" loading={eager ? 'eager' : 'lazy'}
+          className="absolute inset-0 size-full object-cover" onError={() => setFailedSrc(src)} />
+      )}
+    </span>
+  );
 }
 
 function MusicNoteIcon({ className }: { className: string }) {
@@ -180,11 +182,13 @@ function PagerArrow({
 
 const MediaCard = memo(function MediaCard({
   item,
+  albumLayout,
   disabled,
   starting,
   onPlay,
 }: {
   item: MusicLibraryItem;
+  albumLayout: boolean;
   disabled: boolean;
   starting: boolean;
   onPlay: (item: MusicLibraryItem) => void;
@@ -199,7 +203,7 @@ const MediaCard = memo(function MediaCard({
       onClick={() => onPlay(item)}
       className={`group/card min-w-0 self-start text-left disabled:opacity-65 ${MUSIC_TOUCH_TARGET_CLASS}`}
     >
-      <span className="relative block">
+      <span className="music-cover relative mx-auto block" data-album={albumLayout}>
         <ItemArtwork src={item.artwork} />
         <span aria-hidden="true" className="absolute right-1.5 bottom-1.5 grid size-[1.875rem] place-items-center rounded-full bg-[#081929]/90 text-white group-hover/card:bg-brand-strong group-focus-visible/card:bg-brand-strong">
           {starting ? (
@@ -216,7 +220,7 @@ const MediaCard = memo(function MediaCard({
       {/* Cards are barely wider than a cover at the widest layout, so both
           lines are kept short and cut off with an ellipsis rather than
           wrapping and pushing the rows below them out of step. */}
-      <span className="mt-1.5 block min-h-9 min-w-0 px-1.5">
+      <span className="block h-[2.625rem] min-w-0 px-1.5 pt-1.5">
         <span className="block truncate text-sm leading-[1.15rem] font-semibold text-text-bright">{item.name}</span>
         {subtitle && <span className="block truncate text-sm text-text-dim">{subtitle}</span>}
       </span>
@@ -244,7 +248,9 @@ export function Music() {
   const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
   const [busyKey, setBusyKey] = useState('');
   const [commandError, setCommandError] = useState('');
-  const [page, setPage] = useState(0);
+  const [{ page, pageSize }, setPaging] = useState({ page: 0, pageSize: 0 });
+  const [gridWindow, setGridWindow] = useState<HTMLDivElement | null>(null);
+  const setPage = useCallback((page: number) => setPaging((current) => ({ ...current, page })), []);
   const [online, setOnline] = useState(() => navigator.onLine);
   const [visible, setVisible] = useState(() => !document.hidden);
   const { musicSpeakerSlot } = useShell();
@@ -252,7 +258,6 @@ export function Music() {
   const pendingVolume = useRef<number | null>(null);
   const draggingVolume = useRef(false);
   const commandPending = useRef(false);
-  const listTop = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const sync = () => setOnline(navigator.onLine);
@@ -272,30 +277,57 @@ export function Music() {
     if (term === searchQuery) return;
     setSearchQuery(term);
     setPage(0);
-  }, [searchQuery]);
+  }, [searchQuery, setPage]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => applySearch(searchDraft.trim()), MUSIC_SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [applySearch, searchDraft]);
 
-  useEffect(() => {
-    if (listTop.current) listTop.current.scrollTop = 0;
-  }, [page, section, searchQuery, sort]);
+  // Measure the same cover and caption footprint CSS uses, including the
+  // smaller cover on Albums. The footer always reserves its own space, so
+  // showing pagination never changes the measured number of rows.
+  useLayoutEffect(() => {
+    if (!gridWindow) return;
+    const probe = gridWindow.querySelector<HTMLElement>('.music-grid-probe');
+    const cover = probe?.firstElementChild;
+    if (!probe || !cover) return;
+    const measure = () => {
+      const grid = getComputedStyle(probe);
+      const bounds = getComputedStyle(gridWindow);
+      const columns = grid.gridTemplateColumns.trim().split(/\s+/).length;
+      const height = gridWindow.clientHeight - parseFloat(bounds.paddingTop) - parseFloat(bounds.paddingBottom);
+      const rowHeight = cover.getBoundingClientRect().height;
+      const gap = parseFloat(grid.rowGap);
+      if (!rowHeight || height <= 0) return;
+      const rows = Math.max(1, Math.floor((height + gap - 1) / (rowHeight + gap)));
+      const size = Math.min(200, columns * rows);
+      setPaging((current) => current.pageSize === size ? current : {
+        pageSize: size,
+        page: Math.floor(current.page * current.pageSize / size),
+      });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(gridWindow);
+    observer.observe(cover);
+    return () => observer.disconnect();
+  }, [gridWindow, section]);
 
   const searching = searchQuery !== '';
+  const offset = page * pageSize;
   const libraryKey = musicLibraryPath({
     section,
     search: searchQuery,
-    limit: section === 'favorites' ? MUSIC_FAVORITES_LIMIT : MUSIC_PAGE_SIZE,
+    limit: section === 'favorites' ? MUSIC_FAVORITES_LIMIT : pageSize || MUSIC_PAGE_SIZE,
     sort,
-    ...(page > 0 ? { offset: MUSIC_PAGE_SIZE * page } : {}),
+    ...(offset > 0 && section !== 'favorites' ? { offset } : {}),
   });
   const persistLibrary = page === 0 && !searching && sort === 'added';
   const storedLibrary = useMemo(() => persistLibrary ? readStoredLibrary(libraryKey) : null, [libraryKey, persistLibrary]);
   const storedSpeakers = useMemo(() => readStoredLibrary(SPEAKERS_KEY), []);
   const library = useQuery<MusicLibraryResponse>(libraryKey, () => api.get(libraryKey), {
-    enabled: online,
+    enabled: online && pageSize > 0,
     staleTime: MUSIC_LIBRARY_CACHE_MS,
   });
   const speakers = useQuery<MusicLibraryResponse>(SPEAKERS_KEY, () => api.get(SPEAKERS_KEY), {
@@ -377,10 +409,13 @@ export function Music() {
   const nowPlayingLines = musicNowPlayingLines(view);
   const volumeValue = musicVolumeSliderValue(view, volumeDraft);
   const activeSection = MUSIC_SECTIONS.find((entry) => entry.id === section) ?? MUSIC_SECTIONS[0];
-  const items = section === 'favorites' ? view.favorites : (libraryData?.[section] ?? []);
-  const hasNext = (page + 1) * MUSIC_PAGE_SIZE <= 10_000 && musicHasNextPage(section, view, items.length, page, MUSIC_PAGE_SIZE, searching);
-  const canPage = section !== 'favorites' && (page > 0 || hasNext);
-  const showing = musicShowingRange(section, view, items, searching, page, MUSIC_PAGE_SIZE);
+  const favorites = section === 'favorites';
+  const items = favorites ? view.favorites.slice(offset, offset + pageSize) : (libraryData?.[section] ?? []);
+  const hasNext = pageSize > 0 && (favorites
+    ? offset + pageSize < view.favorites.length
+    : offset + pageSize <= 10_000 && musicHasNextPage(section, view, items.length, page, pageSize, searching));
+  const canPage = page > 0 || hasNext;
+  const showing = musicShowingRange(section, view, items, searching, page, pageSize);
   const progress = musicProgressPercent(nowPlaying?.elapsed ?? 0, nowPlaying?.duration ?? 0);
   const playAction = view.playing ? 'pause' : 'play';
   const speakerPicker = view.players.length > 0 && (
@@ -406,17 +441,12 @@ export function Music() {
 
   return (
     <div className="music-page">
-      <header className="music-heading flex shrink-0 items-center gap-5 sm:gap-6">
-        <span aria-hidden="true" className="music-mark grid size-14 shrink-0 place-items-center rounded-[1.2rem] text-white sm:size-[4.5rem]">
-          <MusicNoteIcon className="size-9" />
+      <header className="music-heading flex shrink-0 items-center gap-2 sm:gap-3">
+        <span aria-hidden="true" className="music-mark grid size-7 shrink-0 place-items-center rounded-lg text-white sm:size-9">
+          <MusicNoteIcon className="size-[1.125rem]" />
         </span>
-        <div className="min-w-0">
-          <h1 className="music-title text-4xl leading-none font-bold sm:text-[2.75rem]">Music</h1>
-          <p className="mt-1 flex min-w-0 items-center gap-2.5 text-base leading-6 text-text-dim sm:text-lg sm:leading-6">
-            <span aria-hidden="true" className={`size-3 shrink-0 rounded-full ${view.playing && online ? 'bg-positive' : 'bg-text-dim/50'}`} />
-            <span className="truncate">{view.offline ? 'Offline — controls are paused' : !selectedPlayer ? 'No speaker selected' : view.playing ? `Playing on ${speakerName}` : `Listening on ${speakerName}`}</span>
-          </p>
-        </div>
+        <h1 className="music-title text-lg leading-none font-bold sm:text-[1.375rem]">Music</h1>
+        {view.offline && <span role="status" className="text-sm text-text-dim">Offline — controls are paused</span>}
         {musicSpeakerSlot ? createPortal(speakerPicker, musicSpeakerSlot) : speakerPicker}
       </header>
 
@@ -456,7 +486,7 @@ export function Music() {
             <div className="music-library-heading flex flex-wrap items-center justify-between gap-x-3">
               <div className="flex min-w-0 items-baseline gap-3 sm:gap-5">
                 <h2 id="music-section-heading" className="text-xl leading-tight font-bold text-text-bright sm:text-[1.625rem]">{activeSection.label}</h2>
-                {libraryData && <span className="text-sm text-text-dim sm:text-base">{musicCountLabel(musicSectionCount(section, view, items.length, searching))}</span>}
+                {libraryData && <span className="text-sm text-text-dim sm:text-base">{musicCountLabel(musicSectionCount(section, view, favorites ? view.favorites.length : items.length, searching))}</span>}
               </div>
               <div className="flex items-center gap-1 text-sm sm:text-base">
                 <span className="text-text-dim">Sort:</span>
@@ -467,10 +497,13 @@ export function Music() {
                 </Select>
               </div>
             </div>
-            <div ref={listTop} className="music-library-scroll">
+            <div ref={setGridWindow} className="music-library-page">
+              <div className={`${MUSIC_GRID_CLASS} music-grid-probe invisible h-0 content-start overflow-clip`} aria-hidden="true">
+                <div><div className="music-cover aspect-square" data-album={section === 'albums'} /><div className="h-[2.625rem]" /></div>
+              </div>
               {library.loading && !libraryData ? (
                 <div className={MUSIC_GRID_CLASS} aria-hidden="true">
-                  {Array.from({ length: MUSIC_PAGE_SIZE }, (_, index) => <div key={index} className="aspect-square animate-pulse rounded-xl bg-surface-light" />)}
+                  {Array.from({ length: pageSize }, (_, index) => <div key={index}><div className="music-cover mx-auto aspect-square animate-pulse rounded-xl bg-surface-light" data-album={section === 'albums'} /><div className="h-[2.625rem]" /></div>)}
                 </div>
               ) : library.error && !libraryData ? (
                 <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-negative">
@@ -481,13 +514,12 @@ export function Music() {
                 </div>
               ) : items.length ? (
                 <div className={MUSIC_GRID_CLASS}>
-                  {items.map((item) => <MediaCard key={item.uri} item={item} disabled={controlsDisabled} starting={busyKey === item.uri} onPlay={playItem} />)}
+                  {items.map((item) => <MediaCard key={item.uri} item={item} albumLayout={section === 'albums'} disabled={controlsDisabled} starting={busyKey === item.uri} onPlay={playItem} />)}
                 </div>
               ) : (
                 <p className="rounded-xl bg-canvas/30 p-4 text-sm text-text-dim">{!online && !libraryData ? 'This listing is not available offline.' : searching ? 'No matches in this section.' : section === 'favorites' ? 'Star something in Music Assistant to see it here.' : `No ${section} in Music Assistant yet.`}</p>
               )}
             </div>
-            {(canPage || showing) && (
               <footer className="music-library-footer flex items-center justify-end gap-x-3 sm:gap-x-7">
                 {showing && <p className="text-sm text-text-dim sm:text-base">{showing}</p>}
                 {canPage && (
@@ -497,7 +529,6 @@ export function Music() {
                   </div>
                 )}
               </footer>
-            )}
           </section>
         </>
       )}
@@ -505,7 +536,7 @@ export function Music() {
       <section aria-label="Now playing" className="music-player" data-progress={Boolean(nowPlaying?.duration)}>
         <div className="music-track flex min-w-0 items-center gap-3 sm:gap-[1.35rem]">
           {nowPlaying?.artwork ? (
-            <img src={nowPlaying.artwork} alt="" decoding="async" className="size-12 shrink-0 rounded-xl object-cover sm:size-[3.75rem]" />
+            <span className="size-12 shrink-0 sm:size-[3.75rem]"><ItemArtwork src={nowPlaying.artwork} eager /></span>
           ) : (
             <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl bg-surface text-text-dim sm:size-[3.75rem]"><MusicNoteIcon className="size-7" /></span>
           )}

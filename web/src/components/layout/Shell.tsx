@@ -9,7 +9,6 @@ import { useQuery } from '../../lib/query';
 import { appVersion, GITHUB_REPO, reloadLatestApp } from '../../lib/appVersion';
 import { HomelabSignal } from '../integrations/HomelabSignal';
 import { KioskKeyboard } from '../kiosk/KioskKeyboard';
-import { navItems } from './navItems';
 
 export type { ShellContext };
 
@@ -76,13 +75,6 @@ export function Shell() {
 
               {menuOpen && (
                 <div role="menu" className="absolute right-0 top-full z-50 mt-2 max-h-[70dvh] min-w-[11rem] overflow-y-auto rounded-dialog border border-border bg-panel-raised py-1 shadow-2xl">
-                  {isMusic && (
-                    <nav aria-label="Pages" className="music-menu-pages border-b border-border-subtle">
-                      {navItems.filter((item) => item.to !== '/music' && hasPermission(item.permission)).map((item) => (
-                        <Link key={item.to} to={item.to} onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center px-4 text-sm text-ink hover:bg-panel-hover">{item.label}</Link>
-                      ))}
-                    </nav>
-                  )}
                   {user.role === 'kiosk' && (
                     <button
                       onClick={reloadLatestApp}
@@ -145,7 +137,7 @@ export function Shell() {
             )}
           </ShellStateProvider>
       </main>
-      <div className={isMusic ? 'horizon-bottom music-shell-bottom' : 'horizon-bottom'}>
+      <div className="horizon-bottom">
         <NavBar />
         {isHome && hasPermission('dashboard.view') && <HomelabSignal />}
         <footer className="horizon-version">
