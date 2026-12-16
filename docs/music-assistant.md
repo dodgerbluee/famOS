@@ -58,7 +58,7 @@ access key never travels through the container environment. The `api` service in
 The endpoints below are all under the authenticated router and behind the `music.view`
 permission, which every role - admin, parent, kid and kiosk - has by default, so the
 dock entry and the routes stay available to a signed-in family member and to a kiosk
-session alike. The two writes additionally require `music.control`: admin, parent and
+session alike. The write endpoints additionally require `music.control`: admin, parent and
 kiosk hold it by default, kid does not, so a kid's session browses the library
 read-only while starting playback and changing the volume stay with an adult or the
 kitchen kiosk. An adult can hand `music.control` to one member through their
@@ -72,6 +72,7 @@ unknown fields are rejected, so nothing extra can change what Music Assistant do
 | `GET /api/music/artwork` | Signed image link from the library or now-playing response | Configured Music Assistant image routes |
 | `POST /api/music/play` | `{uri, player}` | `player_queues/play_media` |
 | `POST /api/music/control` | `{action, player}` **or** `{volume, player}` | `player_queues/play` / `pause` / `stop` / `next` / `previous`, `players/cmd/volume_set` |
+| `POST /api/music/seek` | `{player, queueItemId, position}` with position in whole seconds | `player_queues/get_active_queue`, `player_queues/seek` |
 
 The active queue is read with `player_queues/get_active_queue` keyed by `player_id`,
 which is the argument that command takes: the queue id is what the command answers with,
@@ -117,8 +118,8 @@ are dropped, and `/play` still accepts only `library://` so a provider item can 
 but never sent to `play_media`.
 
 Music opens to Playlists. The speaker picker sits in the top bar and the Home dock
-remains visible. The cover grid fits whole rows into the available space; use Previous
-and Next to browse rather than scrolling the grid.
+remains visible. The cover grid fits at least two rows, resizing covers on shorter
+screens; use Previous and Next to browse rather than scrolling the grid.
 
 The page requests only the current collection (`section=playlists`, `albums`,
 `artists`, or `favorites`) and fetches `section=players` separately. Changing the
@@ -130,8 +131,13 @@ search results. Unrequested collections return empty arrays.
 The browser reuses listings for 60 seconds and saves each default first page for
 an offline reload. Playback updates every five seconds while the browser is online
 and the tab is visible. The bar renders only playback for the selected speaker.
-Progress is the queue's elapsed time over its track duration; streams without a
-known duration omit the progress bar.
+The position slider can seek within the selected speaker's playing track. Resume
+playback before seeking a paused track: Music Assistant's seek command can start
+audio. The server checks the queue item and duration before seeking, but Music
+Assistant applies the command to the active queue and cannot guard against a track
+transition between the check and command. Streams without a known duration omit
+the slider. The volume and position sliders keep the edited value while the
+speaker catches up, rather than jumping back to an older poll.
 
 Browse page size follows the number of covers that fit. The arrows change the offset, and
 changing section, search, or sort returns the grid to the first page. The selected

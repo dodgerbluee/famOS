@@ -71,6 +71,8 @@ const (
 	musicBadPlayer     = "that music player is not available"
 	musicBadURI        = "uri must name a library playlist, album or artist"
 	musicBadVolume     = "volume must be between 0 and 100"
+	musicBadPosition   = "invalid playback position"
+	musicTrackChanged  = "the track changed or cannot be seeked"
 	musicBadAction     = "action must be play, pause, stop, next or previous"
 	musicBadLimit      = "limit must be between 1 and 200"
 	musicBadOffset     = "offset is out of range"
@@ -88,8 +90,8 @@ const (
 )
 
 // musicQueueCommands binds each action the app may send to the one Music
-// Assistant command that implements it. Because the map is fixed, a caller
-// cannot reach seek, power, pause_all or anything else the upstream offers.
+// Assistant command that implements it. Seeking uses its own handler to check
+// the current queue item, and other upstream commands are not exposed here.
 var musicQueueCommands = map[string]string{
 	"play":     "player_queues/play",
 	"pause":    "player_queues/pause",
@@ -181,6 +183,7 @@ func (h *MusicHandler) Routes(r chi.Router) {
 	r.Get("/artwork", h.GetArtwork)
 	r.With(auth.RequirePermission("music.control")).Post("/play", h.PostPlay)
 	r.With(auth.RequirePermission("music.control")).Post("/control", h.PostControl)
+	r.With(auth.RequirePermission("music.control")).Post("/seek", h.PostSeek)
 }
 
 // requireHousehold keeps the speaker behind the household: an ordinary user
@@ -283,14 +286,15 @@ type musicLibraryTotals struct {
 
 // musicNowPlaying is what a family screen shows for one player.
 type musicNowPlaying struct {
-	PlayerID   string `json:"playerId"`
-	PlayerName string `json:"playerName"`
-	Track      string `json:"track"`
-	Artist     string `json:"artist"`
-	Artwork    string `json:"artwork"`
-	State      string `json:"state"`
-	Volume     *int   `json:"volume"`
-	Available  bool   `json:"available"`
+	PlayerID    string `json:"playerId"`
+	PlayerName  string `json:"playerName"`
+	Track       string `json:"track"`
+	Artist      string `json:"artist"`
+	Artwork     string `json:"artwork"`
+	State       string `json:"state"`
+	Volume      *int   `json:"volume"`
+	Available   bool   `json:"available"`
+	QueueItemID string `json:"queueItemId,omitempty"`
 	// Elapsed and Duration are whole seconds of the track the queue is on,
 	// which is what a progress bar needs. Both stay zero while nothing is
 	// loaded, so a screen can tell "just started" from "nothing playing".
@@ -462,10 +466,11 @@ type maQueue struct {
 // track one level down under media_item - where the artist is a list of
 // credited names rather than the single string the queue item shows.
 type maQueueItem struct {
-	Name     string  `json:"name"`
-	Duration float64 `json:"duration"`
-	Image    maImage `json:"image"`
-	Media    struct {
+	QueueItemID string  `json:"queue_item_id"`
+	Name        string  `json:"name"`
+	Duration    float64 `json:"duration"`
+	Image       maImage `json:"image"`
+	Media       struct {
 		Name    string `json:"name"`
 		Artists []struct {
 			Name string `json:"name"`
@@ -812,6 +817,7 @@ func (h *MusicHandler) GetNowPlaying(w http.ResponseWriter, r *http.Request) {
 	if err := session.client.Call(ctx, "player_queues/get_active_queue", map[string]any{"player_id": playerID}, &queue); err == nil {
 		now.State = normalizePlaybackState(queue.State)
 		if item := queue.CurrentItem; item != nil {
+			now.QueueItemID = item.QueueItemID
 			now.Track = clip(item.title(), musicMaxNameLen)
 			now.Artist = clip(item.artist(), musicMaxNameLen)
 			now.Artwork = session.browserArtwork(queueArtwork(session.client.Origin(), *item))
@@ -962,6 +968,55 @@ func (h *MusicHandler) PostControl(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, musicCommandResponse{Status: "ok", PlayerID: playerID, Action: action})
+}
+
+// PostSeek checks the displayed item against the active queue before seeking.
+// Music Assistant's seek is queue-scoped, so this is a best-effort check: an
+// automatic track transition can still occur between the lookup and the seek.
+func (h *MusicHandler) PostSeek(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.begin(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Player      string `json:"player"`
+		QueueItemID string `json:"queueItemId"`
+		Position    *int   `json:"position"`
+	}
+	if !h.decodeCommand(w, r, &req) {
+		return
+	}
+	if req.Position == nil || *req.Position < 0 || req.QueueItemID == "" {
+		writeError(w, http.StatusBadRequest, musicBadPosition)
+		return
+	}
+	playerID, ok := h.selectedPlayer(w, session.server, req.Player)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), musicRequestTimeout)
+	defer cancel()
+	var queue maQueue
+	if err := session.client.Call(ctx, "player_queues/get_active_queue", map[string]any{"player_id": playerID}, &queue); err != nil {
+		writeError(w, http.StatusServiceUnavailable, musicUpstreamDown)
+		return
+	}
+	state := normalizePlaybackState(queue.State)
+	item := queue.CurrentItem
+	// Music Assistant seek starts playback, so only offer it on a playing queue.
+	if queue.QueueID == "" || item == nil || item.QueueItemID != req.QueueItemID || item.Duration <= 0 || state != "playing" {
+		writeError(w, http.StatusConflict, musicTrackChanged)
+		return
+	}
+	if float64(*req.Position) > item.Duration {
+		writeError(w, http.StatusBadRequest, musicBadPosition)
+		return
+	}
+	if err := session.client.Call(ctx, "player_queues/seek", map[string]any{"queue_id": queue.QueueID, "position": *req.Position}, nil); err != nil {
+		writeError(w, http.StatusServiceUnavailable, musicUpstreamDown)
+		return
+	}
+	writeJSON(w, http.StatusOK, musicCommandResponse{Status: "ok", PlayerID: playerID, Action: "seek"})
 }
 
 // selectedPlayer maps the speaker a session asked for onto the family's

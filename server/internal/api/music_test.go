@@ -88,12 +88,13 @@ type musicAssistantFixture struct {
 	t      *testing.T
 	server *httptest.Server
 
-	mu       sync.Mutex
-	calls    []musicCommand
-	windows  []musicCallWindow
-	failure  int
-	failures map[string]int
-	delays   map[string]time.Duration
+	mu         sync.Mutex
+	calls      []musicCommand
+	windows    []musicCallWindow
+	failure    int
+	failures   map[string]int
+	delays     map[string]time.Duration
+	queueState string
 }
 
 // A PNG signature and IHDR prefix are sufficient for content-type detection.
@@ -380,9 +381,15 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 					"name": "Glenn Miller - Moonlight Serenade", "image": ""},
 			}
 		}
+		f.mu.Lock()
+		state := f.queueState
+		f.mu.Unlock()
+		if state == "" {
+			state = "playing"
+		}
 		return map[string]any{
 			"queue_id": "queue-living-room", "name": "Living Room Speaker", "active": true,
-			"state": "playing", "current_index": 2, "elapsed_time": 84.6,
+			"state": state, "current_index": 2, "elapsed_time": 84.6,
 			"current_item": map[string]any{
 				"queue_item_id": "9", "name": "Glenn Miller - Moonlight Serenade",
 				"duration": 214.9, "image": "",
@@ -402,7 +409,7 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 			},
 		}
 	case "player_queues/play", "player_queues/pause", "player_queues/next",
-		"player_queues/previous", "player_queues/stop", "player_queues/play_media", "players/cmd/volume_set":
+		"player_queues/previous", "player_queues/stop", "player_queues/play_media", "player_queues/seek", "players/cmd/volume_set":
 		return nil
 	default:
 		f.t.Errorf("music handler sent unexpected command %q with args %v", call.name, call.args)
@@ -811,6 +818,7 @@ func TestMusicKidSessionsAreReadOnlyByDefault(t *testing.T) {
 		{"/api/music/play", `{"uri":"library://playlist/1"}`},
 		{"/api/music/control", `{"action":"play"}`},
 		{"/api/music/control", `{"volume":40}`},
+		{"/api/music/seek", `{"queueItemId":"9","position":30}`},
 	} {
 		fixture.reset()
 		rec := musicWrite(t, handler, "kid", tc.path, tc.body)
@@ -1564,6 +1572,56 @@ func TestMusicVolumeScaleMatchesMusicAssistant(t *testing.T) {
 			t.Errorf("volume %d goes upstream as %v, which reads back as %d", percent, sent, back)
 		}
 	}
+}
+
+func TestMusicSeekUsesActiveQueueAndChecksCurrentTrack(t *testing.T) {
+	fixture, handler := setupMusicAPI(t)
+	var now musicNowPlaying
+	musicDecode(t, musicGet(t, handler, "parent", "/api/music/now-playing"), &now)
+	if now.QueueItemID != "9" {
+		t.Fatalf("queueItemId = %q, want current item 9", now.QueueItemID)
+	}
+	lookup := musicCall("player_queues/get_active_queue", map[string]any{"player_id": musicPlayerLivingRoom})
+	fixture.reset()
+	if rec := musicWrite(t, handler, "parent", "/api/music/seek", `{"queueItemId":"9","position":102}`); rec.Code != http.StatusOK {
+		t.Fatalf("seek status %d: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture, lookup, musicCall("player_queues/seek", map[string]any{
+		"queue_id": "queue-living-room", "position": float64(102),
+	}))
+	for _, tc := range []struct {
+		body        string
+		status      int
+		checksQueue bool
+	}{
+		{`{"queueItemId":"8","position":102}`, http.StatusConflict, true},
+		{`{"queueItemId":"9","position":215}`, http.StatusBadRequest, true},
+		{`{"queueItemId":"9","position":-1}`, http.StatusBadRequest, false},
+		{`{"queueItemId":"9"}`, http.StatusBadRequest, false},
+		{`{"queueItemId":"9","position":0,"player":"other"}`, http.StatusForbidden, false},
+	} {
+		fixture.reset()
+		if rec := musicWrite(t, handler, "parent", "/api/music/seek", tc.body); rec.Code != tc.status {
+			t.Errorf("seek %s: status %d, want %d", tc.body, rec.Code, tc.status)
+		}
+		if tc.checksQueue {
+			musicWantCommands(t, fixture, lookup)
+		} else {
+			musicWantCommands(t, fixture)
+		}
+	}
+}
+
+func TestMusicSeekDoesNotResumePausedQueue(t *testing.T) {
+	fixture, handler := setupMusicAPI(t)
+	fixture.mu.Lock()
+	fixture.queueState = "paused"
+	fixture.mu.Unlock()
+	rec := musicWrite(t, handler, "parent", "/api/music/seek", `{"queueItemId":"9","position":102}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("seek on a paused queue returned %d: %s", rec.Code, rec.Body.String())
+	}
+	musicWantCommands(t, fixture, musicCall("player_queues/get_active_queue", map[string]any{"player_id": musicPlayerLivingRoom}))
 }
 
 func TestMusicScopedLibraryOnlyReadsRequestedData(t *testing.T) {

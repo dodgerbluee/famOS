@@ -16,6 +16,7 @@ export const MUSIC_LIBRARY_PATH = '/api/music/library';
 export const MUSIC_NOW_PLAYING_PATH = '/api/music/now-playing';
 export const MUSIC_PLAY_PATH = '/api/music/play';
 export const MUSIC_CONTROL_PATH = '/api/music/control';
+export const MUSIC_SEEK_PATH = '/api/music/seek';
 
 /** The collection only changes when someone edits it, so one screen may reuse it briefly. */
 export const MUSIC_LIBRARY_CACHE_MS = 60_000;
@@ -36,14 +37,21 @@ export const MUSIC_SEARCH_MAX_CHARS = 100;
  */
 export const MUSIC_PAGE_SIZE = 24;
 
-/** Fit full rows, allowing a slight cover-only reduction to avoid wasting an almost-full second row. */
+/** Keep at least two rows; resize covers rather than clipping a row or scrolling. */
 export function musicGridFit(height: number, cover: number, caption: number, gap: number) {
-  const rows = Math.max(1, Math.floor((height + gap) / (cover + caption + gap)));
-  const twoRowCover = Math.floor((height - gap) / 2 - caption);
-  if (rows === 1 && cover > 0 && twoRowCover >= cover * 0.85) {
-    return { rows: 2, coverCap: twoRowCover };
-  }
-  return { rows, coverCap: null };
+  const rows = Math.floor((height + gap) / (cover + caption + gap));
+  if (rows >= 2) return { rows, coverCap: null };
+  return { rows: 2, coverCap: Math.max(1, Math.floor((height - gap) / 2 - caption)) };
+}
+
+/** Only a poll started after the command was accepted can confirm the change. */
+export function musicSliderConfirmed(value: number, acceptedAt: number, observed: number | null, observedAt: number, tolerance = 0, previous: number | null = null) {
+  if (observed === null || observedAt <= acceptedAt) return false;
+  if (observed === value) return true;
+  // A playing clock can advance past the seek target before the next poll,
+  // but a short seek is too close to the old clock to confirm approximately.
+  return observed > value && observed - value <= tolerance &&
+    previous !== null && observed !== previous && Math.abs(value - previous) > tolerance;
 }
 
 /**
@@ -140,6 +148,7 @@ export interface MusicNowPlaying {
   /** Null when the speaker never reported a level: unknown must not read as off. */
   volume: number | null;
   available: boolean;
+  queueItemId?: string;
   /**
    * Whole seconds of the track the queue is on, which is what a progress bar
    * needs. Both stay zero while nothing is loaded, so a bar can tell "just
