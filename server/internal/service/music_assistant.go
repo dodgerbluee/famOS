@@ -82,6 +82,15 @@ func (c *MusicAssistantClient) Origin() string {
 	return c.origin
 }
 
+type MusicAssistantHTTPError struct {
+	Command string
+	Status  int
+}
+
+func (e *MusicAssistantHTTPError) Error() string {
+	return fmt.Sprintf("music assistant rejected %s: HTTP %d", e.Command, e.Status)
+}
+
 // Call runs one command. When out is non-nil the response body is decoded into
 // it, so out must match the value the command returns: a slice for a list, a
 // struct or map for an object, a pointer for a nullable result. A null body
@@ -136,7 +145,7 @@ func (c *MusicAssistantClient) Call(ctx context.Context, command string, args ma
 	// drained and never surfaced.
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, musicAssistantMaxErrorBody))
-		return fmt.Errorf("music assistant rejected %s: HTTP %d", name, resp.StatusCode)
+		return &MusicAssistantHTTPError{Command: name, Status: resp.StatusCode}
 	}
 
 	if out == nil {

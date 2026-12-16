@@ -62,17 +62,20 @@ session alike. The write endpoints additionally require `music.control`: admin, 
 kiosk hold it by default, kid does not, so a kid's session browses the library
 read-only while starting playback and changing the volume stay with an adult or the
 kitchen kiosk. An adult can hand `music.control` to one member through their
-permission overrides without a code change. Bodies are JSON, at most 8 KiB, and
-unknown fields are rejected, so nothing extra can change what Music Assistant does.
+permission overrides without a code change. Playback bodies are JSON, at most
+8 KiB, and unknown fields are rejected. Album edits require `settings.edit` and
+accept a JPEG of up to 2 MiB before base64 encoding.
 
 | Route | Shape | Upstream command |
 | --- | --- | --- |
 | `GET /api/music/library` | `?section=&search=&limit=&offset=&favorites=&sort=` → `{playlists, albums, artists, players, totals}` | `music/playlists/library_items`, `music/albums/library_items`, `music/artists/library_items`, `music/{playlists,albums,artists}/count`, `players/all` |
 | `GET /api/music/now-playing` | `?player=` → `{playerId, playerName, track, artist, artwork, state, volume, available, elapsed, duration}` | `players/get`, `player_queues/get_active_queue` |
 | `GET /api/music/artwork` | Signed image link from the library or now-playing response | Configured Music Assistant image routes |
+| `GET /api/music/album-cover/{id}` | Versioned, household-scoped artwork URL from the album listing | FamOS only |
 | `POST /api/music/play` | `{uri, player}` | `player_queues/play_media` |
 | `POST /api/music/control` | `{action, player}` **or** `{volume, player}` | `player_queues/play` / `pause` / `stop` / `next` / `previous`, `players/cmd/volume_set` |
 | `POST /api/music/seek` | `{player, queueItemId, position}` with position in whole seconds | `player_queues/get_active_queue`, `player_queues/seek` |
+| `PUT /api/music/albums/{id}` | `{serverId, hidden?, cover?}`; send at least one changed field. For `cover`, send a base64 JPEG to replace it or `""` to restore the original | FamOS only |
 
 The active queue is read with `player_queues/get_active_queue` keyed by `player_id`,
 which is the argument that command takes: the queue id is what the command answers with,
@@ -120,6 +123,15 @@ but never sent to `play_media`.
 Music opens to Playlists. The speaker picker sits in the top bar and the Home dock
 remains visible. The cover grid fits at least two rows, resizing covers on shorter
 screens; use Previous and Next to browse rather than scrolling the grid.
+
+**Music → Albums → Manage albums** is available to household members who can edit
+settings. Search for an album to hide it from Albums and Favorites or upload a
+replacement cover. **Hidden only** is the quickest way to find and show an album
+again. Use **Restore original cover** to return to Music Assistant artwork. These
+edits apply to the household across FamOS devices; open Albums and Favorites refresh
+within a minute while online. Repointing a connection to a different Music Assistant
+URL clears its overrides, since album IDs can refer to different albums. Edits do not modify Music Assistant,
+restrict playback through a playlist, or change artwork on the speaker itself.
 
 The page requests only the current collection (`section=playlists`, `albums`,
 `artists`, or `favorites`) and fetches `section=players` separately. Changing the

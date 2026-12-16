@@ -17,7 +17,9 @@ import {
   MUSIC_VOLUME_COMMIT_MS,
   MUSIC_VOLUME_MAX,
   MUSIC_VOLUME_MIN,
+  clearStoredAlbumListings,
   musicActionBody,
+  musicAlbumListingKey,
   musicCardSubtitle,
   musicCountLabel,
   musicControlsDisabled,
@@ -39,8 +41,10 @@ import {
   musicVolumeBody,
   musicVolumeReadout,
   readStoredLibrary,
+  readStoredMusicConnection,
   selectMusicPlayerId,
   writeStoredLibrary,
+  writeStoredMusicConnection,
   type MusicCommandResponse,
   type MusicLibraryItem,
   type MusicLibraryResponse,
@@ -49,10 +53,11 @@ import {
   type MusicSectionId,
   type MusicSort,
 } from '../api/music';
+import { AlbumManager } from '../components/music/AlbumManager';
 import { Select } from '../components/ui/Select';
 import { useAuth } from '../contexts/AuthContext';
 import { useShell } from '../contexts/ShellContext';
-import { invalidateQuery, useQuery } from '../lib/query';
+import { discardQueries, invalidateQuery, useQuery } from '../lib/query';
 
 /**
  * The speaker a family member last chose. It only survives if the server still
@@ -300,11 +305,16 @@ function useMusicSlider(scope: string, observed: number | null, observedAt: numb
 }
 
 export function Music() {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
+  const familyId = user?.familyId ?? '';
   const canControl = hasPermission('music.control');
+  const canManageAlbums = hasPermission('settings.edit');
+  const [managingAlbums, setManagingAlbums] = useState(false);
+  const [albumsEdited, setAlbumsEdited] = useState(false);
   const [preferredPlayer, setPreferredPlayer] = useState(readStoredPlayer);
   const [section, setSection] = useState<MusicSectionId>('playlists');
   const [sort, setSort] = useState<MusicSort>('added');
+  const [shuffleSeed, setShuffleSeed] = useState('');
   const [searchDraft, setSearchDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [busyKey, setBusyKey] = useState('');
@@ -383,26 +393,52 @@ export function Music() {
     search: searchQuery,
     limit: section === 'favorites' ? MUSIC_FAVORITES_LIMIT : pageSize || MUSIC_PAGE_SIZE,
     sort,
+    ...(section === 'albums' && sort === 'random' && shuffleSeed ? { shuffleSeed } : {}),
     ...(offset > 0 && section !== 'favorites' ? { offset } : {}),
   });
   const persistLibrary = page === 0 && !searching && sort === 'added';
-  const storedLibrary = useMemo(() => persistLibrary ? readStoredLibrary(libraryKey) : null, [libraryKey, persistLibrary]);
-  const storedSpeakers = useMemo(() => readStoredLibrary(SPEAKERS_KEY), []);
+  const refreshAlbums = section === 'albums' || section === 'favorites';
   const library = useQuery<MusicLibraryResponse>(libraryKey, () => api.get(libraryKey), {
     enabled: online && pageSize > 0,
     staleTime: MUSIC_LIBRARY_CACHE_MS,
+    refetchInterval: refreshAlbums && visible ? MUSIC_LIBRARY_CACHE_MS : 0,
   });
   const speakers = useQuery<MusicLibraryResponse>(SPEAKERS_KEY, () => api.get(SPEAKERS_KEY), {
     enabled: online && visible,
     staleTime: MUSIC_LIBRARY_CACHE_MS,
     refetchInterval: MUSIC_LIBRARY_CACHE_MS,
   });
+  const connection = speakers.data?.albumServerId || (!online ? readStoredMusicConnection(familyId) : '');
+  const storedLibrary = useMemo(() => persistLibrary && !(albumsEdited && refreshAlbums) ? readStoredLibrary(libraryKey, familyId, connection) : null, [libraryKey, persistLibrary, albumsEdited, refreshAlbums, familyId, connection]);
+  const storedSpeakers = useMemo(() => readStoredLibrary(SPEAKERS_KEY, familyId, connection), [familyId, connection]);
+  const refreshLibrary = library.refetch;
+  const refreshSpeakers = speakers.refetch;
   useEffect(() => {
-    if (persistLibrary && library.data) writeStoredLibrary(libraryKey, library.data);
-  }, [libraryKey, library.data, persistLibrary]);
+    if (!refreshAlbums) return;
+    const refresh = () => {
+      if (!navigator.onLine || document.hidden) return;
+      refreshLibrary();
+      refreshSpeakers();
+    };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [refreshAlbums, refreshLibrary, refreshSpeakers]);
   useEffect(() => {
-    if (speakers.data) writeStoredLibrary(SPEAKERS_KEY, speakers.data);
-  }, [speakers.data]);
+    if (persistLibrary && library.data?.albumServerId) writeStoredLibrary(libraryKey, library.data, familyId, library.data.albumServerId);
+  }, [libraryKey, library.data, persistLibrary, familyId]);
+  useEffect(() => {
+    if (musicIsNotConfigured(speakers.error)) writeStoredMusicConnection(familyId, '');
+    else if (speakers.data?.albumServerId) {
+      writeStoredMusicConnection(familyId, speakers.data.albumServerId);
+      writeStoredLibrary(SPEAKERS_KEY, speakers.data, familyId, speakers.data.albumServerId);
+    }
+  }, [speakers.data, speakers.error, familyId]);
 
   const libraryData = library.data ?? storedLibrary;
   const playerData = speakers.data ?? storedSpeakers;
@@ -471,6 +507,9 @@ export function Music() {
   const activeSection = MUSIC_SECTIONS.find((entry) => entry.id === section) ?? MUSIC_SECTIONS[0];
   const favorites = section === 'favorites';
   const items = favorites ? view.favorites.slice(offset, offset + pageSize) : (libraryData?.[section] ?? []);
+  useEffect(() => {
+    if (refreshAlbums && page > 0 && library.data && items.length === 0) setPage(0);
+  }, [refreshAlbums, page, library.data, items.length, setPage]);
   const hasNext = pageSize > 0 && (favorites
     ? offset + pageSize < view.favorites.length
     : offset + pageSize <= 10_000 && musicHasNextPage(section, view, items.length, page, pageSize, searching));
@@ -497,6 +536,12 @@ export function Music() {
 
   return (
     <div className="music-page">
+      {managingAlbums && canManageAlbums && <AlbumManager online={online} initialSearch={searchQuery} onClose={() => setManagingAlbums(false)} onChange={() => {
+        clearStoredAlbumListings(familyId, library.data?.albumServerId ?? connection);
+        setAlbumsEdited(true);
+        setPage(0);
+        discardQueries(musicAlbumListingKey);
+      }} />}
       <header className="music-heading flex shrink-0 items-center gap-2 sm:gap-3">
         <span aria-hidden="true" className="music-mark grid size-7 shrink-0 place-items-center rounded-lg text-white sm:size-9">
           <MusicNoteIcon className="size-[1.125rem]" />
@@ -536,6 +581,7 @@ export function Music() {
           </div>
 
           {warning && <p role="alert" className="music-notice text-sm text-negative">{warning}</p>}
+          {refreshAlbums && libraryData?.albumsTruncated && <p role="status" className="music-notice text-sm text-text-dim">This album list is limited. Search to find more albums.</p>}
           {!canControl && <p className="music-notice text-sm text-text-dim">This screen can browse the library, but only an adult can start playback or change the volume.</p>}
 
           <section aria-labelledby="music-section-heading" className="music-library" aria-busy={library.loading}>
@@ -545,8 +591,16 @@ export function Music() {
                 {libraryData && <span className="text-sm text-text-dim sm:text-base">{musicCountLabel(musicSectionCount(section, view, favorites ? view.favorites.length : items.length, searching))}</span>}
               </div>
               <div className="flex items-center gap-1 text-sm sm:text-base">
+                {section === 'albums' && canManageAlbums && <button type="button" disabled={!online} onClick={() => setManagingAlbums(true)}
+                  className={`${MUSIC_TOUCH_TARGET_CLASS} shrink-0 rounded-control px-2 text-xs font-medium text-text-bright hover:bg-surface-light disabled:opacity-50 sm:px-3 sm:text-sm`}
+                >
+                  Manage albums
+                </button>}
                 <span className="text-text-dim">Sort:</span>
-                <Select aria-label="Sort the listing" value={sort} disabled={view.offline} onValueChange={(value) => { setSort(value as MusicSort); setPage(0); }}
+                <Select aria-label="Sort the listing" value={sort} disabled={view.offline} onValueChange={(value) => {
+                  setSort(value as MusicSort); setPage(0);
+                  if (value === 'random') setShuffleSeed(crypto.getRandomValues(new Uint32Array(2)).join('-'));
+                }}
                   className={`${MUSIC_TOUCH_TARGET_CLASS} music-select-target border-transparent! bg-transparent! text-text-bright`}
                 >
                   {MUSIC_SORTS.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}

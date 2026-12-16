@@ -133,8 +133,9 @@ var musicDevFrontends = []string{"http://localhost:5173", "http://localhost:3000
 // changing the volume additionally need music.control, so a read-only session
 // (a kid by default) can browse but cannot touch the speakers.
 type MusicHandler struct {
-	svc       *service.MusicService
-	frontends []string
+	svc        *service.MusicService
+	frontends  []string
+	albumCache albumBatchCache
 }
 
 // musicSession is one request's resolved view of the family's music: its
@@ -181,6 +182,8 @@ func (h *MusicHandler) Routes(r chi.Router) {
 	r.Get("/library", h.GetLibrary)
 	r.Get("/now-playing", h.GetNowPlaying)
 	r.Get("/artwork", h.GetArtwork)
+	r.Get("/album-cover/{id}", h.GetAlbumCover)
+	r.With(auth.RequirePermission("settings.edit")).Put("/albums/{id}", h.PutAlbumOverride)
 	r.With(auth.RequirePermission("music.control")).Post("/play", h.PostPlay)
 	r.With(auth.RequirePermission("music.control")).Post("/control", h.PostControl)
 	r.With(auth.RequirePermission("music.control")).Post("/seek", h.PostSeek)
@@ -245,10 +248,13 @@ func (h *MusicHandler) begin(w http.ResponseWriter, r *http.Request) (*musicSess
 // musicLibraryItem is one playlist, album or artist as the browser sees it:
 // enough to label it and start it, nothing that identifies the upstream account.
 type musicLibraryItem struct {
-	URI      string `json:"uri"`
-	Name     string `json:"name"`
-	Favorite bool   `json:"favorite"`
-	Artwork  string `json:"artwork"`
+	URI             string `json:"uri"`
+	Name            string `json:"name"`
+	Favorite        bool   `json:"favorite"`
+	Artwork         string `json:"artwork"`
+	Hidden          bool   `json:"hidden,omitempty"`
+	CustomCover     bool   `json:"customCover,omitempty"`
+	OriginalArtwork string `json:"originalArtwork,omitempty"`
 	// Year and Artists answer only for albums, where Music Assistant has them,
 	// and are what gives an album card its second line. They are left out of
 	// the response for playlists and artists rather than sent as blanks.
@@ -265,10 +271,12 @@ type musicPlayerRef struct {
 }
 
 type musicLibraryResponse struct {
-	Playlists []musicLibraryItem `json:"playlists"`
-	Albums    []musicLibraryItem `json:"albums"`
-	Artists   []musicLibraryItem `json:"artists"`
-	Players   []musicPlayerRef   `json:"players"`
+	Playlists       []musicLibraryItem `json:"playlists"`
+	Albums          []musicLibraryItem `json:"albums"`
+	Artists         []musicLibraryItem `json:"artists"`
+	Players         []musicPlayerRef   `json:"players"`
+	AlbumServerID   string             `json:"albumServerId,omitempty"`
+	AlbumsTruncated bool               `json:"albumsTruncated,omitempty"`
 	// Totals is how many items each listing holds in all, which is what lets a
 	// screen head a section "24 items" and footer it "Showing 1-24 of 96"
 	// instead of only what the current page happens to hold.
@@ -505,11 +513,14 @@ func (i *maQueueItem) artist() string {
 
 // musicListQuery is the bounded library search a browser may ask for.
 type musicListQuery struct {
-	section   string
-	search    string
-	limit     int
-	offset    int
-	favorites bool
+	section      string
+	search       string
+	limit        int
+	offset       int
+	favorites    bool
+	manageAlbums bool
+	hiddenAlbums bool
+	shuffleSeed  string
 	// sort is the upstream order_by field, already resolved from the name the
 	// browser sent, and empty when the browser expressed no preference.
 	sort string
@@ -535,11 +546,12 @@ func (h *MusicHandler) GetLibrary(w http.ResponseWriter, r *http.Request) {
 	// Assistant answers slowly; walked one by one, every round trip would add
 	// itself to the wait before a screen can show anything.
 	var (
-		playlists []musicLibraryItem
-		albums    []musicLibraryItem
-		artists   []musicLibraryItem
-		players   []musicPlayerRef
-		totals    musicLibraryTotals
+		playlists       []musicLibraryItem
+		albums          []musicLibraryItem
+		artists         []musicLibraryItem
+		players         []musicPlayerRef
+		totals          musicLibraryTotals
+		albumsTruncated bool
 	)
 	group, gctx := errgroup.WithContext(ctx)
 	for _, collection := range []struct {
@@ -556,6 +568,14 @@ func (h *MusicHandler) GetLibrary(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		prefix := "music/" + collection.name
+		if collection.name == "albums" {
+			group.Go(func() error {
+				var err error
+				albums, totals.Albums, albumsTruncated, err = h.albumListing(gctx, session, query)
+				return err
+			})
+			continue
+		}
 		group.Go(func() error {
 			var err error
 			*collection.items, err = h.libraryItems(gctx, session, prefix+"/library_items", query)
@@ -582,13 +602,16 @@ func (h *MusicHandler) GetLibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, musicLibraryResponse{
-		Playlists: playlists,
-		Albums:    albums,
-		Artists:   artists,
-		Players:   players,
-		Totals:    totals,
-	})
+	response := musicLibraryResponse{
+		Playlists:       playlists,
+		Albums:          albums,
+		Artists:         artists,
+		Players:         players,
+		Totals:          totals,
+		AlbumsTruncated: albumsTruncated,
+		AlbumServerID:   session.server.LibraryID(),
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 // libraryQuery reads and bounds the paging and search parameters. An unset
@@ -636,6 +659,14 @@ func (h *MusicHandler) libraryQuery(w http.ResponseWriter, r *http.Request) (mus
 		writeError(w, http.StatusBadRequest, "unknown music library section")
 		return query, false
 	}
+	if values.Get("manageAlbums") == "true" {
+		if query.section != "albums" || !auth.HasPermission(auth.UserFromContext(r.Context()), "settings.edit") {
+			writeError(w, http.StatusForbidden, "album management is not available for this session")
+			return query, false
+		}
+		query.manageAlbums = true
+		query.hiddenAlbums = values.Get("hiddenAlbums") == "true"
+	}
 	if raw := strings.ToLower(strings.TrimSpace(values.Get("sort"))); raw != "" {
 		field, known := musicSortFields[raw]
 		if !known {
@@ -644,6 +675,11 @@ func (h *MusicHandler) libraryQuery(w http.ResponseWriter, r *http.Request) (mus
 		}
 		query.sort = field
 	}
+	query.shuffleSeed = values.Get("shuffleSeed")
+	if query.shuffleSeed != "" && (query.sort != "random" || !musicLibraryID.MatchString(query.shuffleSeed)) {
+		writeError(w, http.StatusBadRequest, "invalid album shuffle seed")
+		return query, false
+	}
 
 	return query, true
 }
@@ -651,6 +687,11 @@ func (h *MusicHandler) libraryQuery(w http.ResponseWriter, r *http.Request) (mus
 // libraryItems runs one of the two fixed library listing commands and keeps
 // only the entries a family screen can actually use.
 func (h *MusicHandler) libraryItems(ctx context.Context, session *musicSession, command string, query musicListQuery) ([]musicLibraryItem, error) {
+	items, _, err := h.libraryBatch(ctx, session, command, query)
+	return items, err
+}
+
+func (h *MusicHandler) libraryBatch(ctx context.Context, session *musicSession, command string, query musicListQuery) ([]musicLibraryItem, int, error) {
 	var upstream []maLibraryItem
 	args := map[string]any{
 		"search": query.search,
@@ -672,7 +713,7 @@ func (h *MusicHandler) libraryItems(ctx context.Context, session *musicSession, 
 		args["order_by"] = query.sort
 	}
 	if err := session.client.Call(ctx, command, args, &upstream); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	items := make([]musicLibraryItem, 0, min(len(upstream), query.limit))
@@ -683,20 +724,26 @@ func (h *MusicHandler) libraryItems(ctx context.Context, session *musicSession, 
 			break
 		}
 		uri := strings.TrimSpace(item.URI)
-		name := clip(strings.TrimSpace(item.Name), musicMaxNameLen)
-		if uri == "" || name == "" || !browserSafeURI(uri) {
-			continue
+		if mapped, ok := session.mapLibraryItem(item, uri); ok {
+			items = append(items, mapped)
 		}
-		items = append(items, musicLibraryItem{
-			URI:      uri,
-			Name:     name,
-			Favorite: item.Favorite,
-			Artwork:  session.browserArtwork(itemArtwork(session.client.Origin(), item)),
-			Year:     item.Year,
-			Artists:  artistNames(item.Artists),
-		})
 	}
-	return items, nil
+	return items, min(len(upstream), query.limit), nil
+}
+
+func (session *musicSession) mapLibraryItem(item maLibraryItem, uri string) (musicLibraryItem, bool) {
+	name := clip(strings.TrimSpace(item.Name), musicMaxNameLen)
+	if uri == "" || name == "" || !browserSafeURI(uri) {
+		return musicLibraryItem{}, false
+	}
+	return musicLibraryItem{
+		URI:      uri,
+		Name:     name,
+		Favorite: item.Favorite,
+		Artwork:  session.browserArtwork(itemArtwork(session.client.Origin(), item)),
+		Year:     item.Year,
+		Artists:  artistNames(item.Artists),
+	}, true
 }
 
 // artistNames keeps the credited names an album card prints as its second
@@ -1079,6 +1126,10 @@ func (h *MusicHandler) libraryMediaURI(w http.ResponseWriter, raw string) (strin
 // matters most - it is what stops a caller from adding a field that changes
 // what Music Assistant does.
 func (h *MusicHandler) decodeCommand(w http.ResponseWriter, r *http.Request, target any) bool {
+	return h.decodeMusicJSON(w, r, target, musicMaxBodyBytes)
+}
+
+func (h *MusicHandler) decodeMusicJSON(w http.ResponseWriter, r *http.Request, target any, maxBytes int64) bool {
 	if !h.trustedOrigin(w, r) {
 		return false
 	}
@@ -1089,7 +1140,7 @@ func (h *MusicHandler) decodeCommand(w http.ResponseWriter, r *http.Request, tar
 		return false
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, musicMaxBodyBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
@@ -1101,7 +1152,7 @@ func (h *MusicHandler) decodeCommand(w http.ResponseWriter, r *http.Request, tar
 		writeError(w, http.StatusBadRequest, musicBadCommand)
 		return false
 	}
-	if decoder.More() {
+	if err := decoder.Decode(new(any)); err != io.EOF {
 		writeError(w, http.StatusBadRequest, musicBadCommand)
 		return false
 	}

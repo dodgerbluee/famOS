@@ -60,6 +60,18 @@ export function invalidateQueriesWithPrefix(prefix: string) {
   }
 }
 
+/** Drop outdated data and ignore any response already in flight for these keys. */
+export function discardQueries(matches: (key: string) => boolean) {
+  for (const [key, entry] of store) {
+    if (!matches(key)) continue;
+    entry.data = undefined;
+    entry.error = null;
+    entry.updatedAt = 0;
+    entry.promise = null;
+    notify(entry);
+  }
+}
+
 /** Fill a cache key without marking it fresh, so useQuery can paint immediately and still refetch. */
 export function seedQueryData<T>(key: string, data: T) {
   const entry = getEntry(key);
@@ -106,8 +118,9 @@ export function useQuery<T>(
     const entry = getEntry(key);
     const fresh = (entry.data !== undefined || entry.error !== null) && Date.now() - entry.updatedAt < staleTime;
     if (fresh || entry.promise) return;
-    entry.promise = fetcherRef.current()
+    const promise = fetcherRef.current()
       .then((data) => {
+        if (entry.promise !== promise) return;
         entry.data = data;
         entry.error = null;
         entry.updatedAt = Date.now();
@@ -116,11 +129,13 @@ export function useQuery<T>(
         return data;
       })
       .catch((err) => {
+        if (entry.promise !== promise) return;
         entry.error = err instanceof Error ? err : new Error(String(err));
         entry.updatedAt = Date.now();
         entry.promise = null;
         notify(entry);
       });
+    entry.promise = promise;
   }, [key, enabled, staleTime, tick]);
 
   const entry = key ? store.get(key) : undefined;

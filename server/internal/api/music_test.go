@@ -298,6 +298,20 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 			{"uri": "library://album/5", "name": "No Credits Key", "favorite": false,
 				"image": "/image/album/5"},
 		}, call)
+	case "music/albums/get":
+		if call.args["provider_instance_id_or_domain"] != "library" || call.args["allow_update_metadata"] != false {
+			f.t.Errorf("unexpected album lookup: %v", call.args)
+		}
+		id, _ := call.args["item_id"].(string)
+		if id == "10001" {
+			return map[string]any{"uri": "library://album/10001", "name": "Far Side"}
+		}
+		for _, item := range f.answer(musicCall("music/albums/library_items", map[string]any{"limit": float64(200)})).([]map[string]any) {
+			if item["uri"] == "library://album/"+id {
+				return item
+			}
+		}
+		return nil
 	case "music/artists/library_items":
 		return musicFavoriteFilter([]map[string]any{
 			// A fragment is stripped; credentials are dropped outright.
