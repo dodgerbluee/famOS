@@ -9,6 +9,7 @@ import { useQuery } from '../../lib/query';
 import { appVersion, GITHUB_REPO, reloadLatestApp } from '../../lib/appVersion';
 import { HomelabSignal } from '../integrations/HomelabSignal';
 import { KioskKeyboard } from '../kiosk/KioskKeyboard';
+import { navItems } from './navItems';
 
 export type { ShellContext };
 
@@ -22,8 +23,10 @@ export function Shell() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [musicSpeakerSlot, setMusicSpeakerSlot] = useState<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const isHome = location.pathname === '/';
+  const isMusic = location.pathname === '/music';
   const keepAlive = isKeepAlivePath(location.pathname);
   const { data: family } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'), { enabled: Boolean(user && user.role !== 'kiosk'), staleTime: 60_000 });
   const photo = family?.find((member) => member.id === user?.memberId)?.avatarUrl;
@@ -40,7 +43,7 @@ export function Shell() {
   }, [menuOpen]);
 
   return (
-    <div className="app-canvas flex h-[100dvh] w-full flex-col" data-home={isHome} data-calendar={location.pathname === '/calendar'}>
+    <div className="app-canvas flex h-[100dvh] w-full flex-col" data-home={isHome} data-calendar={location.pathname === '/calendar'} data-music={isMusic}>
       {user && (
         <header className="horizon-topbar safe-top z-50 flex h-[calc(var(--topbar-height)+env(safe-area-inset-top))] shrink-0 items-center justify-between gap-3 px-[var(--page-gutter)]">
             <Link to="/" aria-label="Horizon home" className="horizon-wordmark flex h-11 shrink-0 items-center text-[1.6rem]/none font-bold">
@@ -48,6 +51,7 @@ export function Shell() {
             </Link>
 
             <div className="flex min-w-0 items-center gap-2">
+            {isMusic && <div ref={setMusicSpeakerSlot} className="music-speaker-slot" />}
             <div ref={menuRef} className="relative flex min-w-0 items-center">
               <button
                 onClick={() => setMenuOpen(!menuOpen)}
@@ -71,7 +75,14 @@ export function Shell() {
               </button>
 
               {menuOpen && (
-                <div role="menu" className="absolute right-0 top-full z-50 mt-2 min-w-[11rem] overflow-hidden rounded-dialog border border-border bg-panel-raised py-1 shadow-2xl">
+                <div role="menu" className="absolute right-0 top-full z-50 mt-2 max-h-[70dvh] min-w-[11rem] overflow-y-auto rounded-dialog border border-border bg-panel-raised py-1 shadow-2xl">
+                  {isMusic && (
+                    <nav aria-label="Pages" className="music-menu-pages border-b border-border-subtle">
+                      {navItems.filter((item) => item.to !== '/music' && hasPermission(item.permission)).map((item) => (
+                        <Link key={item.to} to={item.to} onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center px-4 text-sm text-ink hover:bg-panel-hover">{item.label}</Link>
+                      ))}
+                    </nav>
+                  )}
                   {user.role === 'kiosk' && (
                     <button
                       onClick={reloadLatestApp}
@@ -127,14 +138,14 @@ export function Shell() {
         </header>
       )}
       <main className={`${isHome ? '' : 'horizon-page'} min-h-0 min-w-0 flex-1 overscroll-contain ${keepAlive ? 'overflow-hidden' : 'overflow-auto'}`}>
-          <ShellStateProvider value={{ editing, setEditing }}>
+          <ShellStateProvider value={{ editing, setEditing, musicSpeakerSlot }}>
             <KeepAlivePages />
             {!keepAlive && (
               <Outlet context={{ editing, setEditing } satisfies ShellContext} />
             )}
           </ShellStateProvider>
       </main>
-      <div className="horizon-bottom">
+      <div className={isMusic ? 'horizon-bottom music-shell-bottom' : 'horizon-bottom'}>
         <NavBar />
         {isHome && hasPermission('dashboard.view') && <HomelabSignal />}
         <footer className="horizon-version">
