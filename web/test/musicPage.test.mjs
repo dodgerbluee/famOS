@@ -23,6 +23,8 @@ import {
   MUSIC_VOLUME_MIN,
   clampMusicVolume,
   musicActionBody,
+  musicAlbumListingKey,
+  musicAlbumOverridePath,
   musicCardSubtitle,
   musicCountLabel,
   musicControlsDisabled,
@@ -134,6 +136,20 @@ test('a command body carries exactly the fields the server will accept', () => {
   // The server rejects a body with an unknown field, so a command can never
   // smuggle an upstream-only argument through.
   assert.deepEqual(Object.keys(play).sort(), ['player', 'uri']);
+});
+
+test('album management names only canonical library albums and refreshes Albums and Favorites', () => {
+  assert.equal(musicAlbumOverridePath('library://album/123'), '/api/music/albums/123');
+  for (const uri of ['library://playlist/123', 'library://album/1/2', 'library://album/1?query=1', 'https://example.net/album/123']) {
+    assert.equal(musicAlbumOverridePath(uri), null);
+  }
+  const manage = musicLibraryPath({ section: 'albums', manageAlbums: true, hiddenAlbums: true, search: 'Kind of Blue' });
+  const query = new URL(manage, 'https://example.net').searchParams;
+  assert.equal(query.get('manageAlbums'), 'true');
+  assert.equal(query.get('hiddenAlbums'), 'true');
+  assert.equal(musicAlbumListingKey(manage), true);
+  assert.equal(musicAlbumListingKey(musicLibraryPath({ section: 'favorites' })), true);
+  assert.equal(musicAlbumListingKey(musicLibraryPath({ section: 'players' })), false);
 });
 
 test('volume stays inside the range the server accepts', () => {
@@ -433,18 +449,22 @@ test('the saved library round-trips through storage so an offline reload paints 
   };
   try {
     const key = musicLibraryPath({ limit: MUSIC_PAGE_SIZE });
-    assert.equal(readStoredLibrary(key), null, 'nothing is stored before the first load');
+    const scope = ['family-1', 'connection.0'];
+    assert.equal(readStoredLibrary(key, ...scope), null, 'nothing is stored before the first load');
 
-    writeStoredLibrary(key, LIBRARY);
+    writeStoredLibrary(key, LIBRARY, ...scope);
     // The save lands under the exact key the reload will ask for, prefixed so
     // it cannot collide with another FamOS feature's storage.
     assert.equal(store.size, 1);
     const [storedKey] = [...store.keys()];
-    assert.equal(storedKey, MUSIC_LIBRARY_STORAGE_PREFIX + key);
+    assert.equal(storedKey, MUSIC_LIBRARY_STORAGE_PREFIX + 'v2/family-1/connection.0/' + key);
+    store.set(MUSIC_LIBRARY_STORAGE_PREFIX + key, store.get(storedKey));
+    assert.equal(readStoredLibrary(key, 'family-2', 'connection.0'), null);
+    assert.equal(readStoredLibrary(key, 'family-1', 'connection.1'), null);
 
     // A reload with no network reads back the same listing, and the panel rule
     // then keeps the 'unavailable' screen off because something is on screen.
-    const replayed = readStoredLibrary(key);
+    const replayed = readStoredLibrary(key, ...scope);
     assert.deepEqual(replayed?.playlists.map((item) => item.name), LIBRARY.playlists.map((item) => item.name));
     assert.deepEqual(replayed?.artists.map((item) => item.name), LIBRARY.artists.map((item) => item.name));
     assert.deepEqual(replayed?.players, PLAYERS);
@@ -457,7 +477,7 @@ test('the saved library round-trips through storage so an offline reload paints 
 
     // A saved listing belongs to the request that made it: another search term
     // is another key, so it cannot paint under the wrong term.
-    assert.equal(readStoredLibrary(musicLibraryPath({ search: 'dinner jazz', limit: MUSIC_PAGE_SIZE })), null);
+    assert.equal(readStoredLibrary(musicLibraryPath({ search: 'dinner jazz', limit: MUSIC_PAGE_SIZE }), ...scope), null);
 
     // A private browser that refuses to write still loads: the helpers swallow
     // the failure instead of failing the page.
@@ -471,8 +491,8 @@ test('the saved library round-trips through storage so an offline reload paints 
         },
       },
     };
-    assert.equal(readStoredLibrary(key), null);
-    writeStoredLibrary(key, LIBRARY);
+    assert.equal(readStoredLibrary(key, ...scope), null);
+    writeStoredLibrary(key, LIBRARY, ...scope);
   } finally {
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;
@@ -487,12 +507,12 @@ test('the page paints the saved library without a render-phase cache write', () 
   // nothing tested it.
   const page = sourceOf('../src/pages/Music.tsx');
   assert.doesNotMatch(page, /seedQueryData/);
-  assert.match(page, /persistLibrary \? readStoredLibrary\(libraryKey\) : null/);
+  assert.match(page, /persistLibrary[^\n]+\? readStoredLibrary\(libraryKey, familyId, connection\) : null/);
   assert.match(page, /const libraryData = library\.data \?\? storedLibrary;/);
   // A response that actually came off the network is the only thing worth
   // re-saving, so an offline reload cannot keep re-stamping the age of its own
   // snapshot and keep a stale library alive forever.
-  assert.match(page, /if \(persistLibrary && library\.data\) writeStoredLibrary\(libraryKey, library\.data\);/);
+  assert.match(page, /writeStoredLibrary\(libraryKey, library\.data, familyId, library\.data\.albumServerId\)/);
   assert.doesNotMatch(page, /writeStoredLibrary\(libraryKey, libraryData\)/);
   // Everything downstream reads the fallback: the view, the listing on screen,
   // the paging decision and the panel choice all take libraryData, so the

@@ -60,6 +60,7 @@ func (d *DB) Migrate() error {
 	if _, err := d.Exec(schema); err != nil {
 		return err
 	}
+	addColumnIfNotExists(d, "music_servers", "library_revision", "INTEGER NOT NULL DEFAULT 0")
 
 	addColumnIfNotExists(d, "chore_occurrence_completions", "completed_at", "TEXT NOT NULL DEFAULT ''")
 
@@ -543,6 +544,7 @@ CREATE TABLE IF NOT EXISTS music_servers (
 	url TEXT NOT NULL DEFAULT '',
 	token TEXT NOT NULL DEFAULT '',
 	enabled INTEGER NOT NULL DEFAULT 1,
+	library_revision INTEGER NOT NULL DEFAULT 0,
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -557,6 +559,15 @@ CREATE TABLE IF NOT EXISTS music_players (
 	is_default INTEGER NOT NULL DEFAULT 0,
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 	UNIQUE(server_id, player_id)
+);
+
+CREATE TABLE IF NOT EXISTS music_album_overrides (
+	server_id TEXT NOT NULL REFERENCES music_servers(id) ON DELETE CASCADE,
+	album_id TEXT NOT NULL,
+	hidden INTEGER NOT NULL DEFAULT 0,
+	cover BLOB,
+	cover_version TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY(server_id, album_id)
 );
 
 CREATE TABLE IF NOT EXISTS ai_providers (

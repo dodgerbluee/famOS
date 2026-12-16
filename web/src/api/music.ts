@@ -100,6 +100,9 @@ export interface MusicLibraryItem {
   name: string;
   favorite: boolean;
   artwork: string;
+  hidden?: boolean;
+  customCover?: boolean;
+  originalArtwork?: string;
   /**
    * Only albums carry these, and only when Music Assistant has them: the
    * server leaves both out rather than sending a blank, which is what lets an
@@ -136,6 +139,8 @@ export interface MusicLibraryResponse {
   artists: MusicLibraryItem[];
   players: MusicPlayerRef[];
   totals?: MusicLibraryTotals;
+  albumServerId?: string;
+  albumsTruncated?: boolean;
 }
 
 export interface MusicNowPlaying {
@@ -170,6 +175,9 @@ export interface MusicLibraryQuery {
   section?: MusicSectionId | 'players';
   search?: string;
   favorites?: boolean;
+  manageAlbums?: boolean;
+  hiddenAlbums?: boolean;
+  shuffleSeed?: string;
   limit?: number;
   offset?: number;
   /**
@@ -190,11 +198,49 @@ export function musicLibraryPath(query: MusicLibraryQuery = {}): string {
   const search = (query.search ?? '').trim();
   if (search) params.set('search', search);
   if (query.favorites !== undefined) params.set('favorites', String(query.favorites));
+  if (query.manageAlbums) params.set('manageAlbums', 'true');
+  if (query.hiddenAlbums) params.set('hiddenAlbums', 'true');
+  if (query.shuffleSeed) params.set('shuffleSeed', query.shuffleSeed);
   if (query.limit !== undefined) params.set('limit', String(query.limit));
   if (query.offset !== undefined) params.set('offset', String(query.offset));
   if (query.sort) params.set('sort', query.sort);
   const encoded = params.toString();
   return encoded ? `${MUSIC_LIBRARY_PATH}?${encoded}` : MUSIC_LIBRARY_PATH;
+}
+
+export function musicAlbumOverridePath(uri: string): string | null {
+  const match = /^library:\/\/album\/([A-Za-z0-9][A-Za-z0-9._~-]{0,127})$/.exec(uri);
+  return match ? `/api/music/albums/${encodeURIComponent(match[1])}` : null;
+}
+
+export function musicAlbumListingKey(key: string): boolean {
+  return key.startsWith(`${MUSIC_LIBRARY_PATH}?section=albums&`) || key === `${MUSIC_LIBRARY_PATH}?section=albums` ||
+    key.startsWith(`${MUSIC_LIBRARY_PATH}?section=favorites&`) || key === `${MUSIC_LIBRARY_PATH}?section=favorites`;
+}
+
+function storedLibraryPrefix(familyId: string, connection: string) {
+  return `${MUSIC_LIBRARY_STORAGE_PREFIX}v2/${encodeURIComponent(familyId)}/${encodeURIComponent(connection)}/`;
+}
+
+export function readStoredMusicConnection(familyId: string): string {
+  try { return familyId ? window.localStorage.getItem(storedLibraryPrefix(familyId, '') + 'connection') ?? '' : ''; }
+  catch { return ''; }
+}
+
+export function writeStoredMusicConnection(familyId: string, connection: string): void {
+  try { if (familyId) window.localStorage.setItem(storedLibraryPrefix(familyId, '') + 'connection', connection); }
+  catch { /* Offline storage is optional. */ }
+}
+
+export function clearStoredAlbumListings(familyId: string, connection: string): void {
+  try {
+    const storage = window.localStorage;
+    const prefix = storedLibraryPrefix(familyId, connection);
+    for (let index = storage.length - 1; index >= 0; index--) {
+      const key = storage.key(index);
+      if (key?.startsWith(prefix) && musicAlbumListingKey(key.slice(prefix.length))) storage.removeItem(key);
+    }
+  } catch { /* Offline storage is optional. */ }
 }
 
 export function musicNowPlayingPath(playerId: string): string {
@@ -443,6 +489,7 @@ export function musicShowingRange(
   if (searching || items.length === 0) return '';
   const total = musicSectionCount(section, view, items.length, false);
   const shown = page * limit + items.length;
+  if (section === 'albums' && view.totals.albums === undefined) return `Showing ${page * limit + 1}-${shown}`;
   if (page === 0 && shown >= total) return `All ${musicCountLabel(total)} shown`;
   if (shown > total) return `Showing ${page * limit + 1}-${shown}`;
   return `Showing ${page * limit + 1}-${shown} of ${total}`;
@@ -606,6 +653,7 @@ export function parseStoredLibrary(
     artists: data.artists.filter(isStoredLibraryItem),
     players: data.players.filter(isStoredPlayerRef),
     totals: parseStoredTotals(data.totals),
+    ...(data.albumsTruncated === true ? { albumsTruncated: true } : {}),
   };
 }
 
@@ -626,19 +674,21 @@ function parseStoredTotals(value: unknown): MusicLibraryTotals | undefined {
 }
 
 /** The last library this exact request returned, for an offline reload. */
-export function readStoredLibrary(key: string): MusicLibraryResponse | null {
+export function readStoredLibrary(key: string, familyId: string, connection: string): MusicLibraryResponse | null {
+  if (!familyId || !connection) return null;
   try {
-    const raw = window.localStorage.getItem(MUSIC_LIBRARY_STORAGE_PREFIX + key);
+    const raw = window.localStorage.getItem(storedLibraryPrefix(familyId, connection) + key);
     return raw === null ? null : parseStoredLibrary(raw);
   } catch {
     return null;
   }
 }
 
-export function writeStoredLibrary(key: string, data: MusicLibraryResponse): void {
+export function writeStoredLibrary(key: string, data: MusicLibraryResponse, familyId: string, connection: string): void {
+  if (!familyId || !connection) return;
   try {
     const envelope: StoredLibrary = { savedAt: Date.now(), data };
-    window.localStorage.setItem(MUSIC_LIBRARY_STORAGE_PREFIX + key, JSON.stringify(envelope));
+    window.localStorage.setItem(storedLibraryPrefix(familyId, connection) + key, JSON.stringify(envelope));
   } catch {
     // A private browser keeps the library for this page visit only.
   }

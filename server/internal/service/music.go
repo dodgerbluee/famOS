@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -15,13 +16,18 @@ import (
 // the family whose member added it. Token is the raw bearer secret; callers
 // that echo a server back to a browser must mask it first.
 type MusicServer struct {
-	ID       string        `json:"id"`
-	FamilyID string        `json:"familyId"`
-	Name     string        `json:"name"`
-	URL      string        `json:"url"`
-	Token    string        `json:"token"`
-	Enabled  bool          `json:"enabled"`
-	Players  []MusicPlayer `json:"players"`
+	ID              string        `json:"id"`
+	FamilyID        string        `json:"familyId"`
+	Name            string        `json:"name"`
+	URL             string        `json:"url"`
+	Token           string        `json:"token"`
+	Enabled         bool          `json:"enabled"`
+	Players         []MusicPlayer `json:"players"`
+	LibraryRevision int64         `json:"-"`
+}
+
+func (s *MusicServer) LibraryID() string {
+	return s.ID + "." + strconv.FormatInt(s.LibraryRevision, 10)
 }
 
 // MusicPlayer is one speaker a family allowed through the checkbox list after
@@ -70,11 +76,11 @@ func NewMusicService(database *db.DB) *MusicService {
 	return &MusicService{db: database}
 }
 
-const musicServerColumns = `SELECT id, family_id, name, url, token, enabled FROM music_servers`
+const musicServerColumns = `SELECT id, family_id, name, url, token, enabled, library_revision FROM music_servers`
 
 func scanMusicServer(scan func(...any) error) (*MusicServer, error) {
 	var s MusicServer
-	if err := scan(&s.ID, &s.FamilyID, &s.Name, &s.URL, &s.Token, &s.Enabled); err != nil {
+	if err := scan(&s.ID, &s.FamilyID, &s.Name, &s.URL, &s.Token, &s.Enabled, &s.LibraryRevision); err != nil {
 		return nil, err
 	}
 	return &s, nil
@@ -163,7 +169,7 @@ func (s *MusicService) ServerForFamily(familyID string) (*MusicServer, error) {
 	if familyID == "" {
 		return nil, sql.ErrNoRows
 	}
-	server, err := scanMusicServer(s.db.QueryRow(musicServerColumns+` WHERE family_id = ? AND enabled = 1 ORDER BY created_at LIMIT 1`, familyID).Scan)
+	server, err := scanMusicServer(s.db.QueryRow(musicServerColumns+` WHERE family_id = ? AND enabled = 1 ORDER BY created_at, rowid LIMIT 1`, familyID).Scan)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +217,12 @@ func (s *MusicService) CreateServer(familyID, name, rawURL, token string) (*Musi
 // sentinel token are left-unchanged signals (the browser echoes a masked
 // token back); setEnabled applies enabled.
 func (s *MusicService) UpdateServer(id, familyID, name, rawURL, token string, setEnabled, enabled bool) (*MusicServer, error) {
-	current, err := s.GetServer(id, familyID)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	current, err := scanMusicServer(tx.QueryRow(musicServerColumns+` WHERE id = ? AND family_id = ?`, id, familyID).Scan)
 	if err != nil {
 		return nil, err
 	}
@@ -233,13 +244,18 @@ func (s *MusicService) UpdateServer(id, familyID, name, rawURL, token string, se
 		current.Enabled = enabled
 	}
 
-	if _, err := s.db.Exec(
-		`UPDATE music_servers SET name = ?, url = ?, token = ?, enabled = ? WHERE id = ? AND family_id = ?`,
-		current.Name, current.URL, current.Token, current.Enabled, id, familyID,
-	); err != nil {
+	if _, err := tx.Exec(`DELETE FROM music_album_overrides WHERE server_id IN
+		(SELECT id FROM music_servers WHERE id = ? AND family_id = ? AND url <> ?)`, id, familyID, current.URL); err != nil {
 		return nil, err
 	}
-	return current, nil
+	if err := tx.QueryRow(`UPDATE music_servers SET name = ?, library_revision = library_revision + (url <> ?), url = ?, token = ?, enabled = ?
+		WHERE id = ? AND family_id = ? RETURNING library_revision`, current.Name, current.URL, current.URL, current.Token, current.Enabled, id, familyID).Scan(&current.LibraryRevision); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.withPlayers(current)
 }
 
 func (s *MusicService) DeleteServer(id, familyID string) error {
