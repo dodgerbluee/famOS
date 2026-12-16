@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api/client';
 import {
@@ -8,6 +8,7 @@ import {
   MUSIC_PAGE_SIZE,
   MUSIC_PLAY_PATH,
   MUSIC_SEARCH_DEBOUNCE_MS,
+  MUSIC_SEEK_PATH,
   MUSIC_SEARCH_MAX_CHARS,
   MUSIC_SECTIONS,
   MUSIC_SORTS,
@@ -31,12 +32,12 @@ import {
   musicPlayBody,
   musicProgressPercent,
   musicSectionCount,
+  musicSliderConfirmed,
   musicShowingRange,
   musicTimeLabel,
   musicView,
   musicVolumeBody,
   musicVolumeReadout,
-  musicVolumeSliderValue,
   readStoredLibrary,
   selectMusicPlayerId,
   writeStoredLibrary,
@@ -206,13 +207,13 @@ const MediaCard = memo(function MediaCard({
     >
       <span className="music-cover relative mx-auto block" data-album={albumLayout}>
         <ItemArtwork src={item.artwork} />
-        <span aria-hidden="true" className="absolute right-1.5 bottom-1.5 grid size-[1.875rem] place-items-center rounded-full bg-[#081929]/90 text-white group-hover/card:bg-brand-strong group-focus-visible/card:bg-brand-strong">
+        <span aria-hidden="true" className="music-cover-badge absolute grid place-items-center rounded-full bg-[#081929]/90 text-white group-hover/card:bg-brand-strong group-focus-visible/card:bg-brand-strong">
           {starting ? (
-            <svg className="h-6 w-6 animate-spin text-text-bright" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+            <svg className="size-2/3 animate-spin text-text-bright" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
               <path d="M21 12a9 9 0 1 1-6.2-8.6" />
             </svg>
           ) : (
-            <svg className="size-5" viewBox="0 0 24 24" fill="currentColor">
+            <svg className="size-2/3" viewBox="0 0 24 24" fill="currentColor">
               <path d="M8 5v14l11-7z" />
             </svg>
           )}
@@ -238,6 +239,66 @@ const TRANSPORT = {
   next: 'M17 5h2v14h-2zM6 5l11 7-11 7z',
 };
 
+// Keep an edited value through the command and any stale status polls. A
+// bounded wait still lets the speaker win if it clamps the requested value.
+function useMusicSlider(scope: string, observed: number | null, observedAt: number, commit: (value: number) => Promise<boolean>, tolerance = 0) {
+  const [edit, setEdit] = useState<{ scope: string; value: number; acceptedAt?: number; previous?: number | null } | null>(null);
+  const active = edit?.scope === scope ? edit : null;
+  const pending = useRef<typeof edit>(null);
+  const timer = useRef<number | null>(null);
+  const dragging = useRef(false);
+
+  const stopTimer = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+
+  useEffect(() => () => {
+    stopTimer();
+    pending.current = null;
+    dragging.current = false;
+  }, [scope]);
+
+  const acceptedAt = active?.acceptedAt;
+  const confirmed = active !== null && acceptedAt !== undefined &&
+    musicSliderConfirmed(active.value, acceptedAt, observed, observedAt, tolerance, active.previous);
+  useEffect(() => {
+    if (acceptedAt === undefined) return;
+    const delay = confirmed ? 0 : Math.max(0, 15_000 - (performance.now() - acceptedAt));
+    const timeout = window.setTimeout(() => setEdit((current) =>
+      current?.scope === scope && current.acceptedAt === acceptedAt ? null : current), delay);
+    return () => window.clearTimeout(timeout);
+  }, [acceptedAt, confirmed, scope]);
+
+  const flush = async () => {
+    stopTimer();
+    const next = pending.current;
+    pending.current = null;
+    if (!next || next.scope !== scope) return;
+    const ok = await commit(next.value);
+    const acceptedAt = performance.now();
+    setEdit((current) => current === next ? (ok ? { ...next, acceptedAt, previous: observed } : null) : current);
+  };
+  const finish = () => { dragging.current = false; void flush(); };
+
+  return {
+    draft: confirmed ? null : active?.value ?? null,
+    handlers: {
+      onChange: (event: ChangeEvent<HTMLInputElement>) => {
+        const next = { scope, value: Number(event.target.value) };
+        pending.current = next;
+        setEdit(next);
+        stopTimer();
+        if (!dragging.current) timer.current = window.setTimeout(flush, MUSIC_VOLUME_COMMIT_MS);
+      },
+      onPointerDown: () => { dragging.current = true; stopTimer(); },
+      onPointerUp: finish,
+      onPointerCancel: finish,
+      onBlur: finish,
+    },
+  };
+}
+
 export function Music() {
   const { hasPermission } = useAuth();
   const canControl = hasPermission('music.control');
@@ -246,7 +307,6 @@ export function Music() {
   const [sort, setSort] = useState<MusicSort>('added');
   const [searchDraft, setSearchDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
   const [busyKey, setBusyKey] = useState('');
   const [commandError, setCommandError] = useState('');
   const [{ page, pageSize, coverCap }, setPaging] = useState<{ page: number; pageSize: number; coverCap: number | null }>({ page: 0, pageSize: 0, coverCap: null });
@@ -255,9 +315,6 @@ export function Music() {
   const [online, setOnline] = useState(() => navigator.onLine);
   const [visible, setVisible] = useState(() => !document.hidden);
   const { musicSpeakerSlot } = useShell();
-  const volumeTimer = useRef<number | null>(null);
-  const pendingVolume = useRef<number | null>(null);
-  const draggingVolume = useRef(false);
   const commandPending = useRef(false);
 
   useEffect(() => {
@@ -270,7 +327,6 @@ export function Music() {
       window.removeEventListener('online', sync);
       window.removeEventListener('offline', sync);
       document.removeEventListener('visibilitychange', syncVisibility);
-      if (volumeTimer.current !== null) window.clearTimeout(volumeTimer.current);
     };
   }, []);
 
@@ -352,7 +408,11 @@ export function Music() {
   const playerData = speakers.data ?? storedSpeakers;
   const selectedPlayer = selectMusicPlayerId(playerData?.players ?? [], preferredPlayer);
   const statusKey = selectedPlayer ? musicNowPlayingPath(selectedPlayer) : null;
-  const status = useQuery<MusicNowPlaying>(statusKey, () => api.get(musicNowPlayingPath(selectedPlayer)), {
+  const status = useQuery<MusicNowPlaying & { observedAt: number }>(statusKey, async () => {
+    const observedAt = performance.now();
+    const data = await api.get<MusicNowPlaying>(musicNowPlayingPath(selectedPlayer));
+    return { ...data, observedAt };
+  }, {
     enabled: online && visible,
     staleTime: MUSIC_STATUS_POLL_MS,
     refetchInterval: MUSIC_STATUS_POLL_MS,
@@ -371,16 +431,18 @@ export function Music() {
   const controlsDisabled = musicControlsDisabled(view, busyKey);
 
   const runCommand = useCallback(async (key: string, path: string, body: unknown) => {
-    if (!view.controlsEnabled || !navigator.onLine || commandPending.current) return;
+    if (!view.controlsEnabled || !navigator.onLine || commandPending.current) return false;
     commandPending.current = true;
     setBusyKey(key);
     setCommandError('');
     try {
       await api.post<MusicCommandResponse>(path, body);
-      if (statusKey) invalidateQuery(statusKey);
+      return true;
     } catch (err) {
       setCommandError(musicErrorMessage(err));
+      return false;
     } finally {
+      if (statusKey) invalidateQuery(statusKey);
       commandPending.current = false;
       setBusyKey('');
     }
@@ -390,21 +452,6 @@ export function Music() {
     runCommand(item.uri, MUSIC_PLAY_PATH, musicPlayBody(selectedPlayer, item.uri))
   ), [runCommand, selectedPlayer]);
 
-  const commitVolume = useCallback(async () => {
-    if (volumeTimer.current !== null) window.clearTimeout(volumeTimer.current);
-    volumeTimer.current = null;
-    const value = pendingVolume.current;
-    if (value === null) return;
-    pendingVolume.current = null;
-    await runCommand('volume', MUSIC_CONTROL_PATH, musicVolumeBody(selectedPlayer, value));
-    if (pendingVolume.current === null) setVolumeDraft(null);
-  }, [runCommand, selectedPlayer]);
-
-  const endVolumeDrag = () => {
-    draggingVolume.current = false;
-    void commitVolume();
-  };
-
   const errorPanel = musicIsNotConfigured(library.error) || (speakers.error && !playerData)
     ? musicErrorPanel(library.error, libraryData)
     : null;
@@ -413,7 +460,14 @@ export function Music() {
   const speakerName = view.selectedPlayerName || 'your speaker';
   const nowPlaying = view.nowPlaying;
   const nowPlayingLines = musicNowPlayingLines(view);
-  const volumeValue = musicVolumeSliderValue(view, volumeDraft);
+  const volume = useMusicSlider(selectedPlayer, view.volume, status.data?.observedAt ?? 0, (value) =>
+    runCommand('volume', MUSIC_CONTROL_PATH, musicVolumeBody(selectedPlayer, value)));
+  const volumeValue = volume.draft ?? view.volume ?? MUSIC_VOLUME_MIN;
+  const queueItemId = nowPlaying?.queueItemId;
+  const seekable = Boolean(queueItemId && nowPlaying?.state === 'playing');
+  const seek = useMusicSlider(JSON.stringify([selectedPlayer, queueItemId]), nowPlaying?.elapsed ?? null, status.data?.observedAt ?? 0, (position) =>
+    seekable ? runCommand('seek', MUSIC_SEEK_PATH, { player: selectedPlayer, queueItemId, position }) : Promise.resolve(false), 5);
+  const elapsed = seek.draft ?? nowPlaying?.elapsed ?? 0;
   const activeSection = MUSIC_SECTIONS.find((entry) => entry.id === section) ?? MUSIC_SECTIONS[0];
   const favorites = section === 'favorites';
   const items = favorites ? view.favorites.slice(offset, offset + pageSize) : (libraryData?.[section] ?? []);
@@ -422,7 +476,7 @@ export function Music() {
     : offset + pageSize <= 10_000 && musicHasNextPage(section, view, items.length, page, pageSize, searching));
   const canPage = page > 0 || hasNext;
   const showing = musicShowingRange(section, view, items, searching, page, pageSize);
-  const progress = musicProgressPercent(nowPlaying?.elapsed ?? 0, nowPlaying?.duration ?? 0);
+  const progress = musicProgressPercent(elapsed, nowPlaying?.duration ?? 0);
   const playAction = view.playing ? 'pause' : 'play';
   const speakerPicker = view.players.length > 0 && (
     <div className="music-speaker-picker relative min-w-0">
@@ -432,10 +486,6 @@ export function Music() {
         value={selectedPlayer}
         disabled={view.offline || busyKey !== ''}
         onValueChange={(playerId) => {
-          if (volumeTimer.current !== null) window.clearTimeout(volumeTimer.current);
-          pendingVolume.current = null;
-          draggingVolume.current = false;
-          setVolumeDraft(null);
           setPreferredPlayer(playerId);
           writeStoredPlayer(playerId);
         }}
@@ -564,12 +614,15 @@ export function Music() {
         </div>
         {nowPlaying && nowPlaying.duration > 0 && (
           <div className="music-progress flex min-w-0 items-center gap-4">
-            <span className="shrink-0 text-right text-base tabular-nums text-text-dim">{musicTimeLabel(nowPlaying.elapsed)}</span>
-            <div role="progressbar" aria-label="Playback progress" aria-valuenow={Math.round(progress)} className="relative h-1.5 flex-1 rounded-full bg-[#253b54]">
-              <div className="absolute inset-y-0 left-0 rounded-full bg-brand transition-[width] duration-1000 ease-linear motion-reduce:transition-none" style={{ width: `${progress}%` }}>
-                <span aria-hidden="true" className="absolute right-0 top-1/2 size-4 translate-x-1/2 -translate-y-1/2 rounded-full bg-white" />
-              </div>
-            </div>
+            <span className="shrink-0 text-right text-base tabular-nums text-text-dim">{musicTimeLabel(elapsed)}</span>
+            <input type="range" min={0} max={nowPlaying.duration} step={1} value={elapsed}
+              aria-label="Playback position" aria-valuetext={`${musicTimeLabel(elapsed)} of ${musicTimeLabel(nowPlaying.duration)}`}
+              title={nowPlaying.state === 'paused' ? 'Resume playback to change position' : undefined}
+              disabled={controlsDisabled || !seekable}
+              style={{ '--range-progress': `${progress}%` } as CSSProperties}
+              {...seek.handlers}
+              className={`${MUSIC_TOUCH_TARGET_CLASS} w-0 flex-1 horizon-range`}
+            />
             <span className="shrink-0 text-base tabular-nums text-text-dim">{musicTimeLabel(nowPlaying.duration)}</span>
           </div>
         )}
@@ -579,24 +632,11 @@ export function Music() {
             style={{ '--range-progress': `${volumeValue}%` } as CSSProperties}
             disabled={controlsDisabled}
             aria-label={`Volume for ${speakerName}`}
-            aria-valuetext={musicVolumeReadout(view, volumeDraft)}
-            onChange={(event) => {
-              const value = Number(event.target.value);
-              pendingVolume.current = value;
-              setVolumeDraft(value);
-              if (volumeTimer.current !== null) window.clearTimeout(volumeTimer.current);
-              if (!draggingVolume.current) volumeTimer.current = window.setTimeout(commitVolume, MUSIC_VOLUME_COMMIT_MS);
-            }}
-            onPointerDown={() => {
-              draggingVolume.current = true;
-              if (volumeTimer.current !== null) window.clearTimeout(volumeTimer.current);
-            }}
-            onPointerUp={endVolumeDrag}
-            onPointerCancel={endVolumeDrag}
-            onBlur={endVolumeDrag}
+            aria-valuetext={musicVolumeReadout(view, volume.draft)}
+            {...volume.handlers}
             className={`${MUSIC_TOUCH_TARGET_CLASS} w-0 flex-1 horizon-range`}
           />
-          <span className="w-10 shrink-0 text-right text-sm tabular-nums text-text-dim sm:text-base">{musicVolumeReadout(view, volumeDraft)}</span>
+          <span className="w-10 shrink-0 text-right text-sm tabular-nums text-text-dim sm:text-base">{musicVolumeReadout(view, volume.draft)}</span>
         </div>
       </section>
     </div>
