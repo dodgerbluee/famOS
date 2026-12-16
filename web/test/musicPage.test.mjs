@@ -30,6 +30,7 @@ import {
   musicErrorPanel,
   musicFavorites,
   musicHasNextPage,
+  musicGridFit,
   musicIsNotConfigured,
   musicIsPlaying,
   musicLibraryPath,
@@ -500,6 +501,13 @@ test('the page paints the saved library without a render-phase cache write', () 
   assert.match(page, /libraryData\?\.\[section\]/);
   assert.match(page, /musicErrorPanel\(library\.error, libraryData\)/);
   assert.match(page, /library\.loading && !libraryData/);
+});
+
+test('an almost-full second row fits before paging without clipping captions', () => {
+  assert.deepEqual(musicGridFit(295, 102, 42, 16), { rows: 2, coverCap: 97 });
+  assert.deepEqual(musicGridFit(304, 102, 42, 16), { rows: 2, coverCap: null });
+  assert.deepEqual(musicGridFit(240, 102, 42, 16), { rows: 1, coverCap: null });
+  assert.deepEqual(musicGridFit(464, 102, 42, 16), { rows: 3, coverCap: null });
 });
 
 test('paging turns one page at a time and stops at the end of the collection', () => {
