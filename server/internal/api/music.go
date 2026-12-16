@@ -2,9 +2,13 @@ package api
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"mime"
 	"net/http"
@@ -174,6 +178,7 @@ func (h *MusicHandler) Routes(r chi.Router) {
 
 	r.Get("/library", h.GetLibrary)
 	r.Get("/now-playing", h.GetNowPlaying)
+	r.Get("/artwork", h.GetArtwork)
 	r.With(auth.RequirePermission("music.control")).Post("/play", h.PostPlay)
 	r.With(auth.RequirePermission("music.control")).Post("/control", h.PostControl)
 }
@@ -378,13 +383,13 @@ func (m *maImage) UnmarshalJSON(data []byte) error {
 func pickThumb(images []maImage) maImage {
 	var first maImage
 	for _, image := range images {
-		if strings.TrimSpace(image.Path) == "" {
+		if strings.TrimSpace(image.Path) == "" && image.ProxyID == "" {
 			continue
 		}
 		if image.Type == "" || image.Type == "thumb" {
 			return image
 		}
-		if first.Path == "" {
+		if first.Path == "" && first.ProxyID == "" {
 			first = image
 		}
 	}
@@ -681,7 +686,7 @@ func (h *MusicHandler) libraryItems(ctx context.Context, session *musicSession, 
 			URI:      uri,
 			Name:     name,
 			Favorite: item.Favorite,
-			Artwork:  itemArtwork(session.client.Origin(), item),
+			Artwork:  session.browserArtwork(itemArtwork(session.client.Origin(), item)),
 			Year:     item.Year,
 			Artists:  artistNames(item.Artists),
 		})
@@ -809,7 +814,7 @@ func (h *MusicHandler) GetNowPlaying(w http.ResponseWriter, r *http.Request) {
 		if item := queue.CurrentItem; item != nil {
 			now.Track = clip(item.title(), musicMaxNameLen)
 			now.Artist = clip(item.artist(), musicMaxNameLen)
-			now.Artwork = queueArtwork(session.client.Origin(), *item)
+			now.Artwork = session.browserArtwork(queueArtwork(session.client.Origin(), *item))
 			now.Elapsed, now.Duration = musicProgress(queue.ElapsedTime, item.Duration)
 		}
 	}
@@ -1102,6 +1107,95 @@ func safeArtwork(origin, raw string) string {
 	return (&url.URL{Scheme: parsed.Scheme, Host: parsed.Host, Path: parsed.Path, RawQuery: stripArtworkQuery(parsed.RawQuery)}).String()
 }
 
+// Browsers on the public HTTPS site cannot load covers from a private HTTP
+// Music Assistant. Keep public provider images direct, but relay the configured
+// server's image routes through FamOS. The signature binds the exact resource
+// to this household's current connection; the endpoint is not a general proxy.
+func (s *musicSession) browserArtwork(raw string) string {
+	origin := s.client.Origin()
+	if !strings.HasPrefix(raw, origin+"/") {
+		return raw
+	}
+	path := strings.TrimPrefix(raw, origin)
+	if !musicArtworkPath(path) {
+		return ""
+	}
+	return "/api/music/artwork?" + (url.Values{
+		"image": {path}, "sig": {base64.RawURLEncoding.EncodeToString(s.artworkSignature(path))},
+	}).Encode()
+}
+
+func musicArtworkPath(path string) bool {
+	u, err := url.ParseRequestURI(path)
+	if err != nil || len(path) > 8192 || u.IsAbs() || u.Host != "" || strings.ContainsAny(u.Path, "\\%") {
+		return false
+	}
+	for _, part := range strings.Split(u.Path, "/") {
+		if part == ".." || part == "." {
+			return false
+		}
+	}
+	return u.Path == "/imageproxy" || strings.HasPrefix(u.Path, "/imageproxy/") || strings.HasPrefix(u.Path, "/image/")
+}
+
+func (s *musicSession) artworkSignature(path string) []byte {
+	mac := hmac.New(sha256.New, []byte(s.server.Token))
+	io.WriteString(mac, "famos-music-artwork-v1\x00"+s.server.ID+"\x00"+s.client.Origin()+"\x00"+path)
+	return mac.Sum(nil)
+}
+
+var musicArtworkClient = &http.Client{
+	Timeout:       5 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+func (h *MusicHandler) GetArtwork(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.begin(w, r)
+	if !ok {
+		return
+	}
+	path := r.URL.Query().Get("image")
+	sig, err := base64.RawURLEncoding.DecodeString(r.URL.Query().Get("sig"))
+	if err != nil || !musicArtworkPath(path) || !hmac.Equal(sig, session.artworkSignature(path)) {
+		http.NotFound(w, r)
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, session.client.Origin()+path, nil)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	// Music Assistant's image routes need neither the connection token nor the
+	// browser's cookies. Never forward upstream headers, redirects or errors.
+	resp, err := musicArtworkClient.Do(req)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer resp.Body.Close()
+	const maxCoverBytes = 2 << 20
+	if resp.StatusCode != http.StatusOK || resp.ContentLength > maxCoverBytes {
+		http.NotFound(w, r)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxCoverBytes+1))
+	if err != nil || len(body) > maxCoverBytes {
+		http.NotFound(w, r)
+		return
+	}
+	contentType := http.DetectContentType(body)
+	switch contentType {
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=1800")
+	w.Write(body)
+}
+
 // artworkSafeParams are the only query parameter names that may travel to
 // the browser on an artwork URL: names that pick a rendering (size, format,
 // version), never a credential. The list is deliberately an allowlist rather
@@ -1167,6 +1261,12 @@ func queueArtwork(origin string, item maQueueItem) string {
 // three ways across its versions, and each needs its own answer.
 func artworkURL(origin string, image maImage) string {
 	path := strings.TrimSpace(image.Path)
+	// Prefer an opaque proxy ID for covers that would otherwise require
+	// a plain HTTP fetch or whose path is not directly browser-loadable.
+	if origin != "" && image.ProxyID != "" && (!image.RemotelyAccessible || !strings.HasPrefix(path, "https://")) {
+		return origin + "/imageproxy/" + url.PathEscape(image.ProxyID) +
+			"?size=" + strconv.Itoa(musicArtworkProxySize)
+	}
 	if path == "" {
 		return ""
 	}
@@ -1177,12 +1277,6 @@ func artworkURL(origin string, image maImage) string {
 	}
 	if origin == "" {
 		return ""
-	}
-	// A current Music Assistant hands out an opaque id for every image it
-	// can resolve and serves it, without a token, at /imageproxy/{id}.
-	if image.ProxyID != "" {
-		return origin + "/imageproxy/" + url.PathEscape(image.ProxyID) +
-			"?size=" + strconv.Itoa(musicArtworkProxySize)
 	}
 	// Older builds carry no id. A path on Music Assistant's own address is
 	// its preview route, which it serves directly.

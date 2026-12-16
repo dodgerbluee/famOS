@@ -533,7 +533,7 @@ test('paging turns one page at a time and stops at the end of the collection', (
   // first page - the request the server defaults to, and the one an older
   // saved library was cached under.
   const pageSource = sourceOf('../src/pages/Music.tsx');
-  assert.match(pageSource, /\.\.\.\(page > 0 \? \{ offset: MUSIC_PAGE_SIZE \* page \} : \{\}\)/);
+  assert.match(pageSource, /\.\.\.\(offset > 0 && section !== 'favorites' \? \{ offset \} : \{\}\)/);
   assert.doesNotMatch(pageSource, /offset: MUSIC_PAGE_SIZE \* \(extraPages/);
   // The order is asked for on every page, or the walk drifts: the server pages
   // whatever order it was given, so a page fetched without it arrives in the
@@ -550,9 +550,9 @@ test('a page belongs to the tab, term and order it was fetched under', () => {
   assert.match(pageSource, /setSearchQuery\(term\);\s*setPage\(0\)/);
   assert.match(pageSource, /setSection\(entry.id\); setPage\(0\)/);
   assert.match(pageSource, /setSort\(value as MusicSort\); setPage\(0\)/);
-  assert.match(pageSource, /listTop\.current\.scrollTop = 0/);
-  assert.match(pageSource, /ref=\{listTop\} className="music-library-scroll"/);
-  assert.match(pageSource, /const canPage = section !== 'favorites' && \(page > 0 \|\| hasNext\)/);
+  assert.match(pageSource, /new ResizeObserver\(measure\)/);
+  assert.match(pageSource, /ref=\{setGridWindow\} className="music-library-page"/);
+  assert.match(pageSource, /const canPage = page > 0 \|\| hasNext/);
   assert.match(pageSource, /disabled=\{page === 0 \|\| !online \|\| library\.loading\}/);
   assert.match(pageSource, /disabled=\{!hasNext \|\| !online \|\| library\.loading\}/);
 });
@@ -831,7 +831,7 @@ test('the music page renders the library, favorites and a persistent player', ()
   const css = sourceOf('../src/index.css');
   assert.match(page, /className="music-page"/);
   assert.match(css, /\.music-page \{[^}]*height: 100%/);
-  assert.match(css, /\.music-library-scroll \{[^}]*overflow: auto/);
+  assert.match(css, /\.music-library-page \{[^}]*overflow: clip/);
   assert.match(page, /className="music-library-footer/);
   assert.match(page, /role="group"/);
   assert.match(page, /aria-pressed=\{section === entry\.id\}/);
@@ -841,7 +841,10 @@ test('the music page renders the library, favorites and a persistent player', ()
   assert.match(page, /2xl:grid-cols-12/);
   assert.match(page, /useState<MusicSectionId>\('playlists'\)/);
   assert.match(page, /className="music-player"/);
-  assert.match(css, /\.horizon-bottom\.music-shell-bottom \{ display: none; \}/);
+  assert.doesNotMatch(css, /\.horizon-bottom\.music-shell-bottom/);
+  assert.match(css, /\.music-cover\[data-album="true"\] \{ width: min\(75%/);
+  assert.match(sourceOf('../src/components/layout/Shell.tsx'), /className="horizon-bottom"/);
+  assert.doesNotMatch(page, /Listening on/);
   // The volume slider is drawn rather than native: a native one keeps its own
   // grey groove, a foreign object beside the progress track the mockup draws
   // the same slider next to.
@@ -849,7 +852,7 @@ test('the music page renders the library, favorites and a persistent player', ()
   assert.match(sourceOf('../src/index.css'), /\.horizon-range::-webkit-slider-thumb/);
   // The section header quotes how many items the collection holds, and the
   // line under the grid says which slice of them is on screen.
-  assert.match(page, /musicSectionCount\(section, view, items\.length, searching\)/);
+  assert.match(page, /musicSectionCount\(section, view, favorites \? view\.favorites\.length : items\.length, searching\)/);
   assert.match(page, /musicShowingRange\(/);
   assert.match(page, /musicCardSubtitle\(item\)/);
   assert.match(page, /\['previous', playAction, 'stop', 'next'\]/);
@@ -999,7 +1002,7 @@ test('unavailable music explains itself and never reaches Music Assistant direct
   const docs = sourceOf('../../docs/music-assistant.md');
   assert.doesNotMatch(docs, /browser never talks to Music Assistant/);
   assert.match(docs, /browser never calls Music Assistant's API/);
-  assert.match(docs, /root-relative artwork paths\s+to the Music Assistant origin/);
+  assert.match(docs, /relays configured Music Assistant artwork through FamOS/);
 });
 
 test('the deployment only forwards the dev-origins switch for music', () => {
