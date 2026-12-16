@@ -22,6 +22,7 @@ import {
   musicControlsDisabled,
   musicErrorMessage,
   musicErrorPanel,
+  musicGridFit,
   musicHasNextPage,
   musicIsNotConfigured,
   musicLibraryPath,
@@ -248,7 +249,7 @@ export function Music() {
   const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
   const [busyKey, setBusyKey] = useState('');
   const [commandError, setCommandError] = useState('');
-  const [{ page, pageSize }, setPaging] = useState({ page: 0, pageSize: 0 });
+  const [{ page, pageSize, coverCap }, setPaging] = useState<{ page: number; pageSize: number; coverCap: number | null }>({ page: 0, pageSize: 0, coverCap: null });
   const [gridWindow, setGridWindow] = useState<HTMLDivElement | null>(null);
   const setPage = useCallback((page: number) => setPaging((current) => ({ ...current, page })), []);
   const [online, setOnline] = useState(() => navigator.onLine);
@@ -290,29 +291,34 @@ export function Music() {
   useLayoutEffect(() => {
     if (!gridWindow) return;
     const probe = gridWindow.querySelector<HTMLElement>('.music-grid-probe');
-    const cover = probe?.firstElementChild;
-    if (!probe || !cover) return;
+    const card = probe?.firstElementChild;
+    const cover = card?.firstElementChild;
+    if (!probe || !card || !cover) return;
     const measure = () => {
       const grid = getComputedStyle(probe);
       const bounds = getComputedStyle(gridWindow);
       const columns = grid.gridTemplateColumns.trim().split(/\s+/).length;
-      const height = gridWindow.clientHeight - parseFloat(bounds.paddingTop) - parseFloat(bounds.paddingBottom);
-      const rowHeight = cover.getBoundingClientRect().height;
+      const height = gridWindow.getBoundingClientRect().height - parseFloat(bounds.paddingTop) - parseFloat(bounds.paddingBottom) - 0.5;
+      const rowHeight = card.getBoundingClientRect().height;
+      const coverHeight = cover.getBoundingClientRect().height;
       const gap = parseFloat(grid.rowGap);
       if (!rowHeight || height <= 0) return;
-      const rows = Math.max(1, Math.floor((height + gap - 1) / (rowHeight + gap)));
+      const { rows, coverCap } = musicGridFit(height, coverHeight, rowHeight - coverHeight, gap);
       const size = Math.min(200, columns * rows);
-      setPaging((current) => current.pageSize === size ? current : {
+      setPaging((current) => current.pageSize === size && current.coverCap === coverCap ? current : {
         pageSize: size,
         page: Math.floor(current.page * current.pageSize / size),
+        coverCap,
       });
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(gridWindow);
-    observer.observe(cover);
+    observer.observe(card);
     return () => observer.disconnect();
   }, [gridWindow, section]);
+
+  const gridStyle = coverCap === null ? undefined : { '--music-cover-cap': `${coverCap}px` } as CSSProperties;
 
   const searching = searchQuery !== '';
   const offset = page * pageSize;
@@ -502,7 +508,7 @@ export function Music() {
                 <div><div className="music-cover aspect-square" data-album={section === 'albums'} /><div className="h-[2.625rem]" /></div>
               </div>
               {library.loading && !libraryData ? (
-                <div className={MUSIC_GRID_CLASS} aria-hidden="true">
+                <div className={MUSIC_GRID_CLASS} style={gridStyle} aria-hidden="true">
                   {Array.from({ length: pageSize }, (_, index) => <div key={index}><div className="music-cover mx-auto aspect-square animate-pulse rounded-xl bg-surface-light" data-album={section === 'albums'} /><div className="h-[2.625rem]" /></div>)}
                 </div>
               ) : library.error && !libraryData ? (
@@ -513,7 +519,7 @@ export function Music() {
                   >Try again</button>
                 </div>
               ) : items.length ? (
-                <div className={MUSIC_GRID_CLASS}>
+                <div className={MUSIC_GRID_CLASS} style={gridStyle}>
                   {items.map((item) => <MediaCard key={item.uri} item={item} albumLayout={section === 'albums'} disabled={controlsDisabled} starting={busyKey === item.uri} onPlay={playItem} />)}
                 </div>
               ) : (
