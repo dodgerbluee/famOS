@@ -96,6 +96,17 @@ type musicAssistantFixture struct {
 	delays   map[string]time.Duration
 }
 
+// A PNG signature and IHDR prefix are sufficient for content-type detection.
+var musicTestPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+
+func musicWantArtworkRelay(t *testing.T, raw, resource string) {
+	t.Helper()
+	u, err := url.ParseRequestURI(raw)
+	if err != nil || u.IsAbs() || u.Path != "/api/music/artwork" || u.Query().Get("image") != resource || u.Query().Get("sig") == "" {
+		t.Errorf("artwork = %q, want signed same-origin URL for %q", raw, resource)
+	}
+}
+
 func newMusicAssistantFixture(t *testing.T) *musicAssistantFixture {
 	t.Helper()
 
@@ -162,6 +173,13 @@ func (f *musicAssistantFixture) recordedWindows() []musicCallWindow {
 }
 
 func (f *musicAssistantFixture) handle(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && r.URL.Path == "/image/playlist/2" {
+		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+			f.t.Error("artwork request forwarded credentials")
+		}
+		w.Write(musicTestPNG)
+		return
+	}
 	started := time.Now()
 
 	var payload struct {
@@ -845,8 +863,22 @@ func TestMusicLibraryServesSafeItemsAndPlayers(t *testing.T) {
 		t.Errorf("first playlist artwork = %q, want the upstream artwork url", first.Artwork)
 	}
 	second := library.Playlists[1]
-	if want := fixture.server.URL + "/image/playlist/2"; second.Artwork != want {
-		t.Errorf("second playlist artwork = %q, want it resolved to %q", second.Artwork, want)
+	musicWantArtworkRelay(t, second.Artwork, "/image/playlist/2")
+	cover := musicGet(t, handler, "parent", second.Artwork)
+	if cover.Code != http.StatusOK || cover.Header().Get("Content-Type") != "image/png" || string(cover.Body.Bytes()) != string(musicTestPNG) {
+		t.Fatalf("signed artwork did not return the upstream image: status %d", cover.Code)
+	}
+	for _, target := range []string{
+		second.Artwork + "x", // altered signature
+		strings.Replace(second.Artwork, "%2F2&", "%2F3&", 1), // altered resource
+		"/api/music/artwork?image=" + url.QueryEscape("//elsewhere.example.test/image/1"),
+	} {
+		if bad := musicGet(t, handler, "parent", target); bad.Code != http.StatusNotFound {
+			t.Errorf("artwork accepted an invalid ticket: %d", bad.Code)
+		}
+	}
+	if guest := musicGet(t, handler, "", second.Artwork); guest.Code == http.StatusOK {
+		t.Error("signed artwork was readable without a session")
 	}
 	if second.Favorite {
 		t.Errorf("second playlist = %+v, want favorite false", second)
@@ -911,18 +943,12 @@ func TestMusicLibraryServesSafeItemsAndPlayers(t *testing.T) {
 	// listing's metadata thumbnail through its preview route, an
 	// unreachable provider URL through the legacy double-encoded proxy
 	// form, and a directly loadable image travels as itself.
-	if want := fixture.server.URL + "/imageproxy/a1b2c3d4e5f6a7b8?size=256"; musicArtworkOf(full.Playlists, "library://playlist/5") != want {
-		t.Errorf("proxy-id artwork = %q, want the image proxy address %q", musicArtworkOf(full.Playlists, "library://playlist/5"), want)
-	}
-	if want := fixture.server.URL + "/image/playlist/6/preview"; musicArtworkOf(full.Playlists, "library://playlist/6") != want {
-		t.Errorf("summary thumbnail artwork = %q, want the preview route %q", musicArtworkOf(full.Playlists, "library://playlist/6"), want)
-	}
-	legacy := fixture.server.URL + "/imageproxy?path=" +
+	musicWantArtworkRelay(t, musicArtworkOf(full.Playlists, "library://playlist/5"), "/imageproxy/a1b2c3d4e5f6a7b8?size=256")
+	musicWantArtworkRelay(t, musicArtworkOf(full.Playlists, "library://playlist/6"), "/image/playlist/6/preview")
+	legacy := "/imageproxy?path=" +
 		url.QueryEscape(url.QueryEscape("https://art.example.test/cover/7.png?stamp=render7")) +
 		"&provider=qobuz&size=256"
-	if got := musicArtworkOf(full.Playlists, "library://playlist/7"); got != legacy {
-		t.Errorf("legacy proxy artwork = %q, want the double-encoded proxy address %q", got, legacy)
-	}
+	musicWantArtworkRelay(t, musicArtworkOf(full.Playlists, "library://playlist/7"), legacy)
 	if want := "https://art.example.test/artist/11.jpg"; musicArtworkOf(full.Artists, "library://artist/11") != want {
 		t.Errorf("directly loadable artwork = %q, want the upstream URL itself %q", musicArtworkOf(full.Artists, "library://artist/11"), want)
 	}

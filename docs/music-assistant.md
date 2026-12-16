@@ -5,12 +5,10 @@ now-playing bar on screen while someone browses. The FamOS server owns the Music
 Assistant address, its token and the list of speakers a family member may touch. The
 browser never calls Music Assistant's API: it names a library item and a speaker taken
 from the lists the server hands back, and the server sends every command upstream.
-The one exception is artwork images. The server rewrites root-relative artwork paths
-to the Music Assistant origin, and routes pictures that only Music Assistant can
-resolve through its unauthenticated image proxy, so a family screen does fetch those
-images directly from Music Assistant, and directly loadable provider artwork loads
-from third-party hosts; the credential-stripping artwork allowlist described below
-means those direct image loads carry nothing secret.
+The server relays configured Music Assistant artwork through FamOS so the public HTTPS
+site can display covers from a private HTTP installation. Public provider artwork can
+still load directly. FamOS artwork links are scoped to the household and the exact
+image resource; no Music Assistant connection token is sent to the browser.
 
 Every value below is a placeholder. Real tokens live in the database and in the
 deployment environment only, never in this file or in the repository.
@@ -57,7 +55,7 @@ access key never travels through the container environment. The `api` service in
 
 ## What the app may ask for
 
-Four endpoints, all under the authenticated router and behind the `music.view`
+The endpoints below are all under the authenticated router and behind the `music.view`
 permission, which every role - admin, parent, kid and kiosk - has by default, so the
 dock entry and the routes stay available to a signed-in family member and to a kiosk
 session alike. The two writes additionally require `music.control`: admin, parent and
@@ -71,6 +69,7 @@ unknown fields are rejected, so nothing extra can change what Music Assistant do
 | --- | --- | --- |
 | `GET /api/music/library` | `?section=&search=&limit=&offset=&favorites=&sort=` → `{playlists, albums, artists, players, totals}` | `music/playlists/library_items`, `music/albums/library_items`, `music/artists/library_items`, `music/{playlists,albums,artists}/count`, `players/all` |
 | `GET /api/music/now-playing` | `?player=` → `{playerId, playerName, track, artist, artwork, state, volume, available, elapsed, duration}` | `players/get`, `player_queues/get_active_queue` |
+| `GET /api/music/artwork` | Signed image link from the library or now-playing response | Configured Music Assistant image routes |
 | `POST /api/music/play` | `{uri, player}` | `player_queues/play_media` |
 | `POST /api/music/control` | `{action, player}` **or** `{volume, player}` | `player_queues/play` / `pause` / `stop` / `next` / `previous`, `players/cmd/volume_set` |
 
@@ -117,10 +116,9 @@ provider items) are listed because they carry no credentials, `javascript:` and 
 are dropped, and `/play` still accepts only `library://` so a provider item can be seen
 but never sent to `play_media`.
 
-Music opens to Playlists. On wide screens, the speaker picker sits in the top bar and
-other pages are reachable from the account menu; smaller screens retain the dock.
-Only the artwork grid scrolls inside the library panel. The footer and now-playing bar
-stay visible while browsing.
+Music opens to Playlists. The speaker picker sits in the top bar and the Home dock
+remains visible. The cover grid fits whole rows into the available space; use Previous
+and Next to browse rather than scrolling the grid.
 
 The page requests only the current collection (`section=playlists`, `albums`,
 `artists`, or `favorites`) and fetches `section=players` separately. Changing the
@@ -135,7 +133,7 @@ and the tab is visible. The bar renders only playback for the selected speaker.
 Progress is the queue's elapsed time over its track duration; streams without a
 known duration omit the progress bar.
 
-Browse pages hold 24 items (`MUSIC_PAGE_SIZE`). The arrows change the offset, and
+Browse page size follows the number of covers that fit. The arrows change the offset, and
 changing section, search, or sort returns the grid to the first page. The selected
 section's total determines whether there is another page. Searches and other
 responses without a total use a full page as the indication to offer a next page.
@@ -295,7 +293,7 @@ has:
       only the number on the screen: the speaker follows it down to 1 % and back to a comfortable listening level, playback keeps running through the change, and the readout keeps the value
       it was given on the next poll instead of snapping to something else.
 - [ ] Twelve poster columns fit the kiosk's width without the page itself scrolling, and
-      the now-playing bar stays put while covers move behind it.
+      all cards on each page are visible above the pager.
 
 ## When it does not work
 
