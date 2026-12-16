@@ -36,6 +36,16 @@ export const MUSIC_SEARCH_MAX_CHARS = 100;
  */
 export const MUSIC_PAGE_SIZE = 24;
 
+/** Fit full rows, allowing a slight cover-only reduction to avoid wasting an almost-full second row. */
+export function musicGridFit(height: number, cover: number, caption: number, gap: number) {
+  const rows = Math.max(1, Math.floor((height + gap) / (cover + caption + gap)));
+  const twoRowCover = Math.floor((height - gap) / 2 - caption);
+  if (rows === 1 && cover > 0 && twoRowCover >= cover * 0.85) {
+    return { rows: 2, coverCap: twoRowCover };
+  }
+  return { rows, coverCap: null };
+}
+
 /**
  * Favorites are fetched in their own request at the server's maximum page, so
  * a starred playlist, album or artist outside the first browse page still lands

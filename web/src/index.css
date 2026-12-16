@@ -1819,7 +1819,7 @@ button.horizon-select > span { display: block; overflow: hidden; text-overflow: 
   background: rgb(6 16 28 / 0.23);
 }
 .music-page-grid { row-gap: 1rem; column-gap: clamp(0.5rem, 0.85vw, 0.9rem); }
-.music-cover { width: min(100%, max(1px, calc(100cqh - 2.625rem - 2px))); }
+.music-cover { width: min(100%, max(1px, calc(100cqh - 2.625rem - 2px))); max-width: var(--music-cover-cap, none); }
 .music-cover[data-album="true"] { width: min(75%, max(1px, calc((100cqh - 2.625rem - 2px) * 0.75))); }
 .music-library-footer { min-height: calc(48px + 0.7rem + 1px); border-top: 1px solid #304361; }
 .music-pager-arrow { border-color: #6976bd; background-color: #253451; }
