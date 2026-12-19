@@ -44,6 +44,8 @@ export interface Profile {
   photos: Photo[];
 }
 export interface Settings {
+  mode: 'admin' | 'control' | 'view';
+  connected: boolean;
   url: string;
   profile: Profile | null;
   bindings: Record<string, string>;
@@ -86,8 +88,8 @@ export function validProfile(p: Profile) {
 const normalize = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 export function matchArea(name: string, areas: Area[], bindings: Settings['bindings']) {
   const key = 'area:' + name;
-  if (Object.hasOwn(bindings, key)) return areas.find((a) => a.id === bindings[key]);
-  const matches = areas.filter((a) => normalize(a.name) === normalize(name));
+  if (Object.hasOwn(bindings, key)) return areas.find((a) => !!a.id && a.id === bindings[key]);
+  const matches = areas.filter((a) => !!a.id && normalize(a.name) === normalize(name));
   return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -108,4 +110,32 @@ export function matchFixture(
     (d) => d.id.startsWith(f.domain + '.') && normalize(d.name).includes(normalize(f.name)),
   );
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+// A per-entity assignment takes precedence over the area registry. Keep the
+// original entity names for fixture matching even when the display name changes.
+export function roomInventory(names: string[], areas: Area[], bindings: Settings['bindings']) {
+  const rooms = names.map((name) => matchArea(name, areas, bindings));
+  const contents = rooms.map(() => new Map<string, Entity>());
+  for (const area of areas) {
+    for (const device of area.entities) {
+      if (bindings['hide:' + device.id] === '1') continue;
+      const target = bindings['room:' + device.id];
+      names.forEach((name, i) => {
+        if (target ? target === name : rooms[i]?.id === area.id) contents[i].set(device.id, device);
+      });
+    }
+  }
+  return rooms.map((room, i) =>
+    room || contents[i].size
+      ? { id: room?.id ?? '', name: names[i], entities: [...contents[i].values()] }
+      : undefined,
+  );
+}
+
+export function canControl(d: Entity, admin: boolean, settings: Settings) {
+  return (
+    (d.state === 'on' || d.state === 'off') &&
+    (admin || (settings.mode === 'control' && settings.bindings['admin:' + d.id] !== '1'))
+  );
 }

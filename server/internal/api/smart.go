@@ -3,14 +3,17 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -21,10 +24,11 @@ import (
 // The template is fixed server-side. Return only room controls and climate
 // readings, never HA's full state or an arbitrary user-supplied template.
 const areaTemplate = `[
-{%- for area in areas() -%}
-{"id":{{ area | to_json }},"name":{{ area_name(area) | to_json }},"entities":[
+{%- for area in (areas() | list) + [''] -%}
+{"id":{{ area | to_json }},"name":{{ (area_name(area) if area else "Unassigned") | to_json }},"entities":[
 {%- set ns = namespace(comma=false) -%}
-{%- for e in area_entities(area) -%}
+{%- set candidates = area_entities(area) if area else ((states.light | list + states.switch | list + states.fan | list + states.sensor | list) | map(attribute='entity_id') | list) -%}
+{%- for e in candidates if area or not area_id(e) -%}
 {%- set domain = e.split('.')[0] -%}
 {%- set kind = state_attr(e,'device_class') -%}
 {%- if (domain in ['light','switch','fan'] or (domain == 'sensor' and kind in ['temperature','humidity'])) and not is_hidden_entity(e) -%}
@@ -81,15 +85,55 @@ func (c smartConnection) post(ctx context.Context, path string, body any, out an
 	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
 }
 
+func smartRevision(mode, bindings, endpoint string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(mode+"\x00"+bindings+"\x00"+endpoint)))
+}
+
+// A short-lived snapshot shares discovery across wall displays. Serialize
+// discovery per household, never across households or across service calls.
+type areaCache struct {
+	sync.Mutex
+	expires    time.Time
+	areas      []smartArea
+	connection smartConnection
+}
+
+func (cache *areaCache) snapshot(ctx context.Context, c smartConnection) ([]smartArea, error) {
+	cache.Lock()
+	defer cache.Unlock()
+	if cache.connection == c && time.Now().Before(cache.expires) {
+		return cache.areas, nil
+	}
+	var result []smartArea
+	if err := c.post(ctx, "template", map[string]string{"template": areaTemplate}, &result); err != nil || result == nil {
+		return nil, errors.New("could not load areas")
+	}
+	cache.connection = c
+	cache.areas = result
+	cache.expires = time.Now().Add(4 * time.Second)
+	return result, nil
+}
+
 func smartRoutes(database *db.DB) func(chi.Router) {
+	var caches sync.Map
 	return func(r chi.Router) {
 		r.Use(func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				u := auth.UserFromContext(r.Context())
 				w.Header().Set("Cache-Control", "no-store")
-				if u == nil || u.Role != "admin" || u.SessionType != "user" || u.FamilyID == "" {
-					writeError(w, 403, "Admin login required")
+				admin := u != nil && u.Role == "admin" && u.SessionType == "user"
+				kiosk := u != nil && u.Role == "kiosk" && u.SessionType == "kiosk"
+				if (!admin && !kiosk) || u.FamilyID == "" {
+					writeError(w, 403, "Smart access denied")
 					return
+				}
+				if kiosk {
+					switch r.Method + " " + r.URL.Path {
+					case "GET /api/smart/access", "GET /api/smart/dashboard", "GET /api/smart/areas", "POST /api/smart/control":
+					default:
+						writeError(w, 403, "Admin login required")
+						return
+					}
 				}
 				if r.Method != "GET" && r.Method != "DELETE" && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 					writeError(w, 415, "JSON required")
@@ -100,33 +144,66 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 			})
 		})
 		handle := func(w http.ResponseWriter, r *http.Request) {
-			family := auth.UserFromContext(r.Context()).FamilyID
+			user := auth.UserFromContext(r.Context())
+			family := user.FamilyID
+			kiosk := user.Role == "kiosk"
+			var mode, rawBindings string
 			var c smartConnection
-			err := database.QueryRowContext(r.Context(), "SELECT base_url, token FROM smart_home WHERE family_id=?", family).Scan(&c.URL, &c.Token)
+			err := database.QueryRowContext(r.Context(), "SELECT base_url, token, kiosk_mode, bindings FROM smart_home WHERE family_id=?", family).Scan(&c.URL, &c.Token, &mode, &rawBindings)
 			fail := func() { writeError(w, 500, "Could not access Smart settings") }
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				fail()
 				return
 			}
+			if errors.Is(err, sql.ErrNoRows) {
+				mode = "control"
+				rawBindings = "{}"
+			}
+			if r.Method == "GET" && r.URL.Path == "/api/smart/access" {
+				writeJSON(w, 200, map[string]string{"mode": mode, "revision": smartRevision(mode, rawBindings, c.URL)})
+				return
+			}
+			if kiosk && (mode != "control" && (mode != "view" || r.Method != "GET")) {
+				writeError(w, 403, "Smart access restricted")
+				return
+			}
+			var bindings map[string]string
+			if json.Unmarshal([]byte(rawBindings), &bindings) != nil {
+				fail()
+				return
+			}
+			cached, _ := caches.LoadOrStore(family, &areaCache{})
+			cache := cached.(*areaCache)
 			save := func(query string, args ...any) {
 				if _, err := database.ExecContext(r.Context(), query, args...); err != nil {
 					fail()
 					return
 				}
+				caches.Delete(family)
 				writeJSON(w, 200, map[string]bool{"ok": true})
 			}
 			switch r.Method + " " + r.URL.Path {
-			case "GET /api/smart/settings":
-				var profile, bindings string
-				err = database.QueryRowContext(r.Context(), "SELECT profile, bindings FROM smart_home WHERE family_id=?", family).Scan(&profile, &bindings)
+			case "PUT /api/smart/access":
+				var req struct{ Mode string }
+				if readJSON(r, &req) != nil || (req.Mode != "admin" && req.Mode != "view" && req.Mode != "control") {
+					writeError(w, 400, "Invalid kiosk access")
+					return
+				}
+				save("INSERT INTO smart_home(family_id,kiosk_mode) VALUES(?,?) ON CONFLICT(family_id) DO UPDATE SET kiosk_mode=excluded.kiosk_mode", family, req.Mode)
+			case "GET /api/smart/settings", "GET /api/smart/dashboard":
+				var profile string
+				err = database.QueryRowContext(r.Context(), "SELECT profile FROM smart_home WHERE family_id=?", family).Scan(&profile)
 				if errors.Is(err, sql.ErrNoRows) {
 					profile = "null"
-					bindings = "{}"
 				} else if err != nil {
 					fail()
 					return
 				}
-				writeJSON(w, 200, map[string]any{"url": c.URL, "profile": json.RawMessage(profile), "bindings": json.RawMessage(bindings)})
+				endpoint := c.URL
+				if kiosk {
+					endpoint = ""
+				}
+				writeJSON(w, 200, map[string]any{"url": endpoint, "connected": c.Token != "", "mode": mode, "profile": json.RawMessage(profile), "bindings": bindings})
 			case "PUT /api/smart/profile":
 				var raw json.RawMessage
 				var profile struct {
@@ -138,7 +215,7 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 					writeError(w, 400, "Choose a valid Smart home file")
 					return
 				}
-				save("INSERT INTO smart_home(family_id,profile) VALUES(?,?) ON CONFLICT(family_id) DO UPDATE SET profile=excluded.profile,bindings='{}'", family, string(raw))
+				save("INSERT INTO smart_home(family_id,profile) VALUES(?,?) ON CONFLICT(family_id) DO UPDATE SET profile=excluded.profile", family, string(raw))
 			case "PUT /api/smart/bindings":
 				var binding map[string]string
 				if readJSON(r, &binding) != nil || binding == nil {
@@ -169,14 +246,30 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 					writeError(w, 409, "Connect Home Assistant first")
 					return
 				}
-				var areas []smartArea
-				if err := c.post(r.Context(), "template", map[string]string{"template": areaTemplate}, &areas); err != nil || areas == nil {
+				if r.Method == "PUT" {
+					cache = &areaCache{}
+				}
+				areas, loadErr := cache.snapshot(r.Context(), c)
+				if loadErr != nil {
 					writeError(w, 502, "Could not read Home Assistant areas. Check the server URL, token and template access.")
 					return
 				}
 				if r.Method == "PUT" {
 					save("INSERT INTO smart_home(family_id,base_url,token) VALUES(?,?,?) ON CONFLICT(family_id) DO UPDATE SET base_url=excluded.base_url,token=excluded.token,bindings=CASE WHEN base_url=excluded.base_url THEN bindings ELSE '{}' END", family, c.URL, c.Token)
 					return
+				}
+				if kiosk {
+					visible := make([]smartArea, len(areas))
+					for i, a := range areas {
+						visible[i] = a
+						visible[i].Entities = a.Entities[:0:0]
+						for _, e := range a.Entities {
+							if bindings["hide:"+e.ID] != "1" {
+								visible[i].Entities = append(visible[i].Entities, e)
+							}
+						}
+					}
+					areas = visible
 				}
 				writeJSON(w, 200, areas)
 			case "POST /api/smart/control":
@@ -188,6 +281,29 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 					writeError(w, 400, "Invalid device command")
 					return
 				}
+				if bindings["hide:"+cmd.ID] == "1" || (kiosk && bindings["admin:"+cmd.ID] == "1") {
+					writeError(w, 403, "Device access denied")
+					return
+				}
+				if kiosk {
+					areas, err := cache.snapshot(r.Context(), c)
+					if err != nil {
+						writeError(w, 502, "Could not verify device")
+						return
+					}
+					found := false
+					for _, a := range areas {
+						for _, e := range a.Entities {
+							if e.ID == cmd.ID && (e.State == "on" || e.State == "off") && (a.ID != "" || bindings["room:"+e.ID] != "") {
+								found = true
+							}
+						}
+					}
+					if !found {
+						writeError(w, 403, "Device not available")
+						return
+					}
+				}
 				domain, _, _ := strings.Cut(cmd.ID, ".")
 				action := "turn_off"
 				if *cmd.On {
@@ -197,9 +313,13 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 					writeError(w, 502, "Home Assistant could not update the device")
 					return
 				}
+				caches.Delete(family)
 				writeJSON(w, 200, map[string]bool{"ok": true})
 			}
 		}
+		r.Get("/access", handle)
+		r.Put("/access", handle)
+		r.Get("/dashboard", handle)
 		r.Get("/settings", handle)
 		r.Put("/profile", handle)
 		r.Put("/bindings", handle)

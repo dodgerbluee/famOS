@@ -1,3 +1,4 @@
+import { useSmartAccess } from './components/smart/useSmartAccess';
 import { refreshParticipation } from './lib/participation';
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
@@ -18,7 +19,9 @@ const Smart = lazy(() => import('./pages/Smart'));
 
 function SmartRoute() {
   const { user } = useAuth();
-  return user?.role === 'admin' && user.sessionType === 'user' ? <Smart key={user.familyId} /> : <Navigate to="/" replace />;
+  const { allowed, loading, revision } = useSmartAccess();
+  if (loading) return <RouteFallback />;
+  return allowed ? <Smart key={user?.sessionId + ':' + revision} /> : <Navigate to="/" replace />;
 }
 
 const Cameras = lazy(() => import('./pages/Cameras').then((m) => ({ default: m.Cameras })));
