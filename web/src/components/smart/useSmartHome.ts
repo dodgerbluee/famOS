@@ -21,6 +21,7 @@ export function useSmartHome(editing: boolean) {
   const loadedAt = useRef(cached?.at ?? 0);
   const [settings, setSettings] = useState(cached?.settings);
   const [areas, setAreas] = useState<Area[]>(cached?.areas ?? []);
+  const [synced, setSynced] = useState(false);
   const [error, setError] = useState('');
   const [commandError, setCommandError] = useState('');
   const [pending, setPending] = useState<Record<string, boolean>>({});
@@ -33,6 +34,7 @@ export function useSmartHome(editing: boolean) {
       const result = await api.get<Area[]>('/api/smart/areas');
       if (id !== version.current) return;
       setAreas(result);
+      setSynced(true);
       setError('');
     } catch (e) {
       if (id === version.current) setError((e as Error).message);
@@ -122,6 +124,7 @@ export function useSmartHome(editing: boolean) {
     : areas;
   return {
     settings,
+    live: synced && !error && settings?.connected,
     areas: displayed,
     admin,
     load,

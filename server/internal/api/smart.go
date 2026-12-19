@@ -21,19 +21,26 @@ import (
 	"github.com/sandershome/server/internal/db"
 )
 
-// The template is fixed server-side. Return only room controls and climate
+// The template is fixed server-side. Return only room controls and selected
 // readings, never HA's full state or an arbitrary user-supplied template.
 const areaTemplate = `[
+{%- set wall = integration_entities('tesla_wall_connector') -%}
+{%- set cars = (integration_entities('tesla_fleet') | list) + (integration_entities('tesla_custom') | list) + (integration_entities('tesla') | list) -%}
 {%- for area in (areas() | list) + [''] -%}
 {"id":{{ area | to_json }},"name":{{ (area_name(area) if area else "Unassigned") | to_json }},"entities":[
 {%- set ns = namespace(comma=false) -%}
-{%- set candidates = area_entities(area) if area else ((states.light | list + states.switch | list + states.fan | list + states.sensor | list) | map(attribute='entity_id') | list) -%}
+{%- set candidates = area_entities(area) if area else ((states.light | list + states.switch | list + states.fan | list + states.sensor | list + states.binary_sensor | list + states.device_tracker | list) | map(attribute='entity_id') | list) -%}
 {%- for e in candidates if area or not area_id(e) -%}
 {%- set domain = e.split('.')[0] -%}
 {%- set kind = state_attr(e,'device_class') -%}
-{%- if (domain in ['light','switch','fan'] or (domain == 'sensor' and kind in ['temperature','humidity'])) and not is_hidden_entity(e) -%}
+{%- set label = state_attr(e,'friendly_name') or e -%}
+{%- set text = (e ~ ' ' ~ label) | lower | replace('_',' ') -%}
+{%- set connector = domain in ['sensor','binary_sensor'] and (e in wall or 'wall connector' in text) and (kind == 'energy' or 'energy' in text or 'status' in text or 'vehicle connected' in text) -%}
+{%- set tracker = domain == 'device_tracker' -%}
+{%- set tesla = tracker and (e in cars or 'tesla' in text or 'model y' in text) -%}
+{%- if (connector or tracker or domain in ['light','switch','fan'] or (domain == 'sensor' and kind in ['temperature','humidity'])) and not is_hidden_entity(e) -%}
 {% if ns.comma %},{% endif %}{% set ns.comma = true %}
-{{ dict(id=e,name=state_attr(e,'friendly_name') or e,state=states(e),kind=kind or '',unit=state_attr(e,'unit_of_measurement') or '') | to_json }}
+{{ dict(id=e,name=label,state=(('home' if is_state(e,'home') else 'away') if tracker else states(e)),kind=('tesla_tracker' if tesla else 'wall_connector' if connector else kind or ''),unit=state_attr(e,'unit_of_measurement') or '') | to_json }}
 {%- endif -%}
 {%- endfor -%}
 ]}{% if not loop.last %},{% endif %}
@@ -264,6 +271,13 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 						visible[i] = a
 						visible[i].Entities = a.Entities[:0:0]
 						for _, e := range a.Entities {
+							// Only the chosen vehicle (or automatic Tesla candidates) belongs on shared screens.
+							if strings.HasPrefix(e.ID, "device_tracker.") {
+								chosen := bindings["tesla:tracker"]
+								if (chosen != "" && chosen != e.ID) || (chosen == "" && e.Kind != "tesla_tracker") {
+									continue
+								}
+							}
 							if bindings["hide:"+e.ID] != "1" {
 								visible[i].Entities = append(visible[i].Entities, e)
 							}

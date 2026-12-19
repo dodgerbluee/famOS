@@ -28,11 +28,13 @@ function paintColor(ctx: CanvasRenderingContext2D, fill: string, path: string) {
 // Profiles contain geometry and colors only. Never insert uploaded markup into the DOM.
 export function Floor({
   view,
+  home,
   active,
   lights,
   select,
 }: {
   view: View;
+  home: boolean;
   active: number;
   lights: boolean[];
   select: (id: number) => void;
@@ -63,11 +65,13 @@ export function Floor({
       ctx.setTransform(el.width / w, 0, 0, el.height / h, (-x * el.width) / w, (-y * el.height) / h);
       for (const { id, path, source, fill, kind, stroke, weight } of shapes) {
         if (kind === 'model-y') {
-          if (vehicle.naturalWidth) {
+          if (home && vehicle.naturalWidth) {
             const [cx, cy] = source.slice(1).split(',').map(Number);
             ctx.save();
             ctx.translate(cx, cy);
-            ctx.rotate(((view.portrait ? 53 : -14) * Math.PI) / 180);
+            // Align the wheelbase with the garage depth while keeping the sides upright.
+            if (view.portrait) ctx.rotate((50.5 * Math.PI) / 180);
+            else ctx.transform(1, -0.26, 0, 1, 0, 0);
             ctx.shadowColor = '#08070990';
             ctx.shadowBlur = 5;
             ctx.shadowOffsetY = 4;
@@ -102,7 +106,7 @@ export function Floor({
       observer.disconnect();
       vehicle.removeEventListener('load', paint);
     };
-  }, [active, shapes, lit, view.flat, view.portrait, w, h, x, y]);
+  }, [home, active, shapes, lit, view.flat, view.portrait, w, h, x, y]);
 
   return (
     <canvas

@@ -11,6 +11,8 @@ import {
   type Settings,
 } from './model';
 
+import { isTelemetry, sources, teslaData } from './tesla';
+
 type Choice = { value: string; label: string };
 function Choose({
   title,
@@ -142,16 +144,19 @@ export function SmartSettings({
       if (url.replace(/\/+$/, '') !== settings.url) setBindings({});
     }, 'Home Assistant connected.');
   }
+  const tesla = teslaData(areas, bindings);
   const sourceRooms = new Map(
     areas.map((a) => [a.id, names.filter((name) => matchArea(name, areas, bindings)?.id === a.id)]),
   );
   const all = areas.flatMap((a) =>
-    a.entities.map((d) => ({
-      d,
-      area: a,
-      room: bindings['room:' + d.id] || sourceRooms.get(a.id)?.[0],
-      hidden: bindings['hide:' + d.id] === '1',
-    })),
+    a.entities
+      .filter((d) => !isTelemetry(d))
+      .map((d) => ({
+        d,
+        area: a,
+        room: bindings['room:' + d.id] || sourceRooms.get(a.id)?.[0],
+        hidden: bindings['hide:' + d.id] === '1',
+      })),
   );
   const devices = all.filter(({ d, area, room, hidden }) => {
     if (
@@ -292,6 +297,35 @@ export function SmartSettings({
           )}
           {tab === 'Rooms' && (
             <>
+              {names.some((n) => n.toLowerCase() === 'garage') &&
+                'garage tesla wall connector vehicle location energy'.includes(query.toLowerCase()) && (
+                  <details className="smart-tesla-settings">
+                    <summary>Garage · Tesla Wall Connector &amp; location</summary>
+                    <p>
+                      The floor plan shows the car only when its location reports Home. Choose a source if
+                      automatic matching is ambiguous.
+                    </p>
+                    {(Object.keys(sources) as (keyof typeof sources)[]).map((k) => {
+                      const key = 'tesla:' + k;
+                      return (
+                        <div key={k} className="device-config config-row room-config">
+                          <strong>{sources[k]}</strong>
+                          <Choose
+                            title={'Select ' + sources[k]}
+                            value={bindings[key] ?? ''}
+                            choices={[
+                              { value: '', label: 'Auto · ' + (tesla.match(k)?.name ?? 'No unique match') },
+                              { value: 'disabled', label: 'Off' },
+                              ...tesla.options[k].map((e) => ({ value: e.id, label: e.name + ' · ' + e.id })),
+                            ]}
+                            onChange={(v) => update(key, v || undefined)}
+                          />
+                        </div>
+                      );
+                    })}
+                  </details>
+                )}
+
               <div className="smart-caption">
                 <span>Floor plan</span>
                 <span>Home Assistant area</span>

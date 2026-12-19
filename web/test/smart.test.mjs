@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { matchArea, controls, matchFixture, roomInventory, canControl } from '../src/components/smart/model.ts';
+import {
+  matchArea,
+  controls,
+  matchFixture,
+  roomInventory,
+  canControl,
+} from '../src/components/smart/model.ts';
 
 const room = {
   id: 'den',
@@ -52,4 +58,48 @@ test('unlinking an area never assigns all unplaced devices to it', () => {
   const bindings = { 'area:Den': '', 'room:fan.den': 'Den' };
   assert.equal(matchArea('Den', [unassigned], bindings), undefined);
   assert.deepEqual(controls(roomInventory(['Den'], [unassigned], bindings)[0]), [room.entities[2]]);
+});
+
+import { teslaData } from '../src/components/smart/tesla.ts';
+
+test('Wall Connector distinguishes unplugged, connected, charging and finished with independent energy units', () => {
+  const status = {
+    id: 'sensor.wall_connector_status',
+    name: 'Status',
+    kind: 'wall_connector',
+    state: 'not_connected',
+    unit: '',
+  };
+  const entities = [
+    status,
+    { ...status, id: 'sensor.wall_connector_session_energy', state: '1250', unit: 'Wh' },
+    { ...status, id: 'sensor.wall_connector_energy', state: '42', unit: 'kWh' },
+  ];
+  const read = () => teslaData([{ id: '', entities }], {});
+  assert.equal(read().status, 'Vehicle not connected');
+  assert.equal(read().label, 'Not charging');
+  assert.equal(read().session, (1.25).toLocaleString() + ' kWh');
+  assert.equal(read().lifetime, '42 kWh');
+  for (const state of ['connected', 'charging_finished', 'unavailable', 'charging', 'charging_reduced']) {
+    status.state = state;
+    assert.equal(read().charging, ['charging', 'charging_reduced'].includes(state));
+    assert.equal(read().home, false);
+  }
+  entities[1].state = 'unavailable';
+  assert.equal(read().session, '—');
+});
+
+test('only an explicit Home from a single matching vehicle places the car on the plan', () => {
+  const car = { id: 'device_tracker.model_y', kind: 'tesla_tracker', name: 'Vehicle', state: 'Home' };
+  const entities = [car];
+  const read = (b = {}) => teslaData([{ entities }], b).home;
+  assert.equal(read(), true);
+  for (const state of ['not_home', 'unavailable', 'unknown', 'work', 'away']) {
+    car.state = state;
+    assert.equal(read(), false);
+  }
+  entities.push({ ...car, id: 'device_tracker.another', state: 'home' });
+  assert.equal(read(), false);
+  assert.equal(read({ 'tesla:tracker': 'device_tracker.another' }), true);
+  assert.equal(read({ 'tesla:tracker': 'device_tracker.missing' }), false);
 });

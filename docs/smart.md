@@ -13,3 +13,9 @@ Kiosks can view and control devices by default. In **Settings → Access**, admi
 Smart refreshes visible device states every ten seconds and after each command. It uses [area membership](https://www.home-assistant.io/template-functions/area_entities/) for lights, fans, switches, temperature and humidity. Hidden entities are excluded. **Room off** turns off every active light, fan and switch you can control in that room, including switched outlets.
 
 The server stores the connection token in the family-scoped SQLite record in plaintext. Protect the database and backups. The token is never returned by the settings API. Disconnect clears the stored token and mappings while keeping the private floor plan. Revoke the token in Home Assistant to invalidate it there.
+
+### Tesla in the garage
+
+Smart looks for a Tesla vehicle tracker and Tesla Wall Connector sensors. The first-floor Model Y appears only when the selected tracker reports Home and Smart has synced. The garage photograph stays unchanged. Under **Settings → Rooms → Garage · Tesla Wall Connector & location**, select specific entities if the automatic choices are ambiguous. Tracker readings are limited to home or away. No coordinates are needed.
+
+The garage card uses charger status to distinguish active charging from a plugged-in vehicle. A disconnected cable takes precedence. Session and lifetime energy appear in kWh when the source reports Wh, kWh or MWh. A dash means that reading is unavailable. These readings are independent of room switches.

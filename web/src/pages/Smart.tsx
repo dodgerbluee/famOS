@@ -4,6 +4,7 @@ import { SmartSettings } from '../components/smart/SmartSettings';
 import { RoomPicker } from '../components/smart/RoomPicker';
 import { useSmartHome } from '../components/smart/useSmartHome';
 import { controls, matchFixture, roomInventory, canControl, type Entity } from '../components/smart/model';
+import { teslaData } from '../components/smart/tesla';
 import './Smart.css';
 
 const isOn = (d?: Entity) => d?.state === 'on';
@@ -12,8 +13,19 @@ export default function Smart() {
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const { settings, areas, admin, load, refresh, toggle, pending, error, commandError, setCommandError } =
-    useSmartHome(editing);
+  const {
+    settings,
+    live,
+    areas,
+    admin,
+    load,
+    refresh,
+    toggle,
+    pending,
+    error,
+    commandError,
+    setCommandError,
+  } = useSmartHome(editing);
   const [level, setLevel] = useState(0);
   const [room, setRoom] = useState(0);
   const [flat, setFlat] = useState(false);
@@ -55,6 +67,8 @@ export default function Smart() {
     profile?.views.find((v) => v.level === level && v.flat === flat && v.portrait === portrait) ??
     profile?.views.find((v) => v.level === level && v.flat === flat);
   const roomName = names[room];
+  const tesla = teslaData(live ? areas : [], bindings);
+  const showConnector = roomName?.toLowerCase() === 'garage' && tesla.visible;
   const fixtures =
     photo?.devices?.map((f) => ({ ...f, entity: matchFixture(f, names[room], current, bindings) })) ?? [];
   function select(i: number) {
@@ -88,7 +102,13 @@ export default function Smart() {
         </div>
         {profile && (
           <nav>
-            {['First floor', 'Second floor', 'Exterior'].map((label, i) => (
+            {(
+              [
+                ['Exterior', 2],
+                ['First floor', 0],
+                ['Second floor', 1],
+              ] as const
+            ).map(([label, i]) => (
               <button key={label} aria-pressed={level === i} onClick={() => changeFloor(i)}>
                 {label}
               </button>
@@ -168,12 +188,14 @@ export default function Smart() {
                     ))}
                 </>
               ) : (
-                view && <Floor view={view} active={room} lights={lights} select={select} />
+                view && <Floor home={tesla.home} view={view} active={room} lights={lights} select={select} />
               )}
               {(labels || photo) &&
                 pins.map((p) => {
                   const readings = matches[p.id]?.entities
-                    .filter((d) => d.id.startsWith('sensor.') && Number.isFinite(Number(d.state)))
+                    .filter(
+                      (d) => ['temperature', 'humidity'].includes(d.kind) && Number.isFinite(Number(d.state)),
+                    )
                     .slice(0, 2);
                   return (
                     <button
@@ -267,7 +289,24 @@ export default function Smart() {
               </small>
             </div>
             <div className="smart-devices">
-              {!devices.length && (
+              {showConnector && (
+                <section className="smart-charger" aria-label="Tesla Wall Connector" aria-live="polite">
+                  <strong>Tesla Wall Connector</strong>
+                  <div data-charging={tesla.charging}>{tesla.label}</div>
+                  <small>{tesla.status}</small>
+                  <dl>
+                    <div>
+                      <dt>Session energy</dt>
+                      <dd>{tesla.session}</dd>
+                    </div>
+                    <div>
+                      <dt>Lifetime energy</dt>
+                      <dd>{tesla.lifetime}</dd>
+                    </div>
+                  </dl>
+                </section>
+              )}
+              {!devices.length && !showConnector && (
                 <div className="smart-empty">
                   <p>{current ? 'No visible devices' : 'No linked area'}</p>
                   {admin && <button onClick={() => setEditing(true)}>Assign devices</button>}
