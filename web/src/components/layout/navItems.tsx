@@ -46,6 +46,12 @@ export const navItems: NavItem[] = [
     )),
   },
   {
+    to: '/smart', label: 'Smart', permission: 'smart.admin',
+    icon: (active) => strokeIcon(active, (
+      <path d="M3 11 12 3l9 8v10H3zM8 13q4-4 8 0m-6 2.5q2-2 4 0M12 18h.01" />
+    )),
+  },
+  {
     to: '/tasks', label: 'Tasks', permission: 'tasks.view',
     icon: (active) => strokeIcon(active, (
       <>

@@ -18,11 +18,15 @@ function DockLink({ item, onClick }: { item: typeof navItems[number]; onClick?: 
 }
 
 export function NavBar() {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const { pathname } = useLocation();
   const dock = useRef<HTMLElement>(null);
   const [pagesOpen, setPagesOpen] = useState(false);
-  const visible = navItems.filter(item => hasPermission(item.permission));
+  const visible = navItems.filter(item =>
+    item.permission === 'smart.admin'
+      ? user?.role === 'admin' && user.sessionType === 'user'
+      : hasPermission(item.permission)
+  );
   const primary = visible.slice(0, 4);
   const morePages = visible.slice(4);
   const activePage = morePages.find(item => pathname === item.to || pathname.startsWith(item.to + '/'));
