@@ -14,6 +14,7 @@ export default function Smart() {
   const [chargerOpen, setChargerOpen] = useState(true);
   const [decorations, setDecorations] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState(false);
+  const [setupRoom, setSetupRoom] = useState<string>();
   const [picking, setPicking] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const {
@@ -232,7 +233,7 @@ export default function Smart() {
                     </div>
                   )}
                   {fixtures
-                    .filter((f) => f.entity || (!bindings[roomName + '/' + f.name] && admin))
+                    .filter((f) => f.entity || (admin && bindings[roomName + '/' + f.name] !== ''))
                     .map((f) => (
                       <div key={f.name}>
                         {isOn(f.entity) && <img className="smart-effect" src={f.overlay} alt="" />}
@@ -243,11 +244,14 @@ export default function Smart() {
                           disabled={
                             f.entity ? !allowed(f.entity) || Object.hasOwn(pending, f.entity.id) : !admin
                           }
-                          onClick={() =>
-                            f.entity && allowed(f.entity)
-                              ? void toggle([f.entity], !isOn(f.entity))
-                              : setEditing(true)
-                          }
+                          onClick={() => {
+                            if (f.entity) {
+                              if (allowed(f.entity)) void toggle([f.entity], !isOn(f.entity));
+                            } else {
+                              setSetupRoom(roomName);
+                              setEditing(true);
+                            }
+                          }}
                         >
                           {f.name} · {f.entity ? f.entity.state : admin ? 'Set up' : 'Unlinked'}
                         </button>
@@ -485,7 +489,16 @@ export default function Smart() {
         />
       )}
       {editing && admin && (
-        <SmartSettings settings={settings} areas={areas} close={() => setEditing(false)} reload={load} />
+        <SmartSettings
+          initialRoom={setupRoom}
+          settings={settings}
+          areas={areas}
+          close={() => {
+            setEditing(false);
+            setSetupRoom(undefined);
+          }}
+          reload={load}
+        />
       )}
     </section>
   );
