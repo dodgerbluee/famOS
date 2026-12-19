@@ -103,3 +103,27 @@ test('only an explicit Home from a single matching vehicle places the car on the
   assert.equal(read({ 'tesla:tracker': 'device_tracker.another' }), true);
   assert.equal(read({ 'tesla:tracker': 'device_tracker.missing' }), false);
 });
+
+import { christmasEnabled, christmasSource } from '../src/components/smart/christmas.ts';
+
+test('Christmas controls are optional, with separate exterior and room assignments', () => {
+  const blank = { photos: [] };
+  const styled = { photos: [{ christmasPaths: ['M0 1L2 3'] }] };
+  assert.equal(christmasEnabled(blank, {}), false);
+  assert.equal(christmasEnabled(styled, {}), true);
+  assert.equal(christmasEnabled(styled, { 'christmas:enabled': '0' }), false);
+  const bindings = { 'christmas:front': 'light.desk', 'christmas:room:Hall': 'light.desk' };
+  const lookup = (name) => christmasSource(name, [room, undefined], ['Den', 'Hall'], bindings);
+  assert.equal(lookup(undefined).entity.id, 'light.desk');
+  assert.equal(lookup('Hall').entity, undefined);
+  assert.equal(lookup('Den').entity, undefined);
+  assert.deepEqual(
+    lookup('Den').options.map((d) => d.id),
+    ['light.desk'],
+  );
+  assert.equal(
+    christmasSource(undefined, roomInventory(['Den'], [room], { 'hide:light.desk': '1' }), ['Den'], bindings)
+      .entity,
+    undefined,
+  );
+});

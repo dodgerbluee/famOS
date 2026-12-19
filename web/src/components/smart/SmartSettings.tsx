@@ -1,3 +1,4 @@
+import { christmasEnabled, christmasSource } from './christmas';
 import { useState, type FormEvent } from 'react';
 import { Dialog } from '../ui/Dialog';
 import { api } from '../../api/client';
@@ -297,6 +298,52 @@ export function SmartSettings({
           )}
           {tab === 'Rooms' && (
             <>
+              {profile && (
+                <details className="smart-tesla-settings">
+                  <summary>Christmas lights</summary>
+                  <p>
+                    Use visual switches on this screen, or link each display to a light or switch. Hiding the
+                    displays leaves physical lights unchanged.
+                  </p>
+                  <label className="smart-check">
+                    <input
+                      type="checkbox"
+                      checked={christmasEnabled(profile, bindings)}
+                      onChange={(e) => update('christmas:enabled', e.target.checked ? '1' : '0')}
+                    />{' '}
+                    Show Christmas controls
+                  </label>
+                  {christmasEnabled(profile, bindings) &&
+                    [undefined, ...names].map((name) => {
+                      const { key, id, options } = christmasSource(name, mapped, names, bindings);
+                      const label = name ?? 'Front exterior';
+                      if (name === undefined && !profile.photos.some((p) => p.room == null)) return null;
+                      if (
+                        !label.toLowerCase().includes(query.toLowerCase()) &&
+                        !'christmas lights'.includes(query.toLowerCase())
+                      )
+                        return null;
+                      return (
+                        <div className="device-config config-row room-config" key={key}>
+                          <span>{label}</span>
+                          <Choose
+                            title={'Christmas lights · ' + label}
+                            value={id ?? ''}
+                            choices={[
+                              { value: '', label: 'Visual only' },
+                              { value: 'hidden', label: 'Hide' },
+                              ...options.map((d) => ({
+                                value: d.id,
+                                label: (bindings['label:' + d.id] || d.name) + ' · ' + d.id,
+                              })),
+                            ]}
+                            onChange={(v) => update(key, v || undefined)}
+                          />
+                        </div>
+                      );
+                    })}
+                </details>
+              )}
               {names.some((n) => n.toLowerCase() === 'garage') &&
                 'garage tesla wall connector vehicle location energy'.includes(query.toLowerCase()) && (
                   <details className="smart-tesla-settings">

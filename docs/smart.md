@@ -19,3 +19,11 @@ The server stores the connection token in the family-scoped SQLite record in pla
 Smart looks for a Tesla vehicle tracker and Tesla Wall Connector sensors. The first-floor Model Y appears only when the selected tracker reports Home and Smart has synced. The garage photograph stays unchanged. Under **Settings → Rooms → Garage · Tesla Wall Connector & location**, select specific entities if the automatic choices are ambiguous. Tracker readings are limited to home or away. No coordinates are needed.
 
 The garage card uses charger status to distinguish active charging from a plugged-in vehicle. A disconnected cable takes precedence. Session and lifetime energy appear in kWh when the source reports Wh, kWh or MWh. A dash means that reading is unavailable. These readings are independent of room switches.
+
+### Seasonal lighting
+
+Open **Settings → Rooms → Christmas lights** to show or hide the seasonal switches. Profiles with custom photo paths offer the controls automatically. Each switch starts off in visual mode. Visual changes last until you leave Smart. Assign a visible light or switch to use its live state and normal device permissions instead. Exterior can use any mapped room’s lighting. Each room can use its own. Hiding a seasonal control leaves the physical device unchanged.
+
+The optional photo field `christmasPaths` takes an array of SVG path strings on a 700 × 394 coordinate grid. It traces bulbs along architectural details. Photos without paths use a simple strand, and floor views outline the selected rooms.
+
+The garage photo shows live Wall Connector readings at the charger. Tap the lightning bolt to collapse or reopen the card.

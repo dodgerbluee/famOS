@@ -1,4 +1,5 @@
 import { useCallback, useState, useEffect } from 'react';
+import { christmasEnabled, christmasSource } from '../components/smart/christmas';
 import { Floor } from '../components/smart/Floor';
 import { SmartSettings } from '../components/smart/SmartSettings';
 import { RoomPicker } from '../components/smart/RoomPicker';
@@ -10,6 +11,8 @@ import './Smart.css';
 const isOn = (d?: Entity) => d?.state === 'on';
 
 export default function Smart() {
+  const [chargerOpen, setChargerOpen] = useState(true);
+  const [decorations, setDecorations] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
   const [drawer, setDrawer] = useState(false);
@@ -67,8 +70,37 @@ export default function Smart() {
     profile?.views.find((v) => v.level === level && v.flat === flat && v.portrait === portrait) ??
     profile?.views.find((v) => v.level === level && v.flat === flat);
   const roomName = names[room];
+  const seasonal = christmasEnabled(profile, bindings);
+  const front = level === 2 && !detail;
+  const seasonalSource = (name?: string) => christmasSource(name, matches, names, bindings);
+  const source = seasonalSource(front ? undefined : roomName);
+  const showChristmas = seasonal && source.id !== 'hidden';
+  function illuminated(s: ReturnType<typeof seasonalSource>) {
+    return s.id ? isOn(s.entity) : !!decorations[s.key];
+  }
+  const holiday = seasonal ? names.map((n) => (illuminated(seasonalSource(n)) ? '1' : '0')).join('') : '';
+  const linked = source.entity;
+  const christmasOn = illuminated(source);
+  const christmasTitle = front ? 'Front Christmas lights' : 'Christmas lights';
   const tesla = teslaData(live ? areas : [], bindings);
   const showConnector = roomName?.toLowerCase() === 'garage' && tesla.visible;
+  const charger = (
+    <section className="smart-charger" aria-label="Tesla Wall Connector" aria-live="polite">
+      <strong>Tesla Wall Connector</strong>
+      <div data-charging={tesla.charging}>{tesla.label}</div>
+      <small>{tesla.status}</small>
+      <dl>
+        <div>
+          <dt>Session energy</dt>
+          <dd>{tesla.session}</dd>
+        </div>
+        <div>
+          <dt>Lifetime energy</dt>
+          <dd>{tesla.lifetime}</dd>
+        </div>
+      </dl>
+    </section>
+  );
   const fixtures =
     photo?.devices?.map((f) => ({ ...f, entity: matchFixture(f, names[room], current, bindings) })) ?? [];
   function select(i: number) {
@@ -164,6 +196,41 @@ export default function Smart() {
                         : ''
                     }
                   />
+                  {showChristmas && christmasOn && (
+                    <svg
+                      aria-hidden="true"
+                      className="smart-garland"
+                      viewBox="0 0 700 394"
+                      preserveAspectRatio="none"
+                    >
+                      {(photo.christmasPaths?.length
+                        ? photo.christmasPaths
+                        : ['M8 12 Q92 58 178 12 Q263 58 350 12 Q436 58 522 12 Q607 58 692 12']
+                      ).map((path, i) => (
+                        <path d={path} key={i} />
+                      ))}
+                    </svg>
+                  )}
+                  {showConnector && detail && (
+                    <div className="smart-wall">
+                      {chargerOpen && charger}
+                      <button
+                        aria-label="Wall Connector details"
+                        aria-expanded={chargerOpen}
+                        onClick={() => setChargerOpen(!chargerOpen)}
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          width="18"
+                          height="18"
+                          fill="currentColor"
+                          aria-hidden="true"
+                        >
+                          <path d="M14 1 4 14h7l-1 9 10-14h-7Z" />
+                        </svg>
+                      </button>
+                    </div>
+                  )}
                   {fixtures
                     .filter((f) => f.entity || (!bindings[roomName + '/' + f.name] && admin))
                     .map((f) => (
@@ -188,7 +255,16 @@ export default function Smart() {
                     ))}
                 </>
               ) : (
-                view && <Floor home={tesla.home} view={view} active={room} lights={lights} select={select} />
+                view && (
+                  <Floor
+                    holiday={holiday}
+                    home={tesla.home}
+                    view={view}
+                    active={room}
+                    lights={lights}
+                    select={select}
+                  />
+                )
               )}
               {(labels || photo) &&
                 pins.map((p) => {
@@ -289,73 +365,100 @@ export default function Smart() {
               </small>
             </div>
             <div className="smart-devices">
-              {showConnector && (
-                <section className="smart-charger" aria-label="Tesla Wall Connector" aria-live="polite">
-                  <strong>Tesla Wall Connector</strong>
-                  <div data-charging={tesla.charging}>{tesla.label}</div>
-                  <small>{tesla.status}</small>
-                  <dl>
-                    <div>
-                      <dt>Session energy</dt>
-                      <dd>{tesla.session}</dd>
-                    </div>
-                    <div>
-                      <dt>Lifetime energy</dt>
-                      <dd>{tesla.lifetime}</dd>
-                    </div>
-                  </dl>
-                </section>
+              {showChristmas && (
+                <button
+                  role="switch"
+                  aria-label={christmasTitle}
+                  aria-checked={christmasOn}
+                  disabled={
+                    readOnly ||
+                    (!!source.id && (!linked || !allowed(linked) || Object.hasOwn(pending, linked.id)))
+                  }
+                  onClick={() => {
+                    if (linked) void toggle([linked], !christmasOn);
+                    else if (!source.id)
+                      setDecorations((prev) => ({ ...prev, [source.key]: !prev[source.key] }));
+                  }}
+                >
+                  <span className="smart-icon">
+                    <svg
+                      width="23"
+                      height="23"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinejoin="round"
+                      viewBox="0 0 24 24"
+                    >
+                      <path d="M12 2 5 11h3l-5 8h18l-5-8h3ZM12 19v4" />
+                    </svg>
+                  </span>
+                  <span>
+                    {christmasTitle}
+                    <small>
+                      {linked
+                        ? bindings['label:' + linked.id] || linked.name
+                        : source.id
+                          ? 'Unavailable'
+                          : 'Visual only'}
+                    </small>
+                  </span>
+                  <i />
+                </button>
               )}
-              {!devices.length && !showConnector && (
+              {showConnector && !profile?.photos.some((p) => p.room === room) && charger}
+              {!devices.length && !showChristmas && !showConnector && (
                 <div className="smart-empty">
                   <p>{current ? 'No visible devices' : 'No linked area'}</p>
                   {admin && <button onClick={() => setEditing(true)}>Assign devices</button>}
                 </div>
               )}
-              {devices.map((d) => {
-                const domain = d.id.split('.')[0];
-                const label = bindings['label:' + d.id] || d.name;
-                const locked = !admin && bindings['admin:' + d.id] === '1';
-                return (
-                  <button
-                    key={d.id}
-                    role="switch"
-                    aria-label={label}
-                    aria-checked={isOn(d)}
-                    aria-busy={Object.hasOwn(pending, d.id)}
-                    disabled={!allowed(d) || Object.hasOwn(pending, d.id)}
-                    onClick={() => void toggle([d], !isOn(d))}
-                  >
-                    <span className="smart-icon">
-                      <svg
-                        width="22"
-                        height="22"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.65"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path
-                          d={
-                            domain === 'light'
-                              ? 'M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zM10 21h4'
-                              : domain === 'fan'
-                                ? 'M12 10C4-1 19 0 14 10M14 12c12-7 9 8 0 2M12 14C18 26 3 23 10 14M10 12C-2 18 1 3 10 10M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0'
-                                : 'M12 2v9M6 5a9 9 0 1 0 12 0'
-                          }
-                        />
-                      </svg>
-                    </span>
-                    <span>
-                      {label}
-                      <small>{locked ? 'Admins only' : d.state}</small>
-                    </span>
-                    <i />
-                  </button>
-                );
-              })}
+              {devices
+                .filter((d) => !showChristmas || d.id !== linked?.id)
+                .map((d) => {
+                  const domain = d.id.split('.')[0];
+                  const label = bindings['label:' + d.id] || d.name;
+                  const locked = !admin && bindings['admin:' + d.id] === '1';
+                  return (
+                    <button
+                      key={d.id}
+                      role="switch"
+                      aria-label={label}
+                      aria-checked={isOn(d)}
+                      aria-busy={Object.hasOwn(pending, d.id)}
+                      disabled={!allowed(d) || Object.hasOwn(pending, d.id)}
+                      onClick={() => void toggle([d], !isOn(d))}
+                    >
+                      <span className="smart-icon">
+                        <svg
+                          width="22"
+                          height="22"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.65"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path
+                            d={
+                              domain === 'light'
+                                ? 'M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zM10 21h4'
+                                : domain === 'fan'
+                                  ? 'M12 10C4-1 19 0 14 10M14 12c12-7 9 8 0 2M12 14C18 26 3 23 10 14M10 12C-2 18 1 3 10 10M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0'
+                                  : 'M12 2v9M6 5a9 9 0 1 0 12 0'
+                            }
+                          />
+                        </svg>
+                      </span>
+                      <span>
+                        {label}
+                        <small>{locked ? 'Admins only' : d.state}</small>
+                      </span>
+                      <i />
+                    </button>
+                  );
+                })}
             </div>
             {!readOnly && !!devices.length && (
               <button

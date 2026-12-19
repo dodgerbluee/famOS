@@ -28,12 +28,14 @@ function paintColor(ctx: CanvasRenderingContext2D, fill: string, path: string) {
 // Profiles contain geometry and colors only. Never insert uploaded markup into the DOM.
 export function Floor({
   view,
+  holiday,
   home,
   active,
   lights,
   select,
 }: {
   view: View;
+  holiday: string;
   home: boolean;
   active: number;
   lights: boolean[];
@@ -97,6 +99,17 @@ export function Floor({
           ctx.stroke(path);
         }
       }
+      if (holiday.includes('1')) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.setLineDash([0.01, 1.05]);
+        ctx.shadowColor = '#ffe3ac';
+        ctx.shadowBlur = 6 * scale;
+        ctx.strokeStyle = '#fffbea';
+        ctx.lineWidth = Math.max(0.26, (2.1 * w) / el.clientWidth);
+        for (const s of shapes) if (s.kind === 'surface' && holiday[s.id] === '1') ctx.stroke(s.path);
+        ctx.restore();
+      }
     }
     vehicle.addEventListener('load', paint);
     paint();
@@ -106,7 +119,7 @@ export function Floor({
       observer.disconnect();
       vehicle.removeEventListener('load', paint);
     };
-  }, [home, active, shapes, lit, view.flat, view.portrait, w, h, x, y]);
+  }, [holiday, home, active, shapes, lit, view.flat, view.portrait, w, h, x, y]);
 
   return (
     <canvas
