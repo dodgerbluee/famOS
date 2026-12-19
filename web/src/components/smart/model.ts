@@ -28,6 +28,7 @@ export interface Photo {
   room?: number;
   pins: Pin[];
   devices?: Fixture[];
+  christmasPaths?: string[];
 }
 export interface View {
   level: number;
@@ -78,6 +79,13 @@ export function validProfile(p: Profile) {
     p.photos.every(
       (v) =>
         image(v.image) &&
+        (v.christmasPaths === undefined ||
+          (Array.isArray(v.christmasPaths) &&
+            v.christmasPaths.length <= 100 &&
+            v.christmasPaths.every(
+              (d) =>
+                typeof d === 'string' && d.length <= 4096 && /^[Mm][MmLlHhVvQqCcSsTtAaZz0-9., +-]+$/.test(d),
+            ))) &&
         Array.isArray(v.pins) &&
         v.pins.every(validPin) &&
         (!v.devices || v.devices.every((d) => image(d.overlay))),
