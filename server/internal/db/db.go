@@ -60,6 +60,7 @@ func (d *DB) Migrate() error {
 	if _, err := d.Exec(schema); err != nil {
 		return err
 	}
+	addColumnIfNotExists(d, "smart_home", "kiosk_mode", "TEXT NOT NULL DEFAULT 'control'")
 	addColumnIfNotExists(d, "music_servers", "library_revision", "INTEGER NOT NULL DEFAULT 0")
 
 	addColumnIfNotExists(d, "chore_occurrence_completions", "completed_at", "TEXT NOT NULL DEFAULT ''")
