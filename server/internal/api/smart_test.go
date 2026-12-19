@@ -13,8 +13,10 @@ import (
 
 func TestSmartAccessAndConnection(t *testing.T) {
 	router, database := buildTestRouter(t)
+	var lastFamily string
 	session := func(role, kind string) string {
 		family, id := uuid.NewString(), uuid.NewString()
+		lastFamily = family
 		if _, err := database.Exec("INSERT INTO families(id,name) VALUES(?, 'Test')", family); err != nil {
 			t.Fatal(err)
 		}
@@ -47,6 +49,14 @@ func TestSmartAccessAndConnection(t *testing.T) {
 		}
 	}
 	admin := session("admin", "user")
+	id := uuid.NewString()
+	if _, err := database.Exec("INSERT INTO family_members(id,family_id,name,role,color,username) VALUES(?,?,'Screen','kiosk','#888',?)", id, lastFamily, id); err != nil {
+		t.Fatal(err)
+	}
+	kiosk, err := auth.CreateSession(database, "test-secret", id, "kiosk")
+	if err != nil {
+		t.Fatal(err)
+	}
 	other := session("admin", "user")
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer private-token" {
@@ -90,6 +100,32 @@ func TestSmartAccessAndConnection(t *testing.T) {
 	}
 	request(admin, "POST", "control", `{"id":"lock.door","on":false}`, 400)
 	request(admin, "POST", "control", `{"id":"light.lamp","on":false}`, 200)
+	request(kiosk, "GET", "settings", "", 403)
+	request(kiosk, "PUT", "access", `{"mode":"control"}`, 403)
+	dashboard := request(kiosk, "GET", "dashboard", "", 200)
+	if strings.Contains(dashboard, fake.URL) || strings.Contains(dashboard, "private-token") || !strings.Contains(dashboard, `"mode":"control"`) {
+		t.Fatal("incorrect kiosk dashboard")
+	}
+	const off = `{"id":"light.lamp","on":false}`
+	request(kiosk, "POST", "control", off, 200)
+	request(kiosk, "POST", "control", `{"id":"light.other","on":false}`, 403)
+	request(admin, "PUT", "bindings", `{"hide:light.lamp":"1"}`, 200)
+	if strings.Contains(request(kiosk, "GET", "areas", "", 200), "light.lamp") {
+		t.Fatal("hidden device visible")
+	}
+	request(kiosk, "POST", "control", off, 403)
+	request(admin, "PUT", "bindings", `{"admin:light.lamp":"1"}`, 200)
+	request(kiosk, "POST", "control", off, 403)
+	request(admin, "POST", "control", off, 200)
+	request(admin, "PUT", "bindings", "{}", 200)
+	request(admin, "PUT", "access", `{"mode":"view"}`, 200)
+	request(kiosk, "GET", "dashboard", "", 200)
+	request(kiosk, "POST", "control", off, 403)
+	request(admin, "PUT", "access", `{"mode":"admin"}`, 200)
+	request(kiosk, "GET", "access", "", 200)
+	request(kiosk, "GET", "dashboard", "", 403)
+	request(kiosk, "GET", "areas", "", 403)
+	request(kiosk, "POST", "control", off, 403)
 	request(admin, "DELETE", "connection", "", 200)
 	request(admin, "GET", "areas", "", 409)
 }

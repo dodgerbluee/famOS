@@ -1,6 +1,10 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { View } from './model';
 
+import vehicleURL from './model-y.png';
+const vehicle = new Image();
+vehicle.src = vehicleURL;
+
 function paintColor(ctx: CanvasRenderingContext2D, fill: string, path: string) {
   const lamp = fill === 'url(#lamp)';
   const glow = fill === 'url(#glow)';
@@ -58,6 +62,20 @@ export function Floor({
       el.height = Math.max(1, Math.round(el.clientHeight * scale));
       ctx.setTransform(el.width / w, 0, 0, el.height / h, (-x * el.width) / w, (-y * el.height) / h);
       for (const { id, path, source, fill, kind, stroke, weight } of shapes) {
+        if (kind === 'model-y') {
+          if (vehicle.naturalWidth) {
+            const [cx, cy] = source.slice(1).split(',').map(Number);
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(((view.portrait ? 53 : -14) * Math.PI) / 180);
+            ctx.shadowColor = '#08070990';
+            ctx.shadowBlur = 5;
+            ctx.shadowOffsetY = 4;
+            ctx.drawImage(vehicle, -7.2, -4.8, 14.4, 9.6);
+            ctx.restore();
+          }
+          continue;
+        }
         const on = lit[id] === '1';
         if ((kind === 'glow' && !on) || (kind === 'highlight' && id !== active)) continue;
         const selected = view.flat && kind === 'surface' && active === id;
@@ -76,11 +94,15 @@ export function Floor({
         }
       }
     }
+    vehicle.addEventListener('load', paint);
     paint();
     const observer = new ResizeObserver(paint);
     observer.observe(el);
-    return () => observer.disconnect();
-  }, [active, shapes, lit, view.flat, w, h, x, y]);
+    return () => {
+      observer.disconnect();
+      vehicle.removeEventListener('load', paint);
+    };
+  }, [active, shapes, lit, view.flat, view.portrait, w, h, x, y]);
 
   return (
     <canvas
