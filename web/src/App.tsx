@@ -14,6 +14,13 @@ import { seedDashboardCalendarEvents } from './lib/calendarQuery';
 import { TimezoneProvider, useTimezone } from './lib/timezone';
 import { api, type AccountWithMember, type DashboardPayload, type MotionAlert } from './api/client';
 
+const Smart = lazy(() => import('./pages/Smart'));
+
+function SmartRoute() {
+  const { user } = useAuth();
+  return user?.role === 'admin' && user.sessionType === 'user' ? <Smart key={user.familyId} /> : <Navigate to="/" replace />;
+}
+
 const Cameras = lazy(() => import('./pages/Cameras').then((m) => ({ default: m.Cameras })));
 const SandersCash = lazy(() => import('./pages/SandersCash').then((m) => ({ default: m.SandersCash })));
 const SandersCashKid = lazy(() => import('./pages/SandersCashKid').then((m) => ({ default: m.SandersCashKid })));
@@ -177,6 +184,7 @@ export default function App() {
               <Route element={<RequireAuth><Shell /></RequireAuth>}>
                 <Route path="/" element={null} />
                 <Route path="/calendar" element={null} />
+                <Route path="/smart" element={<SmartRoute />} />
                 <Route path="/cameras" element={<Cameras />} />
                 <Route path="/sanders-cash" element={<SandersCash />} />
                 <Route path="/sanders-cash/store" element={<RewardStore />} />
