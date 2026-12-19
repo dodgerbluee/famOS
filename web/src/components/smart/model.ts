@@ -1,0 +1,111 @@
+export interface Entity {
+  id: string;
+  name: string;
+  state: string;
+  kind: string;
+  unit: string;
+}
+export interface Area {
+  id: string;
+  name: string;
+  entities: Entity[];
+}
+export interface Pin {
+  id: number;
+  x: number;
+  y: number;
+}
+export interface Fixture {
+  name: string;
+  domain: string;
+  overlay: string;
+  x: number;
+  y: number;
+}
+export interface Photo {
+  name: string;
+  image: string;
+  room?: number;
+  pins: Pin[];
+  devices?: Fixture[];
+}
+export interface View {
+  level: number;
+  flat: boolean;
+  portrait: boolean;
+  pins: Pin[];
+  bounds: [number, number, number, number];
+  shapes: [number, string, string, string, string, number][];
+}
+export interface Profile {
+  version: number;
+  rooms: string[];
+  views: View[];
+  photos: Photo[];
+}
+export interface Settings {
+  url: string;
+  profile: Profile | null;
+  bindings: Record<string, string>;
+}
+
+export function validProfile(p: Profile) {
+  const image = (s: string) => /^data:image\/(jpeg|png|webp);base64,/.test(s);
+  const validPin = (pin: Pin) => !!p.rooms[pin.id] && Number.isFinite(pin.x) && Number.isFinite(pin.y);
+  return (
+    p?.version === 1 &&
+    Array.isArray(p.rooms) &&
+    p.rooms.length > 0 &&
+    p.rooms.every((s) => typeof s === 'string' && s.length > 0) &&
+    Array.isArray(p.views) &&
+    p.views.some((v) => v.level === 0 && !v.flat) &&
+    p.views.every(
+      (v) =>
+        Array.isArray(v.bounds) &&
+        v.bounds.length === 4 &&
+        v.bounds.every(Number.isFinite) &&
+        v.bounds[2] > 0 &&
+        v.bounds[3] > 0 &&
+        Array.isArray(v.pins) &&
+        v.pins.length &&
+        v.pins.every(validPin) &&
+        Array.isArray(v.shapes) &&
+        v.shapes.every((s) => Array.isArray(s) && typeof s[1] === 'string'),
+    ) &&
+    Array.isArray(p.photos) &&
+    p.photos.every(
+      (v) =>
+        image(v.image) &&
+        Array.isArray(v.pins) &&
+        v.pins.every(validPin) &&
+        (!v.devices || v.devices.every((d) => image(d.overlay))),
+    )
+  );
+}
+
+const normalize = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+export function matchArea(name: string, areas: Area[], bindings: Settings['bindings']) {
+  const key = 'area:' + name;
+  if (Object.hasOwn(bindings, key)) return areas.find((a) => a.id === bindings[key]);
+  const matches = areas.filter((a) => normalize(a.name) === normalize(name));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function controls(area?: Area) {
+  return area?.entities.filter((e) => /^(light|switch|fan)\./.test(e.id)) ?? [];
+}
+
+export function matchFixture(
+  f: Fixture,
+  room: string,
+  area: Area | undefined,
+  bindings: Settings['bindings'],
+) {
+  const key = room + '/' + f.name;
+  const options = controls(area);
+  if (Object.hasOwn(bindings, key)) return options.find((d) => d.id === bindings[key]);
+  const matches = options.filter(
+    (d) => d.id.startsWith(f.domain + '.') && normalize(d.name).includes(normalize(f.name)),
+  );
+  return matches.length === 1 ? matches[0] : undefined;
+}
