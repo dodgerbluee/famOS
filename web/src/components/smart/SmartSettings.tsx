@@ -82,24 +82,26 @@ const modes = [
   ['admin', 'Admins only', 'Hide Smart on shared screens and block kiosk access to the dashboard.'],
 ] as const;
 export function SmartSettings({
+  initialRoom,
   settings,
   areas,
   close,
   reload,
 }: {
+  initialRoom?: string;
   settings: Settings;
   areas: Area[];
   close: () => void;
   reload: () => Promise<void>;
 }) {
-  const [tab, setTab] = useState(settings.connected ? 'Devices' : 'Connection');
+  const [tab, setTab] = useState(initialRoom ? 'Rooms' : settings.connected ? 'Devices' : 'Connection');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [bindings, setBindings] = useState(settings.bindings);
   const [mode, setMode] = useState(settings.mode);
   const [url, setUrl] = useState(settings.url);
   const [token, setToken] = useState('');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialRoom ?? '');
   const [filter, setFilter] = useState('All');
   const [expanded, setExpanded] = useState('');
   const profile = settings.profile;
@@ -426,8 +428,11 @@ export function SmartSettings({
                                   label:
                                     'Auto · ' + (matchFixture(f, name, mapped[i], {})?.name ?? 'No match'),
                                 },
-                                { value: '', label: 'Unassigned' },
-                                ...controls(mapped[i]).map((d) => ({ value: d.id, label: d.name })),
+                                { value: '', label: 'Hide marker' },
+                                ...controls(mapped[i]).map((d) => ({
+                                  value: d.id,
+                                  label: (bindings['label:' + d.id] || d.name) + ' · ' + d.id,
+                                })),
                               ]}
                             />
                           </div>
