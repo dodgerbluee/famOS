@@ -5,7 +5,7 @@
   flex-direction: column;
   gap: 12px;
   padding: 16px 3%;
-  background: radial-gradient(ellipse at 50% 36%, #352924, #121116 74%);
+  background: transparent;
   color: #faf7f4;
 }
 .smart-page header,
@@ -37,7 +37,7 @@
 .smart-form input,
 .smart-picker input,
 .smart-picker button {
-  background: #28262e;
+  background: #142b45;
   color: white;
   padding: 9px 13px;
   font-size: 13px;
@@ -52,7 +52,7 @@
 .smart-page button[aria-pressed='true'],
 .smart-form button[aria-pressed='true'] {
   color: #ffd79f;
-  background: #443328;
+  background: #284360;
   border-color: #f8b16277;
 }
 .smart-stage {
@@ -62,6 +62,7 @@
 }
 .smart-model {
   position: absolute;
+  width: 100%;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
@@ -87,7 +88,7 @@
   position: absolute;
   transform: translate(-50%, -50%);
   padding: 5px 9px;
-  background: #10121bef;
+  background: #0b1b30f2;
   box-shadow: 0 3px 11px #0006;
   font-weight: 550;
   font-size: clamp(10px, 0.86vw, 14px);
@@ -137,7 +138,7 @@
   padding: 20px;
   border-radius: 24px;
   border: 1px solid #ffffff1a;
-  background: linear-gradient(140deg, #373238cf, #201f26e0);
+  background: linear-gradient(145deg, #193651a6, #0c2035b3);
   min-height: 0;
 }
 .smart-page .room-heading {
@@ -278,7 +279,7 @@
 }
 .smart-dialog.horizon-dialog,
 .smart-picker.horizon-dialog {
-  background: #1a1a21;
+  background: #10243a;
   color: #faf9f8;
   border: 1px solid #ffffff26;
   border-radius: 24px;
@@ -334,7 +335,7 @@
   display: block;
   width: 100%;
   border-radius: 12px;
-  background: #111219;
+  background: #091b2e;
   border-color: #ffffff21;
   padding: 12px 14px;
   cursor: text;
@@ -448,7 +449,7 @@
   white-space: nowrap;
 }
 .smart-extra {
-  background: #11121980;
+  background: #091b2e80;
   padding: 12px;
   border-radius: 12px;
   margin-top: 8px;
@@ -550,7 +551,7 @@
   .smart-page .smart-scrim {
     position: absolute;
     inset: 0;
-    z-index: 3;
+    z-index: 10;
     background: #0c0b10ad;
     border: none;
   }
@@ -560,10 +561,10 @@
   .smart-page aside[data-open='true'] {
     display: flex;
     position: absolute;
-    z-index: 4;
+    z-index: 11;
     inset: 0 0 0 auto;
     width: min(340px, 90%);
-    background: #242228;
+    background: #10253c;
   }
   .smart-model .smart-pin {
     font-size: 10px;
@@ -900,4 +901,166 @@
   border-radius: 24px;
   font-size: 13px;
   white-space: nowrap;
+}
+.smart-model.floor-pair {
+  top: auto;
+  left: auto;
+  transform: none;
+}
+.smart-model.floor-0 {
+  bottom: 0;
+  left: 0;
+  width: 77%;
+}
+.smart-model.floor-1 {
+  top: 0;
+  right: 0;
+  width: 55%;
+}
+.floor-caption {
+  position: absolute;
+  top: 1%;
+  left: 1%;
+  font-weight: 600;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  font-size: 11px;
+  color: #b7d3ee;
+  pointer-events: none;
+}
+.floor-pair canvas {
+  filter: drop-shadow(0 14px 18px #0003);
+}
+.floor-pair .smart-pin {
+  padding: 4px 7px;
+  font-size: 11px;
+}
+.floor-pair .smart-pin small {
+  display: none;
+}
+.smart-model .enter-home {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 6%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 1px solid #ffddaa;
+  background: #ffce91;
+  color: #18202c;
+  font-weight: 650;
+  box-shadow: 0 6px 22px #0006;
+  padding: 10px 20px;
+  border-radius: 24px;
+  white-space: nowrap;
+}
+.enter-home span,
+.room-view-link span {
+  font-size: 19px;
+  line-height: 1;
+}
+.smart-page .room-view-link {
+  display: flex;
+  width: 100%;
+  gap: 12px;
+  align-items: center;
+  margin-top: 14px;
+  padding: 6px 14px 6px 6px;
+  background: #244669;
+  border-radius: 14px;
+  font-weight: 550;
+}
+.room-view-link img {
+  width: 58px;
+  aspect-ratio: 1.7;
+  object-fit: cover;
+  border-radius: 9px;
+}
+.room-view-link span {
+  margin-left: auto;
+}
+.sound-volume {
+  border-radius: 18px;
+  background: #102941;
+  padding: 16px;
+  font-size: 14px;
+}
+.sound-volume output {
+  float: right;
+  color: #ffcf93;
+  font-variant-numeric: tabular-nums;
+}
+.sound-volume input[type='range'] {
+  padding: 0;
+  accent-color: #ffca87;
+  cursor: pointer;
+  margin-top: 12px;
+  height: 26px;
+}
+.smart-tools {
+  flex-wrap: wrap;
+}
+@container smart-stage (max-width:720px) {
+  .smart-model.floor-1 {
+    width: 81%;
+    top: auto;
+    bottom: 52%;
+  }
+  .smart-model.floor-0 {
+    width: 100%;
+    bottom: auto;
+    top: 50%;
+  }
+  .floor-caption {
+    font-size: 10px;
+  }
+  .smart-model .enter-home {
+    padding: 6px 12px;
+    font-size: 12px;
+    bottom: 3%;
+  }
+}
+
+.smart-model.front-view > img {
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .smart-page > header {
+    position: relative;
+  }
+  .smart-page > header .smart-tools {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .smart-page > header .smart-tools > button:last-child:not([aria-pressed]) {
+    max-width: 100%;
+  }
+  .smart-page > header .smart-tools .smart-options {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+  .smart-page > header .smart-tools button {
+    flex: auto;
+  }
+}
+@container smart-stage (max-width:720px) {
+  .floor-caption {
+    top: -12px;
+  }
+  .floor-1 .smart-pin:not([aria-pressed='true']) span,
+  .front-view .smart-pin:not([aria-pressed='true']) span {
+    display: inline;
+  }
+  .floor-1 .smart-pin,
+  .front-view .smart-pin {
+    font-size: 9px;
+    padding: 4px 5px;
+  }
+  .floor-1 .smart-pin:not([aria-pressed='true']) i,
+  .front-view .smart-pin:not([aria-pressed='true']) i {
+    display: none;
+  }
 }

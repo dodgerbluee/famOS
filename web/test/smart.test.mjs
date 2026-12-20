@@ -156,3 +156,11 @@ test('floor marker follows the same physical point after projection changes', ()
   assert.equal(target.x, 60);
   assert.equal(target.y, 25);
 });
+
+import { volumePercent } from '../src/components/smart/markers.ts';
+test('Sound + Light handles volume as a percentage or a media player fraction', () => {
+  assert.equal(volumePercent({ id: 'number.noise_volume', state: '36' }), 36);
+  assert.equal(volumePercent({ id: 'media_player.noise', state: 'idle', volume: 0.37 }), 37);
+  assert.equal(volumePercent({ id: 'media_player.noise', state: 'playing', volume: 0 }), 0);
+  assert.equal(volumePercent({ id: 'number.noise_volume', state: 'unavailable' }), undefined);
+});

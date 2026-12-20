@@ -4,6 +4,8 @@ export interface Entity {
   state: string;
   kind: string;
   unit: string;
+  volume?: number;
+  volumeSource?: string;
 }
 export interface Area {
   id: string;
