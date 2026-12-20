@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   matchArea,
+  deviceTitles,
   controls,
   matchFixture,
   roomInventory,
@@ -163,4 +164,48 @@ test('Sound + Light handles volume as a percentage or a media player fraction', 
   assert.equal(volumePercent({ id: 'media_player.noise', state: 'idle', volume: 0.37 }), 37);
   assert.equal(volumePercent({ id: 'media_player.noise', state: 'playing', volume: 0 }), 0);
   assert.equal(volumePercent({ id: 'number.noise_volume', state: 'unavailable' }), undefined);
+});
+
+test('vehicle GPS wins over a generic presence tracker, destination and charger', () => {
+  const gps = { id: 'device_tracker.ev_location_tracker', state: 'home', name: 'Car', kind: 'tesla_tracker' };
+  const entities = [
+    gps,
+    ...['teslawallconnector', 'ev_destination_location_tracker', 'tesla'].map((name) => ({
+      ...gps,
+      id: 'device_tracker.' + name,
+      name,
+    })),
+  ];
+  const read = (bindings = {}) => teslaData([{ entities }], bindings).home;
+  assert.equal(read(), true);
+  assert.equal(read({ 'tesla:tracker': 'disabled' }), false);
+  assert.equal(read({ ['hide:' + gps.id]: '1' }), false);
+  gps.state = 'away';
+  assert.equal(read(), false);
+  assert.equal(read({ 'tesla:tracker': 'device_tracker.tesla' }), true);
+  entities.push({ ...gps, id: 'device_tracker.other_location_tracker', state: 'home' });
+  assert.equal(read(), false);
+  assert.equal(teslaData([{ entities: entities.slice(1, 3) }], {}).home, false);
+});
+
+test('card names keep overrides and distinguish controls after trimming repeated names and IDs', () => {
+  const names = [
+    'Den - Spots',
+    'Brand Dryer (MODEL_01) Drum light',
+    'Den Fan',
+    'Task ABC123',
+    'Task ABC124',
+    'Den Sound & Light Light',
+    'Den Sound & Light Sound',
+  ];
+  const devices = names.map((name, i) => ({ id: 'light.' + i, name }));
+  const labels = deviceTitles(devices, 'Den', { 'label:light.2': 'Den ceiling fan' });
+  assert.deepEqual(
+    [...labels.values()],
+    ['Spots', 'Dryer Drum light', 'Den ceiling fan', 'Task ABC123', 'Task ABC124', 'Light', 'Sound'],
+  );
+  assert.deepEqual(
+    devices.map((d) => d.name),
+    names,
+  );
 });

@@ -37,3 +37,23 @@ test('diagonal plans can interlock while keeping transparent corners clickable b
   assert.ok(a.left + a.width > b.left && b.top + b.width > a.top);
   assert.match(b['--floor-clip'], /^polygon/);
 });
+
+test('paired top views give the longer first floor more area and keep their footprints separate', () => {
+  for (const portrait of [false, true]) {
+    const plan = (w, h) => ({
+      flat: true,
+      portrait,
+      bounds: [0, 0, w, h],
+      shapes: [[0, `M0,0 ${w},0 ${w},${h} 0,${h}Z`]],
+    });
+    const lower = portrait ? plan(40, 80) : plan(80, 40);
+    const upper = plan(40, 40);
+    const [width, height] = portrait ? [375, 670] : [1280, 700];
+    const [a, b] = floorLayout([lower, upper], width, height);
+    const tall = (a.width * lower.bounds[3]) / lower.bounds[2];
+    assert.ok(a.width * tall > 1.5 * b.width ** 2);
+    assert.ok(a.left + a.width < b.left || a.top > b.top + b.width);
+    assert.ok(a.top >= 0 && a.top + tall <= height);
+    assert.ok(b.top >= 0 && b.top + b.width <= height);
+  }
+});
