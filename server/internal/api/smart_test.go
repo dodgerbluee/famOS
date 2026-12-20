@@ -63,6 +63,15 @@ func TestSmartAccessAndConnection(t *testing.T) {
 			http.Error(w, "invalid", 401)
 			return
 		}
+		if r.URL.Path == "/api/camera_proxy/camera.den" {
+			w.Write([]byte{0xff, 0xd8, 0xff, 0xdb})
+			return
+		}
+		if r.URL.Path == "/api/camera_proxy_stream/camera.den" {
+			w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=test")
+			w.Write([]byte("--test\r\nContent-Type: image/jpeg\r\n\r\n\xff\xd8\xff\xdb\r\n--test--\r\n"))
+			return
+		}
 		var req map[string]string
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
@@ -72,7 +81,12 @@ func TestSmartAccessAndConnection(t *testing.T) {
 			if req["template"] != areaTemplate {
 				t.Error("expected fixed area template")
 			}
-			w.Write([]byte(`[{"id":"den","name":"Den","entities":[{"id":"light.lamp","name":"Lamp","state":"on"}]}]`))
+			w.Write([]byte(`[{"id":"den","name":"Den","entities":[{"id":"light.lamp","name":"Lamp","state":"on"},{"id":"camera.den","name":"Den camera","state":"idle"},{"id":"media_player.sound","name":"Noise","state":"idle"}]}]`))
+		case "/api/services/media_player/media_play":
+			if req["entity_id"] != "media_player.sound" {
+				t.Error("wrong player")
+			}
+			w.Write([]byte("[]"))
 		case "/api/services/light/turn_off":
 			if req["entity_id"] != "light.lamp" {
 				t.Error("wrong target")
@@ -118,12 +132,62 @@ func TestSmartAccessAndConnection(t *testing.T) {
 	request(kiosk, "POST", "control", off, 403)
 	request(admin, "POST", "control", off, 200)
 	request(admin, "PUT", "bindings", "{}", 200)
+	const camera = "camera?marker=marker%3Aden"
+	request(kiosk, "PUT", "marker", "{}", 403)
+	request(admin, "PUT", "marker", `{"key":"admin:light.lamp","value":null}`, 400)
+	request(admin, "PUT", "marker", `{"key":"marker:den","value":"{}"}`, 400)
+	request(admin, "PUT", "bindings", `{"admin:light.lamp":"1"}`, 200)
+	marker, _ := json.Marshal(map[string]string{"key": "marker:den", "value": `{"kind":"camera","camera":"camera.den"}`})
+	if !strings.Contains(request(admin, "PUT", "marker", string(marker), 200), "admin:light.lamp") {
+		t.Fatal("marker replaced device permissions")
+	}
+	request(admin, "GET", camera, "", 200)
+	request(admin, "PUT", "marker", `{"key":"marker:den","value":null}`, 200)
+	const play = `{"id":"media_player.sound","on":true}`
+	request(admin, "GET", camera, "", 403)
+	request(admin, "POST", "control", play, 403)
+	setMarker := func(shared bool, restrictions map[string]string) {
+		t.Helper()
+		data, _ := json.Marshal(smartMarker{Kind: "nanit", Camera: "camera.den", Shared: shared})
+		audio, _ := json.Marshal(smartMarker{Kind: "sound", Sound: "media_player.sound", Shared: shared})
+		restrictions["marker:den"] = string(data)
+		restrictions["marker:sound"] = string(audio)
+		payload, _ := json.Marshal(restrictions)
+		request(admin, "PUT", "bindings", string(payload), 200)
+	}
+	setMarker(false, map[string]string{})
+	request(kiosk, "GET", camera, "", 403)
+	request(other, "GET", camera, "", 403)
+	if strings.Contains(request(kiosk, "GET", "dashboard", "", 200), "marker:den") {
+		t.Fatal("private marker on kiosk")
+	}
+	if strings.Contains(request(kiosk, "GET", "areas", "", 200), "camera.den") {
+		t.Fatal("camera discovery leaked")
+	}
+	request(kiosk, "POST", "control", play, 403)
+	request(admin, "POST", "control", play, 200)
+	if !strings.HasPrefix(request(admin, "GET", camera, "", 200), "\xff\xd8") {
+		t.Fatal("expected jpeg")
+	}
+	if !strings.Contains(request(admin, "GET", camera+"&stream=1", "", 200), "image/jpeg") {
+		t.Fatal("expected stream")
+	}
+	setMarker(true, map[string]string{"admin:camera.den": "1"})
+	request(kiosk, "GET", camera, "", 403)
+	setMarker(true, map[string]string{"hide:camera.den": "1"})
+	request(admin, "GET", camera, "", 403)
+	setMarker(true, map[string]string{})
+	request(kiosk, "POST", "control", play, 200)
+	request(kiosk, "GET", camera, "", 200)
 	request(admin, "PUT", "access", `{"mode":"view"}`, 200)
+	request(kiosk, "GET", camera, "", 200)
+	request(kiosk, "POST", "control", play, 403)
 	request(kiosk, "GET", "dashboard", "", 200)
 	request(kiosk, "POST", "control", off, 403)
 	request(admin, "PUT", "access", `{"mode":"admin"}`, 200)
 	request(kiosk, "GET", "access", "", 200)
 	request(kiosk, "GET", "dashboard", "", 403)
+	request(kiosk, "GET", camera, "", 403)
 	request(kiosk, "GET", "areas", "", 403)
 	request(kiosk, "POST", "control", off, 403)
 	request(admin, "DELETE", "connection", "", 200)

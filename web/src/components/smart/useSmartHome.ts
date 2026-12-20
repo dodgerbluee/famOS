@@ -81,6 +81,11 @@ export function useSmartHome(editing: boolean) {
     };
   }, [settings?.connected, editing, refresh]);
 
+  async function saveMarker(key: string, value: string | null) {
+    const bindings = await api.put<Settings['bindings']>('/api/smart/marker', { key, value });
+    setSettings((prev) => prev && { ...prev, bindings });
+  }
+
   async function toggle(items: Entity[], on: boolean) {
     const targets = items.filter((d) => !inFlight.current.has(d.id));
     if (!targets.length) return;
@@ -129,6 +134,7 @@ export function useSmartHome(editing: boolean) {
     admin,
     load,
     refresh,
+    saveMarker,
     toggle,
     pending,
     error,

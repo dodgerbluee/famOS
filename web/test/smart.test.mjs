@@ -127,3 +127,32 @@ test('Christmas controls are optional, with separate exterior and room assignmen
     undefined,
   );
 });
+
+import { markerFrame, markersIn, soundControl } from '../src/components/smart/markers.ts';
+
+test('camera and sound icons stay independent and scoped to one scene', () => {
+  const m = { kind: 'nanit', x: 30, y: 40, label: 'Monitor', scene: 'room:Den' };
+  const bindings = {
+    'marker:1': JSON.stringify(m),
+    'marker:2': JSON.stringify({ ...m, kind: 'sound' }),
+    'marker:invalid': 'bad json',
+    'area:Den': 'den',
+  };
+  assert.deepEqual(
+    markersIn('room:Den', bindings).map((row) => row.marker.kind),
+    ['nanit', 'sound'],
+  );
+  assert.equal(markersIn('exterior', bindings).length, 0);
+  assert.equal(soundControl({ id: 'media_player.sound', state: 'playing' }).state, 'on');
+  assert.equal(soundControl({ id: 'media_player.sound', state: 'idle' }).state, 'off');
+  assert.equal(soundControl({ id: 'media_player.sound', state: 'unavailable' }).state, 'unavailable');
+});
+test('floor marker follows the same physical point after projection changes', () => {
+  const frame = (path) => markerFrame({ bounds: [0, 0, 100, 100], shapes: [[0, path, '', 'surface']] });
+  const start = frame('M0,0 100,0 100,100 0,100Z');
+  const rotated = frame('M100,2.4e-16 100,100 0,100 0,0Z');
+  const { x, y } = start.store(25, 40);
+  const target = rotated.display(x, y);
+  assert.equal(target.x, 60);
+  assert.equal(target.y, 25);
+});
