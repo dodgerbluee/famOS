@@ -34,7 +34,7 @@ export function teslaData(areas: Area[], bindings: Settings['bindings']) {
     const candidates = options[source].filter((e) => {
       switch (source) {
         case 'tracker':
-          return e.kind === 'tesla_tracker' && !/route|destination/.test(text(e));
+          return e.kind === 'tesla_tracker' && !/route|destination|wall\s*connector|charger/.test(text(e));
         case 'session':
           return text(e).includes('session');
         case 'lifetime':
@@ -45,6 +45,11 @@ export function teslaData(areas: Area[], bindings: Settings['bindings']) {
           return true;
       }
     });
+    // Fleet exposes the vehicle GPS separately from router presence and destination trackers.
+    if (source === 'tracker') {
+      const gps = candidates.filter((e) => /\blocation tracker\b/.test(text(e)));
+      if (gps.length) return gps.length === 1 ? gps[0] : undefined;
+    }
     return candidates.length === 1 ? candidates[0] : undefined;
   }
   function read(source: Source) {
@@ -71,7 +76,7 @@ export function teslaData(areas: Area[], bindings: Settings['bindings']) {
   return {
     options,
     match,
-    home: read('tracker')?.state.toLowerCase() === 'home',
+    home: read('tracker')?.state.trim().toLowerCase() === 'home',
     visible: (['status', 'connected', 'session', 'lifetime'] as const).some((k) => read(k)),
     charging,
     status,

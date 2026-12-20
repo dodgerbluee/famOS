@@ -25,6 +25,28 @@ function paintColor(ctx: CanvasRenderingContext2D, fill: string, path: string) {
   return gradient;
 }
 
+// The perspective image is for the cutaway. Draw the roof along the bay in plan view.
+function overheadVehicle(ctx: CanvasRenderingContext2D, portrait: boolean) {
+  if (portrait) ctx.rotate(Math.PI / 2);
+  const panel = (path: string, color: string) => {
+    ctx.fillStyle = color;
+    ctx.fill(new Path2D(path));
+  };
+  panel('M-7.6 -2Q-7.5 -3.1 -5 -3.1H4Q7.8 -3.1 7.8 -1.4V1.4Q7.8 3.1 4 3.1H-5Q-7.5 3.1 -7.6 2Z', '#f3f5fa');
+  ctx.shadowColor = 'transparent';
+  panel('M-6.1 -2.3Q-1 -3 3.9 -2.4Q5.4 0 3.9 2.4Q-1 3 -6.1 2.3Q-6.8 0 -6.1 -2.3Z', '#182433');
+  panel('M-3.8 -2.25H2Q2.6 0 2 2.25H-3.8Q-4.3 0 -3.8 -2.25Z', '#354654');
+  panel('M2.4 -2.25L3.8 -2.1Q5 0 3.8 2.1L2.4 2.25Q3 0 2.4 -2.25Z', '#506577');
+  for (const side of [1, -1]) {
+    ctx.save();
+    ctx.scale(1, side);
+    panel('M2.5 3L1.8 3.55Q2.8 3.85 3 3Z', '#e3e7ed');
+    panel('M5.3 2.65L7.25 1.6Q7.3 2.65 5.3 2.65Z', '#536170');
+    panel('M-7.4 1.1L-7.4 2.1L-6 2.8L-7 2Z', '#c64440');
+    ctx.restore();
+  }
+}
+
 // Profiles contain geometry and colors only. Never insert uploaded markup into the DOM.
 export function Floor({
   view,
@@ -67,17 +89,20 @@ export function Floor({
       ctx.setTransform(el.width / w, 0, 0, el.height / h, (-x * el.width) / w, (-y * el.height) / h);
       for (const { id, path, source, fill, kind, stroke, weight } of shapes) {
         if (kind === 'model-y') {
-          if (home && vehicle.naturalWidth) {
+          if (home && (view.flat || vehicle.naturalWidth)) {
             const [cx, cy] = source.slice(1).split(',').map(Number);
             ctx.save();
             ctx.translate(cx, cy);
-            // Align the wheelbase with the garage depth while keeping the sides upright.
-            if (view.portrait) ctx.rotate((50.5 * Math.PI) / 180);
-            else ctx.transform(1, -0.26, 0, 1, 0, 0);
             ctx.shadowColor = '#08070990';
             ctx.shadowBlur = 5;
             ctx.shadowOffsetY = 4;
-            ctx.drawImage(vehicle, -7.2, -4.8, 14.4, 9.6);
+            if (view.flat) overheadVehicle(ctx, view.portrait);
+            else {
+              // Keep the wheelbase aligned with the garage depth in the cutaway.
+              if (view.portrait) ctx.rotate((50.5 * Math.PI) / 180);
+              else ctx.transform(1, -0.26, 0, 1, 0, 0);
+              ctx.drawImage(vehicle, -7.2, -4.8, 14.4, 9.6);
+            }
             ctx.restore();
           }
           continue;

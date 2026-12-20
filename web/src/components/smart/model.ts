@@ -151,3 +151,35 @@ export function canControl(d: Entity, admin: boolean, settings: Settings) {
     (admin || (settings.mode === 'control' && settings.bindings['admin:' + d.id] !== '1'))
   );
 }
+
+// Trim repeated area names and hardware identifiers only for display.
+function deviceTitle(name: string, room: string) {
+  const clean = name
+    .trim()
+    .replace(/\s+\([^()]*[\d_][^()]*\)/g, '')
+    .replace(/^\S+ (washer|dryer) (?=.)/i, '$1 ')
+    .replace(/\s+(?:[a-f\d]{6}|[a-f\d]{2}(?::[a-f\d]{2}){2,5})\b/gi, '')
+    .replace(/^.*sound\s*(?:&|and|\+)\s*light\s+(light|sound)$/i, (_, word: string) =>
+      word.toLowerCase() === 'light' ? 'Light' : 'Sound',
+    );
+  const rest = clean.slice(room.length);
+  if (room && clean.toLowerCase().startsWith(room.toLowerCase()) && /^[\s·:–-]/.test(rest))
+    return rest.replace(/^[\s·:–-]+/, '') || clean;
+  return clean || name;
+}
+
+// Preserve identifying details when two controls would otherwise look the same.
+export function deviceTitles(devices: Entity[], room: string, bindings: Settings['bindings']) {
+  const titles = new Map<string, string>();
+  const counts = new Map<string, number>();
+  for (const d of devices) {
+    const label = bindings['label:' + d.id] || deviceTitle(d.name, room);
+    titles.set(d.id, label);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  for (const d of devices) {
+    const label = titles.get(d.id);
+    if (label && !bindings['label:' + d.id] && (counts.get(label) ?? 0) > 1) titles.set(d.id, d.name);
+  }
+  return titles;
+}

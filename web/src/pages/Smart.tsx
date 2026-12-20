@@ -8,11 +8,66 @@ import { Floor } from '../components/smart/Floor';
 import { SmartSettings } from '../components/smart/SmartSettings';
 import { RoomPicker } from '../components/smart/RoomPicker';
 import { useSmartHome } from '../components/smart/useSmartHome';
-import { controls, matchFixture, roomInventory, canControl, type Entity } from '../components/smart/model';
+import {
+  deviceTitles,
+  controls,
+  matchFixture,
+  roomInventory,
+  canControl,
+  type Entity,
+} from '../components/smart/model';
 import { teslaData } from '../components/smart/tesla';
 import './Smart.css';
 
 const isOn = (d?: Entity) => d?.state === 'on';
+
+const toolIcons = {
+  back: 'M20 12H4m7-7-7 7 7 7',
+  cube: 'M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5m-9 5v10',
+  plan: 'M3 3h18v18H3zM12 3v8m0 4v6m0-11h4m5 0h-1M3 14h5',
+  labels: 'M3 4h9l10 10-8 8L3 11V4Zm5 3a1.3 1.3 0 1 0 0 2.6A1.3 1.3 0 1 0 8 7Z',
+  add: 'M15 19h7m-3.5-3.5v7M19 10a7 7 0 1 0-14 0c0 4 7 11 7 11l2-2.3M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  done: 'M4 12l5 5L20 6',
+  controls: 'M3 7h4m4 0h10M3 17h10m4 0h4M7 4h4v6H7zM13 14h4v6h-4z',
+  settings:
+    'M10 2h4l.7 2.4 2.2 1.3 2.5-.6 2 3.5-1.8 1.8v3.2l1.8 1.8-2 3.5-2.5-.6-2.2 1.3L14 22h-4l-.7-2.4-2.2-1.3-2.5.6-2-3.5 1.8-1.8v-3.2L2.6 8.6l2-3.5 2.5.6 2.2-1.3L10 2ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z',
+};
+
+function Tool({
+  icon,
+  label,
+  pressed,
+  onClick,
+}: {
+  icon: keyof typeof toolIcons;
+  label: string;
+  pressed?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      className={'smart-tool tool-' + icon}
+      title={label}
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+    >
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d={toolIcons[icon]} />
+      </svg>
+    </button>
+  );
+}
 
 export default function Smart() {
   const [chargerOpen, setChargerOpen] = useState(true);
@@ -69,12 +124,13 @@ export default function Smart() {
   const allowed = (d: Entity) => canControl(d, admin, settings);
   const current = matches[room];
   const devices = controls(current);
+  const titles = deviceTitles(devices, names[room], bindings);
   const active = devices.filter((d) => isOn(d) && allowed(d) && !Object.hasOwn(pending, d.id));
   const readOnly = !admin && settings.mode === 'view';
   const lights = matches.map((area) => controls(area).some((d) => d.id.startsWith('light.') && isOn(d)));
   const photo = detail ? roomPhoto : outside ? exterior : undefined;
   const portrait =
-    focusFloor !== undefined ? stage.width < stage.height * 0.92 : flat && stage.width > stage.height * 1.25;
+    focusFloor !== undefined ? stage.width < stage.height * 0.92 : flat && stage.width < stage.height * 0.8;
   const plans = [0, 1]
     .map(
       (i) =>
@@ -149,61 +205,57 @@ export default function Smart() {
   return (
     <section className="smart-page" data-plans={!photo && plans.length > 1}>
       <header>
-        <div>
-          <h1>Smart</h1>
-          <small>
-            {settings.connected
-              ? error
-                ? 'Offline'
-                : areas.filter((a) => a.id).length + ' areas'
-              : 'Home Assistant disconnected'}
-          </small>
-        </div>
-        <div className="smart-tools">
-          {focused && !photo && <button onClick={() => setFocusFloor(undefined)}>Both floors</button>}
-          {exterior && inside && !detail && !focused && (
-            <button onClick={() => changeScene(false)}>← Exterior</button>
-          )}
-          {!!names.length && (
-            <button className="smart-open" onClick={() => setDrawer(true)}>
-              Controls
-            </button>
-          )}
-          {admin && profile && settings.connected && hasView && (
-            <button
-              aria-pressed={placing}
-              onClick={() => {
-                setDrawer(false);
-                setPlacing(!placing);
-              }}
-            >
-              {placing ? 'Done' : 'Place icons'}
-            </button>
-          )}
+        <div className="smart-heading">
           {detail ? (
-            <button
+            <Tool
+              icon="back"
+              label="Back"
               onClick={() => {
                 setPlacing(false);
                 setDetail(false);
               }}
-            >
-              Back
-            </button>
+            />
+          ) : focused ? (
+            <Tool icon="back" label="Both floors" onClick={() => setFocusFloor(undefined)} />
           ) : (
-            !photo &&
-            floors.length > 0 && (
-              <>
-                <button onClick={() => setFlat(!flat)}>{flat ? '3D view' : 'Top view'}</button>
-                <button aria-pressed={labels} onClick={() => setLabels(!labels)}>
-                  Labels
-                </button>
-              </>
-            )
+            exterior && inside && <Tool icon="back" label="Exterior" onClick={() => changeScene(false)} />
           )}
+          <div>
+            <h1>Smart</h1>
+            <small>
+              {settings.connected
+                ? error
+                  ? 'Offline'
+                  : areas.filter((a) => a.id).length + ' areas'
+                : 'Disconnected'}
+            </small>
+          </div>
+        </div>
+        <div className="smart-tools" role="group" aria-label="Smart controls">
+          {!photo && !!floors.length && !placing && (
+            <>
+              <Tool icon="cube" label="3D view" pressed={!flat} onClick={() => setFlat(false)} />
+              <Tool icon="plan" label="Top view" pressed={flat} onClick={() => setFlat(true)} />
+              <Tool icon="labels" label="Labels" pressed={labels} onClick={() => setLabels(!labels)} />
+            </>
+          )}
+          {admin && settings.connected && (photo || placing) && (
+            <Tool
+              icon={placing ? 'done' : 'add'}
+              label={placing ? 'Done' : 'Place icons'}
+              onClick={() => {
+                setDrawer(false);
+                setPlacing(!placing);
+              }}
+            />
+          )}
+          {!!names.length && <Tool icon="controls" label="Controls" onClick={() => setDrawer(true)} />}
           {admin && (
-            <button className="smart-options" onClick={() => setEditing(true)}>
-              {settings.connected ? 'Settings' : 'Connect'}
-            </button>
+            <Tool
+              icon="settings"
+              label={settings.connected ? 'Settings' : 'Connect'}
+              onClick={() => setEditing(true)}
+            />
           )}
         </div>
       </header>
@@ -227,6 +279,21 @@ export default function Smart() {
                   key={'zoom' + view.level}
                   className={'floor-caption zoom-' + view.level}
                   data-flat={flat}
+                  style={
+                    flat
+                      ? view.level === 0
+                        ? { top: Math.max(4, layout[0].top - 31) }
+                        : {
+                            bottom: Math.max(
+                              4,
+                              stage.height -
+                                layout[1].top -
+                                (layout[1].width * view.bounds[3]) / view.bounds[2] -
+                                31,
+                            ),
+                          }
+                      : undefined
+                  }
                   onClick={() => {
                     setFocusFloor(view.level);
                     if (!view.pins.some((p) => p.id === room)) setChosen(view.pins[0]?.id);
@@ -377,7 +444,11 @@ export default function Smart() {
                           onClick={() => select(p.id)}
                         >
                           <i className={lights[p.id] ? 'lit' : ''} />
-                          <span>{names[p.id]}</span>
+                          <span>
+                            {split && stage.width < 950
+                              ? names[p.id].replace(/^([A-Za-z]+) Room$/, '$1')
+                              : names[p.id]}
+                          </span>
                           {!!readings?.length && !flat && !photo && (
                             <small>{readings.map((d) => d.state + d.unit).join(' · ')}</small>
                           )}
@@ -536,16 +607,13 @@ export default function Smart() {
                 .filter((d) => !showChristmas || d.id !== linked?.id)
                 .map((d) => {
                   const domain = d.id.split('.')[0];
-                  const label =
-                    bindings['label:' + d.id] ||
-                    d.name.replace(/^.*sound\s*(?:&|and|\+)\s*light\s+(light|sound)$/i, (_, word: string) =>
-                      word.toLowerCase() === 'light' ? 'Light' : 'Sound',
-                    );
+                  const label = titles.get(d.id);
                   const locked = !admin && bindings['admin:' + d.id] === '1';
                   return (
                     <button
                       key={d.id}
                       role="switch"
+                      title={bindings['label:' + d.id] || d.name}
                       aria-label={label}
                       aria-checked={isOn(d)}
                       aria-busy={Object.hasOwn(pending, d.id)}
@@ -575,7 +643,7 @@ export default function Smart() {
                         </svg>
                       </span>
                       <span>
-                        {label}
+                        <span className="device-title">{label}</span>
                         <small>{locked ? 'Admins only' : d.state}</small>
                       </span>
                       <i />
@@ -610,6 +678,15 @@ export default function Smart() {
       {editing && admin && (
         <SmartSettings
           initialRoom={setupRoom}
+          placeOnFloor={
+            !photo && floors.length && settings.connected
+              ? () => {
+                  setDrawer(false);
+                  setPlacing(true);
+                  setEditing(false);
+                }
+              : undefined
+          }
           settings={settings}
           areas={areas}
           close={() => {
