@@ -1,9 +1,13 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { View } from './model';
 
-import vehicleURL from './model-y.png';
-const vehicle = new Image();
-vehicle.src = vehicleURL;
+import sideURL from './model-y.webp';
+import frontURL from './model-y-portrait.webp';
+
+const side = new Image();
+side.src = sideURL;
+const front = new Image();
+front.src = frontURL;
 
 function paintColor(ctx: CanvasRenderingContext2D, fill: string, path: string) {
   const lamp = fill === 'url(#lamp)';
@@ -82,6 +86,7 @@ export function Floor({
   useLayoutEffect(() => {
     const el = canvas.current!;
     const ctx = el.getContext('2d')!;
+    const vehicle = view.portrait ? front : side;
     function paint() {
       const scale = Math.min(window.devicePixelRatio, 2);
       el.width = Math.max(1, Math.round(el.clientWidth * scale));
@@ -94,14 +99,14 @@ export function Floor({
             ctx.save();
             ctx.translate(cx, cy);
             ctx.shadowColor = '#08070990';
-            ctx.shadowBlur = 5;
-            ctx.shadowOffsetY = 4;
+            ctx.shadowBlur = (el.width / w) * 0.36;
+            ctx.shadowOffsetY = (el.height / h) * 0.19;
             if (view.flat) overheadVehicle(ctx, view.portrait);
             else {
-              // Keep the wheelbase aligned with the garage depth in the cutaway.
-              if (view.portrait) ctx.rotate((50.5 * Math.PI) / 180);
-              else ctx.transform(1, -0.26, 0, 1, 0, 0);
-              ctx.drawImage(vehicle, -7.2, -4.8, 14.4, 9.6);
+              // Each camera has its own projection. Register the tire contact points
+              // to the garage floor relative to the model's center marker.
+              if (view.portrait) ctx.drawImage(vehicle, -5.64, -9.1, 10.4, 17.3);
+              else ctx.drawImage(vehicle, -8.92, -6.14, 19.25, 12.05);
             }
             ctx.restore();
           }
