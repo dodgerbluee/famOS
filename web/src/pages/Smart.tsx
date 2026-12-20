@@ -3,6 +3,7 @@ import { useDaylight } from '../components/smart/useDaylight';
 import { useCallback, useState } from 'react';
 import { christmasEnabled, christmasSource } from '../components/smart/christmas';
 import { SmartMarkers } from '../components/smart/SmartMarkers';
+import { floorLayout, fitFloor } from '../components/smart/floorLayout';
 import { Floor } from '../components/smart/Floor';
 import { SmartSettings } from '../components/smart/SmartSettings';
 import { RoomPicker } from '../components/smart/RoomPicker';
@@ -41,6 +42,7 @@ export default function Smart() {
   const [flat, setFlat] = useState(false);
   const [detail, setDetail] = useState(false);
 
+  const [focusFloor, setFocusFloor] = useState<number>();
   const [labels, setLabels] = useState(true);
   const [stage, setStage] = useState({ width: 0, height: 0 });
   const measure = useCallback((el: HTMLDivElement | null) => {
@@ -71,13 +73,19 @@ export default function Smart() {
   const readOnly = !admin && settings.mode === 'view';
   const lights = matches.map((area) => controls(area).some((d) => d.id.startsWith('light.') && isOn(d)));
   const photo = detail ? roomPhoto : outside ? exterior : undefined;
-  const floors = [0, 1]
+  const portrait =
+    focusFloor !== undefined ? stage.width < stage.height * 0.92 : flat && stage.width > stage.height * 1.25;
+  const plans = [0, 1]
     .map(
       (i) =>
-        profile?.views.find((v) => v.level === i && v.flat === flat && !v.portrait) ??
+        profile?.views.find((v) => v.level === i && v.flat === flat && v.portrait === portrait) ??
         profile?.views.find((v) => v.level === i && v.flat === flat),
     )
     .filter((v) => !!v);
+  const focused = plans.find((v) => v.level === focusFloor);
+  const floors = focused ? [focused] : plans;
+  const layout = !photo ? floorLayout(floors, stage.width, stage.height) : undefined;
+  const zoom = !photo && focused ? fitFloor(focused, stage.width, stage.height) : undefined;
   const hasView = !!photo || floors.length > 0;
   const roomName = names[room];
   const seasonal = christmasEnabled(profile, bindings);
@@ -124,6 +132,7 @@ export default function Smart() {
       openRoom();
       return;
     }
+    if (focused && !focused.pins.some((p) => p.id === i)) setFocusFloor(undefined);
     setChosen(i);
     setDetail(false);
     setDrawer(true);
@@ -131,13 +140,14 @@ export default function Smart() {
   function changeScene(enter: boolean) {
     setDrawer(false);
     setPlacing(false);
+    setFocusFloor(undefined);
     setInside(enter);
     setChosen(undefined);
     setDetail(false);
     setCommandError('');
   }
   return (
-    <section className="smart-page">
+    <section className="smart-page" data-plans={!photo && plans.length > 1}>
       <header>
         <div>
           <h1>Smart</h1>
@@ -150,7 +160,10 @@ export default function Smart() {
           </small>
         </div>
         <div className="smart-tools">
-          {exterior && inside && !detail && <button onClick={() => changeScene(false)}>← Exterior</button>}
+          {focused && !photo && <button onClick={() => setFocusFloor(undefined)}>Both floors</button>}
+          {exterior && inside && !detail && !focused && (
+            <button onClick={() => changeScene(false)}>← Exterior</button>
+          )}
           {!!names.length && (
             <button className="smart-open" onClick={() => setDrawer(true)}>
               Controls
@@ -206,38 +219,51 @@ export default function Smart() {
       )}
       <div className="smart-layout">
         {profile && hasView ? (
-          <div ref={measure} className="smart-stage">
+          <div ref={measure} className="smart-stage" data-fitted={!!layout || !!zoom}>
+            {layout &&
+              !placing &&
+              plans.map((view) => (
+                <button
+                  key={'zoom' + view.level}
+                  className={'floor-caption zoom-' + view.level}
+                  data-flat={flat}
+                  onClick={() => {
+                    setFocusFloor(view.level);
+                    if (!view.pins.some((p) => p.id === room)) setChosen(view.pins[0]?.id);
+                  }}
+                >
+                  {view.level === 0 ? 'First floor' : 'Second floor'}
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    aria-hidden="true"
+                  >
+                    <path d="M9 2h5v5M14 2 9 7M7 14H2V9M2 14l5-5" />
+                  </svg>
+                </button>
+              ))}
             {(photo ? [undefined] : floors).map((view) => {
               const ratio = view ? view.bounds[2] / view.bounds[3] : 1672 / 941;
               const split = !!view && floors.length > 1;
               const scene = view ? 'floor:' + view.level : detail ? 'room:' + roomName : 'exterior';
               const pins = photo?.pins ?? view?.pins ?? [];
-              const compact = stage.width <= 720;
-              const height = Math.min(stage.height, stage.width * (compact ? 1.22 : 0.79));
-              const share = flat ? 0.56 : compact ? 0.52 : 0.72;
-              const maxHeight = split
-                ? height * (view.level === 0 ? share : flat ? 0.43 : 0.46)
-                : stage.height;
-              const edge = (stage.height - height) / 2;
-              const inset = compact ? 0 : Math.max(0, (stage.width - height * 1.53) / 2);
               return (
                 <div
                   key={scene}
                   className={
                     'smart-model ' +
                     (front ? 'front-view ' : '') +
-                    (split ? 'floor-pair floor-' + view.level : '')
+                    (split ? 'floor-pair floor-' + view.level : zoom ? 'floor-zoom' : '')
                   }
                   style={{
                     aspectRatio: ratio,
-                    maxWidth: maxHeight * ratio,
-                    ...(split &&
-                      (view.level === 0 ? { bottom: edge, left: inset } : { top: edge, right: inset })),
+                    ...(split && layout ? layout[view.level] : (zoom ?? { maxWidth: stage.height * ratio })),
                   }}
                 >
-                  {split && (
-                    <div className="floor-caption">{view.level === 0 ? 'First floor' : 'Second floor'}</div>
-                  )}
                   {photo ? (
                     <>
                       <img
