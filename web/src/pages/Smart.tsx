@@ -1,3 +1,5 @@
+import { sceneImage } from '../components/smart/daylight';
+import { useDaylight } from '../components/smart/useDaylight';
 import { useCallback, useState } from 'react';
 import { christmasEnabled, christmasSource } from '../components/smart/christmas';
 import { SmartMarkers } from '../components/smart/SmartMarkers';
@@ -33,6 +35,7 @@ export default function Smart() {
     commandError,
     setCommandError,
   } = useSmartHome(editing);
+  const daylight = useDaylight(!!settings?.profile?.photos.some((p) => p.dayImage));
   const [inside, setInside] = useState(false);
   const [chosen, setChosen] = useState<number>();
   const [flat, setFlat] = useState(false);
@@ -238,7 +241,7 @@ export default function Smart() {
                   {photo ? (
                     <>
                       <img
-                        src={photo.image}
+                        src={sceneImage(photo, daylight)}
                         alt={photo.name}
                         className={
                           detail &&
@@ -449,7 +452,7 @@ export default function Smart() {
               </small>
               {!detail && roomPhoto && (
                 <button className="room-view-link" onClick={openRoom}>
-                  <img alt="" src={roomPhoto.image} />
+                  <img alt="" src={sceneImage(roomPhoto, daylight)} />
                   View room<span aria-hidden="true">↗</span>
                 </button>
               )}
