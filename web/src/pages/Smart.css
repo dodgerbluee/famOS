@@ -866,6 +866,7 @@
 .smart-picker.camera-panel {
   width: min(94vw, 1000px);
 }
+.smart-feed video,
 .smart-model .smart-feed img {
   position: static;
   object-fit: contain;
@@ -910,7 +911,7 @@
 .smart-model.floor-0 {
   bottom: 0;
   left: 0;
-  width: 77%;
+  width: 94%;
 }
 .smart-model.floor-1 {
   top: 0;
@@ -938,25 +939,16 @@
 .floor-pair .smart-pin small {
   display: none;
 }
-.smart-model .enter-home {
+.smart-page .smart-model .house-hit,
+.smart-page .smart-model .house-hit:hover {
   position: absolute;
-  z-index: 2;
-  left: 50%;
-  bottom: 6%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  border: 1px solid #ffddaa;
-  background: #ffce91;
-  color: #18202c;
-  font-weight: 650;
-  box-shadow: 0 6px 22px #0006;
-  padding: 10px 20px;
-  border-radius: 24px;
-  white-space: nowrap;
+  inset: 0;
+  width: 100%;
+  border-radius: 20px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
 }
-.enter-home span,
 .room-view-link span {
   font-size: 19px;
   line-height: 1;
@@ -1005,26 +997,13 @@
 @container smart-stage (max-width:720px) {
   .smart-model.floor-1 {
     width: 81%;
-    top: auto;
-    bottom: 52%;
   }
   .smart-model.floor-0 {
     width: 100%;
-    bottom: auto;
-    top: 50%;
   }
   .floor-caption {
     font-size: 10px;
   }
-  .smart-model .enter-home {
-    padding: 6px 12px;
-    font-size: 12px;
-    bottom: 3%;
-  }
-}
-
-.smart-model.front-view > img {
-  cursor: pointer;
 }
 @media (max-width: 760px) {
   .smart-page > header {
