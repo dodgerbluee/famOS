@@ -27,6 +27,7 @@ export interface Fixture {
 export interface Photo {
   name: string;
   image: string;
+  dayImage?: string;
   room?: number;
   pins: Pin[];
   devices?: Fixture[];
@@ -81,6 +82,7 @@ export function validProfile(p: Profile) {
     p.photos.every(
       (v) =>
         image(v.image) &&
+        (v.dayImage === undefined || (typeof v.dayImage === 'string' && image(v.dayImage))) &&
         (v.christmasPaths === undefined ||
           (Array.isArray(v.christmasPaths) &&
             v.christmasPaths.length <= 100 &&
