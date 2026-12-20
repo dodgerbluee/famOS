@@ -83,12 +83,14 @@ const modes = [
 ] as const;
 export function SmartSettings({
   initialRoom,
+  placeOnFloor,
   settings,
   areas,
   close,
   reload,
 }: {
   initialRoom?: string;
+  placeOnFloor?: () => void;
   settings: Settings;
   areas: Area[];
   close: () => void;
@@ -218,6 +220,11 @@ export function SmartSettings({
           </div>
         )}
         <div className="smart-scroll" key={tab}>
+          {tab === 'Rooms' && placeOnFloor && (
+            <button disabled={dirty} onClick={placeOnFloor}>
+              {dirty ? 'Save changes to place floor icons' : 'Place floor icons'}
+            </button>
+          )}
           {tab === 'Devices' && (
             <>
               <div className="smart-caption">

@@ -66,11 +66,12 @@ export function floorLayout(views: View[], width: number, height: number) {
   const w = width - pad * 2,
     h = height - pad * 2;
   const gap = width < 600 ? 18 : 24;
-  // Give the smaller floor more space on tall displays, where it sits above the first.
-  const relative =
-    views[0].flat && views[0].portrait
-      ? 1.86
-      : Math.min(1.65, Math.max(0.97, 1.92 - (width / height) * 0.62));
+  // Keep top-down plans close to the same scale so the larger floor gets more space.
+  const relative = views[0].flat
+    ? views[0].portrait
+      ? 1.08
+      : 0.96
+    : Math.min(1.65, Math.max(0.97, 1.92 - (width / height) * 0.62));
   let limit = 0,
     axis = 0;
   normals.forEach(({ x, y }, i) => {
@@ -86,8 +87,20 @@ export function floorLayout(views: View[], width: number, height: number) {
   const u = s * relative;
   const dx = Math.max(0, (w - a.width * s - b.width * u - gap) / 2);
   const dy = Math.max(0, (h - a.height * s - b.height * u - gap) / 2);
-  const first = { left: pad + dx - a.l * s, top: height - pad - dy - a.b * s, width: views[0].bounds[2] * s };
-  const second = { left: width - pad - dx - b.r * u, top: pad + dy - b.t * u, width: views[1].bounds[2] * u };
+  // On wide stages the top-down plans can sit side by side. Pull them toward
+  // the center vertically without compromising the separating line.
+  const inset =
+    views[0].flat && axis === normals.length - 1 ? Math.min(h - a.height * s, h - b.height * u) * 0.31 : 0;
+  const first = {
+    left: pad + dx - a.l * s,
+    top: height - pad - dy - inset - a.b * s,
+    width: views[0].bounds[2] * s,
+  };
+  const second = {
+    left: width - pad - dx - b.r * u,
+    top: pad + dy + inset - b.t * u,
+    width: views[1].bounds[2] * u,
+  };
   const { x, y } = normals[axis];
   const cut = b.bounds[axis].min * u - gap / 2;
   const line = (pos: number) => (pos * x - cut) / Math.max(y, 0.0001);
