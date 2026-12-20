@@ -1,5 +1,6 @@
 import { useCallback, useState, useEffect } from 'react';
 import { christmasEnabled, christmasSource } from '../components/smart/christmas';
+import { SmartMarkers } from '../components/smart/SmartMarkers';
 import { Floor } from '../components/smart/Floor';
 import { SmartSettings } from '../components/smart/SmartSettings';
 import { RoomPicker } from '../components/smart/RoomPicker';
@@ -13,6 +14,7 @@ const isOn = (d?: Entity) => d?.state === 'on';
 export default function Smart() {
   const [chargerOpen, setChargerOpen] = useState(true);
   const [decorations, setDecorations] = useState<Record<string, boolean>>({});
+  const [placing, setPlacing] = useState(false);
   const [editing, setEditing] = useState(false);
   const [setupRoom, setSetupRoom] = useState<string>();
   const [picking, setPicking] = useState(false);
@@ -23,6 +25,7 @@ export default function Smart() {
     areas,
     admin,
     load,
+    saveMarker,
     refresh,
     toggle,
     pending,
@@ -112,12 +115,14 @@ export default function Smart() {
   }
   function changeFloor(i: number) {
     setDrawer(false);
+    setPlacing(false);
     setLevel(i);
     setDetail(false);
     setCommandError('');
     const pins = (i === 2 ? exterior : profile?.views.find((v) => v.level === i))?.pins;
     setRoom(pins?.[i === 2 ? Math.floor(pins.length / 2) : 0]?.id ?? 0);
   }
+  const scene = photo ? (detail ? 'room:' + roomName : 'exterior') : 'floor:' + level;
   const pins = photo?.pins ?? view?.pins ?? [];
   const ratio = photo ? 1672 / 941 : view ? view.bounds[2] / view.bounds[3] : 1;
   return (
@@ -154,8 +159,26 @@ export default function Smart() {
               Controls
             </button>
           )}
+          {admin && profile && settings.connected && (view || photo) && (
+            <button
+              aria-pressed={placing}
+              onClick={() => {
+                setDrawer(false);
+                setPlacing(!placing);
+              }}
+            >
+              {placing ? 'Done' : 'Place icons'}
+            </button>
+          )}
           {detail ? (
-            <button onClick={() => setDetail(false)}>Back</button>
+            <button
+              onClick={() => {
+                setPlacing(false);
+                setDetail(false);
+              }}
+            >
+              Back
+            </button>
           ) : (
             view && (
               <>
@@ -171,6 +194,11 @@ export default function Smart() {
           )}
         </div>
       </header>
+      {placing && (
+        <div className="place-guide" role="status">
+          Tap a spot to place an icon, or tap an existing icon to edit or move it.
+        </div>
+      )}
       {(error || commandError) && (
         <p role="alert">
           {error || commandError} <button onClick={() => void refresh()}>Retry sync</button>
@@ -294,6 +322,20 @@ export default function Smart() {
                     </button>
                   );
                 })}
+              <SmartMarkers
+                key={scene + String(placing)}
+                scene={scene}
+                view={photo ? undefined : view}
+                admin={admin}
+                settings={settings}
+                areas={areas}
+                saveMarker={saveMarker}
+                placing={placing}
+                finish={() => setPlacing(false)}
+                toggle={toggle}
+                pending={pending}
+                commandError={commandError}
+              />
             </div>
           </div>
         ) : (

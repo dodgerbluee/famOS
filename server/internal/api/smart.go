@@ -29,7 +29,7 @@ const areaTemplate = `[
 {%- for area in (areas() | list) + [''] -%}
 {"id":{{ area | to_json }},"name":{{ (area_name(area) if area else "Unassigned") | to_json }},"entities":[
 {%- set ns = namespace(comma=false) -%}
-{%- set candidates = area_entities(area) if area else ((states.light | list + states.switch | list + states.fan | list + states.sensor | list + states.binary_sensor | list + states.device_tracker | list) | map(attribute='entity_id') | list) -%}
+{%- set candidates = area_entities(area) if area else ((states.light | list + states.switch | list + states.fan | list + states.sensor | list + states.binary_sensor | list + states.device_tracker | list + states.camera | list + states.media_player | list) | map(attribute='entity_id') | list) -%}
 {%- for e in candidates if area or not area_id(e) -%}
 {%- set domain = e.split('.')[0] -%}
 {%- set kind = state_attr(e,'device_class') -%}
@@ -38,7 +38,7 @@ const areaTemplate = `[
 {%- set connector = domain in ['sensor','binary_sensor'] and (e in wall or 'wall connector' in text) and (kind == 'energy' or 'energy' in text or 'status' in text or 'vehicle connected' in text) -%}
 {%- set tracker = domain == 'device_tracker' -%}
 {%- set tesla = tracker and (e in cars or 'tesla' in text or 'model y' in text) -%}
-{%- if (connector or tracker or domain in ['light','switch','fan'] or (domain == 'sensor' and kind in ['temperature','humidity'])) and not is_hidden_entity(e) -%}
+{%- if (connector or tracker or domain in ['light','switch','fan','camera','media_player'] or (domain == 'sensor' and kind in ['temperature','humidity'])) and not is_hidden_entity(e) -%}
 {% if ns.comma %},{% endif %}{% set ns.comma = true %}
 {{ dict(id=e,name=label,state=(('home' if is_state(e,'home') else 'away') if tracker else states(e)),kind=('tesla_tracker' if tesla else 'wall_connector' if connector else kind or ''),unit=state_attr(e,'unit_of_measurement') or '') | to_json }}
 {%- endif -%}
@@ -64,7 +64,7 @@ type smartArea struct {
 }
 
 var smartClient = &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-var controlID = regexp.MustCompile("^(light|switch|fan)\\.[a-z0-9_]+$")
+var controlID = regexp.MustCompile("^(light|switch|fan|media_player)\\.[a-z0-9_]+$")
 
 func (c smartConnection) post(ctx context.Context, path string, body any, out any) error {
 	payload, err := json.Marshal(body)
@@ -136,7 +136,7 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 				}
 				if kiosk {
 					switch r.Method + " " + r.URL.Path {
-					case "GET /api/smart/access", "GET /api/smart/dashboard", "GET /api/smart/areas", "POST /api/smart/control":
+					case "GET /api/smart/camera", "GET /api/smart/access", "GET /api/smart/dashboard", "GET /api/smart/areas", "POST /api/smart/control":
 					default:
 						writeError(w, 403, "Admin login required")
 						return
@@ -190,6 +190,8 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 				writeJSON(w, 200, map[string]bool{"ok": true})
 			}
 			switch r.Method + " " + r.URL.Path {
+			case "GET /api/smart/camera":
+				c.camera(w, r, bindings, kiosk)
 			case "PUT /api/smart/access":
 				var req struct{ Mode string }
 				if readJSON(r, &req) != nil || (req.Mode != "admin" && req.Mode != "view" && req.Mode != "control") {
@@ -209,6 +211,13 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 				endpoint := c.URL
 				if kiosk {
 					endpoint = ""
+					for key := range bindings {
+						if strings.HasPrefix(key, "marker:") {
+							if _, ok := readMarker(bindings, key, true); !ok {
+								delete(bindings, key)
+							}
+						}
+					}
 				}
 				writeJSON(w, 200, map[string]any{"url": endpoint, "connected": c.Token != "", "mode": mode, "profile": json.RawMessage(profile), "bindings": bindings})
 			case "PUT /api/smart/profile":
@@ -223,6 +232,30 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 					return
 				}
 				save("INSERT INTO smart_home(family_id,profile) VALUES(?,?) ON CONFLICT(family_id) DO UPDATE SET profile=excluded.profile", family, string(raw))
+			case "PUT /api/smart/marker":
+				// Update one marker without replacing another admin's device permissions.
+				var change struct {
+					Key   string
+					Value *string
+				}
+				if readJSON(r, &change) != nil || !markerKey.MatchString(change.Key) {
+					writeError(w, 400, "Invalid icon")
+					return
+				}
+				if change.Value != nil {
+					var marker smartMarker
+					if len(*change.Value) > 4096 || json.Unmarshal([]byte(*change.Value), &marker) != nil || !marker.valid() {
+						writeError(w, 400, "Invalid icon source")
+						return
+					}
+				}
+				patch, _ := json.Marshal(map[string]*string{change.Key: change.Value})
+				var updated string
+				if err := database.QueryRowContext(r.Context(), "UPDATE smart_home SET bindings=json_patch(bindings,?) WHERE family_id=? RETURNING bindings", string(patch), family).Scan(&updated); err != nil {
+					fail()
+					return
+				}
+				writeJSON(w, 200, json.RawMessage(updated))
 			case "PUT /api/smart/bindings":
 				var binding map[string]string
 				if readJSON(r, &binding) != nil || binding == nil {
@@ -278,6 +311,9 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 									continue
 								}
 							}
+							if strings.HasPrefix(e.ID, "camera.") || (strings.HasPrefix(e.ID, "media_player.") && !linkedSound(bindings, e.ID, true)) {
+								continue
+							}
 							if bindings["hide:"+e.ID] != "1" {
 								visible[i].Entities = append(visible[i].Entities, e)
 							}
@@ -295,7 +331,9 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 					writeError(w, 400, "Invalid device command")
 					return
 				}
-				if bindings["hide:"+cmd.ID] == "1" || (kiosk && bindings["admin:"+cmd.ID] == "1") {
+				player := strings.HasPrefix(cmd.ID, "media_player.")
+				linked := linkedSound(bindings, cmd.ID, kiosk)
+				if (player && !linked) || bindings["hide:"+cmd.ID] == "1" || (kiosk && bindings["admin:"+cmd.ID] == "1") {
 					writeError(w, 403, "Device access denied")
 					return
 				}
@@ -308,7 +346,7 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 					found := false
 					for _, a := range areas {
 						for _, e := range a.Entities {
-							if e.ID == cmd.ID && (e.State == "on" || e.State == "off") && (a.ID != "" || bindings["room:"+e.ID] != "") {
+							if e.ID == cmd.ID && (e.State == "on" || e.State == "off" || player && (e.State == "idle" || e.State == "playing" || e.State == "paused")) && (linked || a.ID != "" || bindings["room:"+e.ID] != "") {
 								found = true
 							}
 						}
@@ -323,6 +361,12 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 				if *cmd.On {
 					action = "turn_on"
 				}
+				if player {
+					action = "media_stop"
+					if *cmd.On {
+						action = "media_play"
+					}
+				}
 				if err := c.post(r.Context(), "services/"+domain+"/"+action, map[string]string{"entity_id": cmd.ID}, nil); err != nil {
 					writeError(w, 502, "Home Assistant could not update the device")
 					return
@@ -331,11 +375,13 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 				writeJSON(w, 200, map[string]bool{"ok": true})
 			}
 		}
+		r.Get("/camera", handle)
 		r.Get("/access", handle)
 		r.Put("/access", handle)
 		r.Get("/dashboard", handle)
 		r.Get("/settings", handle)
 		r.Put("/profile", handle)
+		r.Put("/marker", handle)
 		r.Put("/bindings", handle)
 		r.Put("/connection", handle)
 		r.Delete("/connection", handle)

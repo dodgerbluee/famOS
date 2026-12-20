@@ -27,3 +27,12 @@ Open **Settings → Rooms → Christmas lights** to show or hide the seasonal sw
 The optional photo field `christmasPaths` takes an array of SVG path strings on a 700 × 394 coordinate grid. It traces bulbs along architectural details. Photos without paths use a simple strand, and floor views outline the selected rooms.
 
 The garage photo shows live Wall Connector readings at the charger. Tap the lightning bolt to collapse or reopen the card.
+
+### Camera and Nanit icons
+
+As an admin, open a room photo, the exterior, or either floor and select **Place icons**. Tap the location, choose an icon type, select the Home Assistant entities, and save. Repeat for each location. To edit an icon, return to **Place icons**, tap the icon, and choose **Move** or **Remove**. Moving requires a new tap and **Save icon**. Icons belong to the current photo or floor. The two floor projections share positions. Keep room names stable when replacing a photo and check the placement after changing the crop.
+
+- **Camera** and **Nanit camera** open an in-page viewer. Pick a visible Home Assistant camera entity, including cameras provided by Frigate or Nanit. A camera available only through the separate famOS Cameras tab needs a Home Assistant camera entity first. The viewer requests the Home Assistant [camera proxy](https://github.com/home-assistant/core/blob/dev/homeassistant/components/camera/__init__.py) through famOS. It tries MJPEG video, then still frames every two seconds. Audio and two-way talk are unavailable.
+- **Nanit Sound + Light** can link a light or switch plus a separate sound switch or media player. Either source is optional. A player uses play and stop. Existing device visibility and admin-only rules apply. The [Nanit integration](https://github.com/wealthystudent/ha-nanit) must expose controllable entities for these actions.
+
+Icons are private by default. Enable sharing individually to allow kiosks to see them. A view-only kiosk can view shared video but cannot change devices. Hiding an icon does not change the permissions of an underlying light or switch elsewhere in Smart. Mark a device admin-only in Devices to restrict it everywhere in Smart. Saved icons are family settings and survive profile imports. No camera URL or token belongs in a floor plan.
