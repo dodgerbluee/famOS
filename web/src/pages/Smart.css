@@ -903,34 +903,65 @@
   font-size: 13px;
   white-space: nowrap;
 }
+.smart-model.floor-zoom,
 .smart-model.floor-pair {
   top: auto;
   left: auto;
   transform: none;
 }
-.smart-model.floor-0 {
-  bottom: 0;
-  left: 0;
-  width: 94%;
+.smart-stage[data-fitted='true'] {
+  overflow: clip;
 }
-.smart-model.floor-1 {
-  top: 0;
-  right: 0;
-  width: 55%;
-}
-.floor-caption {
-  position: absolute;
-  top: 1%;
-  left: 1%;
-  font-weight: 600;
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
-  font-size: 11px;
-  color: #b7d3ee;
+.floor-pair {
   pointer-events: none;
 }
-.floor-pair canvas {
-  filter: drop-shadow(0 14px 18px #0003);
+.floor-pair canvas,
+.floor-pair button {
+  pointer-events: auto;
+}
+.floor-pair canvas,
+.floor-pair .marker-target {
+  clip-path: var(--floor-clip);
+}
+@media (min-width: 1001px) {
+  .smart-page[data-plans='true'] {
+    padding: 10px 1.4%;
+    gap: 4px;
+  }
+  .smart-page[data-plans='true'] .smart-layout {
+    gap: 8px;
+  }
+  .smart-page[data-plans='true'] aside {
+    width: clamp(280px, 23vw, 350px);
+  }
+}
+.smart-stage .floor-caption {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #d0e5ff;
+  background: #10223be6;
+  z-index: 2;
+}
+.zoom-0 {
+  bottom: 1%;
+  left: 0;
+}
+.zoom-1 {
+  top: 1%;
+  right: 0;
+}
+.floor-caption[data-flat='true'].zoom-0 {
+  bottom: auto;
+  top: 1%;
+}
+.floor-caption[data-flat='true'].zoom-1 {
+  top: auto;
+  bottom: 1%;
 }
 .floor-pair .smart-pin {
   padding: 4px 7px;
@@ -995,13 +1026,8 @@
   flex-wrap: wrap;
 }
 @container smart-stage (max-width:720px) {
-  .smart-model.floor-1 {
-    width: 81%;
-  }
-  .smart-model.floor-0 {
-    width: 100%;
-  }
-  .floor-caption {
+  .smart-stage .floor-caption {
+    padding: 4px 6px;
     font-size: 10px;
   }
 }
@@ -1026,9 +1052,6 @@
   }
 }
 @container smart-stage (max-width:720px) {
-  .floor-caption {
-    top: -12px;
-  }
   .floor-1 .smart-pin:not([aria-pressed='true']) span,
   .front-view .smart-pin:not([aria-pressed='true']) span {
     display: inline;

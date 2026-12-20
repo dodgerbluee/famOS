@@ -20,7 +20,7 @@ function paintColor(ctx: CanvasRenderingContext2D, fill: string, path: string) {
   const cy = lamp ? points[1] : (Math.min(...ys) + Math.max(...ys)) / 2;
   if (!Number.isFinite(cx + cy + radius) || radius <= 0) return 'transparent';
   const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-  gradient.addColorStop(0, lamp ? '#fffadc' : glow ? '#ffda9d' : '#00000000');
+  gradient.addColorStop(0, lamp ? '#fffadc' : glow ? '#ffda9d94' : '#00000000');
   gradient.addColorStop(1, lamp || glow ? '#ffac5400' : '#00000070');
   return gradient;
 }
@@ -89,7 +89,7 @@ export function Floor({
           ctx.fillStyle = selected ? '#a97445' : paintColor(ctx, fill, source);
           ctx.fill(path);
           if (!view.flat && !on && /^#[a-f\d]{6}$/i.test(fill)) {
-            ctx.fillStyle = '#090b1a69';
+            ctx.fillStyle = '#090b1a45';
             ctx.fill(path);
           }
         }
