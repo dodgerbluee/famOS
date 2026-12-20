@@ -10,6 +10,7 @@ import (
 	"net/textproto"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -55,10 +56,14 @@ func (m smartMarker) valid() bool {
 var cameraID = regexp.MustCompile(`^camera\.[a-z0-9_]+$`)
 
 // Resolve the entity from the family's saved marker. The client never receives a HA URL or token.
-func (c smartConnection) camera(w http.ResponseWriter, r *http.Request, bindings map[string]string, kiosk bool) {
+func (c smartConnection) camera(w http.ResponseWriter, r *http.Request, bindings map[string]string, kiosk bool, streams *sync.Map) {
 	m, ok := readMarker(bindings, r.URL.Query().Get("marker"), kiosk)
 	if !ok || (m.Kind != "camera" && m.Kind != "nanit") || !cameraID.MatchString(m.Camera) || c.Token == "" || bindings["hide:"+m.Camera] == "1" || kiosk && bindings["admin:"+m.Camera] == "1" {
 		writeError(w, 403, "Camera access denied")
+		return
+	}
+	if r.URL.Query().Has("hls") {
+		c.hls(w, r, m.Camera, streams)
 		return
 	}
 	path := "camera_proxy/"
