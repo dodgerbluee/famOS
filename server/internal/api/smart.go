@@ -29,7 +29,7 @@ const areaTemplate = `[
 {%- for area in (areas() | list) + [''] -%}
 {"id":{{ area | to_json }},"name":{{ (area_name(area) if area else "Unassigned") | to_json }},"entities":[
 {%- set ns = namespace(comma=false) -%}
-{%- set candidates = area_entities(area) if area else ((states.light | list + states.switch | list + states.fan | list + states.sensor | list + states.binary_sensor | list + states.device_tracker | list + states.camera | list + states.media_player | list) | map(attribute='entity_id') | list) -%}
+{%- set candidates = area_entities(area) if area else ((states.light | list + states.switch | list + states.fan | list + states.sensor | list + states.binary_sensor | list + states.device_tracker | list + states.camera | list + states.media_player | list + states.number | list) | map(attribute='entity_id') | list) -%}
 {%- for e in candidates if area or not area_id(e) -%}
 {%- set domain = e.split('.')[0] -%}
 {%- set kind = state_attr(e,'device_class') -%}
@@ -38,9 +38,10 @@ const areaTemplate = `[
 {%- set connector = domain in ['sensor','binary_sensor'] and (e in wall or 'wall connector' in text) and (kind == 'energy' or 'energy' in text or 'status' in text or 'vehicle connected' in text) -%}
 {%- set tracker = domain == 'device_tracker' -%}
 {%- set tesla = tracker and (e in cars or 'tesla' in text or 'model y' in text) -%}
-{%- if (connector or tracker or domain in ['light','switch','fan','camera','media_player'] or (domain == 'sensor' and kind in ['temperature','humidity'])) and not is_hidden_entity(e) -%}
+{%- set volume = domain == 'number' and 'volume' in text and state_attr(e,'min') == 0 and state_attr(e,'max') == 100 -%}
+{%- if (volume or connector or tracker or domain in ['light','switch','fan','camera','media_player'] or (domain == 'sensor' and kind in ['temperature','humidity'])) and not is_hidden_entity(e) -%}
 {% if ns.comma %},{% endif %}{% set ns.comma = true %}
-{{ dict(id=e,name=label,state=(('home' if is_state(e,'home') else 'away') if tracker else states(e)),kind=('tesla_tracker' if tesla else 'wall_connector' if connector else kind or ''),unit=state_attr(e,'unit_of_measurement') or '') | to_json }}
+{{ dict(id=e,name=label,device=(device_id(e) or '' if domain in ['number','switch','media_player','light'] else ''),volume=(state_attr(e,'volume_level') if domain=='media_player' else none),state=(('home' if is_state(e,'home') else 'away') if tracker else states(e)),kind=('tesla_tracker' if tesla else 'wall_connector' if connector else kind or ''),unit=state_attr(e,'unit_of_measurement') or '') | to_json }}
 {%- endif -%}
 {%- endfor -%}
 ]}{% if not loop.last %},{% endif %}
@@ -52,15 +53,20 @@ type smartConnection struct {
 	Token string `json:"token"`
 }
 type smartArea struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Entities []struct {
-		ID    string `json:"id"`
-		Name  string `json:"name"`
-		State string `json:"state"`
-		Kind  string `json:"kind"`
-		Unit  string `json:"unit"`
-	} `json:"entities"`
+	ID       string        `json:"id"`
+	Name     string        `json:"name"`
+	Entities []smartEntity `json:"entities"`
+}
+type smartEntity struct {
+	Device       string   `json:"device,omitempty"`
+	Volume       *float64 `json:"volume,omitempty"`
+	VolumeSource string   `json:"volumeSource,omitempty"`
+
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	State string `json:"state"`
+	Kind  string `json:"kind"`
+	Unit  string `json:"unit"`
 }
 
 var smartClient = &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -115,6 +121,7 @@ func (cache *areaCache) snapshot(ctx context.Context, c smartConnection) ([]smar
 	if err := c.post(ctx, "template", map[string]string{"template": areaTemplate}, &result); err != nil || result == nil {
 		return nil, errors.New("could not load areas")
 	}
+	matchVolumeSources(result)
 	cache.connection = c
 	cache.areas = result
 	cache.expires = time.Now().Add(4 * time.Second)
@@ -136,7 +143,7 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 				}
 				if kiosk {
 					switch r.Method + " " + r.URL.Path {
-					case "GET /api/smart/camera", "GET /api/smart/access", "GET /api/smart/dashboard", "GET /api/smart/areas", "POST /api/smart/control":
+					case "GET /api/smart/camera", "GET /api/smart/access", "GET /api/smart/dashboard", "GET /api/smart/areas", "POST /api/smart/control", "POST /api/smart/volume":
 					default:
 						writeError(w, 403, "Admin login required")
 						return
@@ -248,6 +255,17 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 						writeError(w, 400, "Invalid icon source")
 						return
 					}
+					if marker.Kind != "sound" {
+						areas, err := cache.snapshot(r.Context(), c)
+						if err != nil {
+							writeError(w, 502, "Could not check camera assignment")
+							return
+						}
+						if !marker.cameraInRoom(areas, bindings) {
+							writeError(w, 400, "Assign this camera to the room first")
+							return
+						}
+					}
 				}
 				patch, _ := json.Marshal(map[string]*string{change.Key: change.Value})
 				var updated string
@@ -299,6 +317,12 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 					return
 				}
 				if kiosk {
+					sharedVolumes := map[string]bool{}
+					for key := range bindings {
+						if m, ok := readMarker(bindings, key, true); ok && m.Kind == "sound" && bindings["hide:"+m.Sound] != "1" {
+							sharedVolumes[m.volumeID(areas)] = true
+						}
+					}
 					visible := make([]smartArea, len(areas))
 					for i, a := range areas {
 						visible[i] = a
@@ -311,6 +335,9 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 									continue
 								}
 							}
+							if strings.HasPrefix(e.ID, "number.") && !sharedVolumes[e.ID] {
+								continue
+							}
 							if strings.HasPrefix(e.ID, "camera.") || (strings.HasPrefix(e.ID, "media_player.") && !linkedSound(bindings, e.ID, true)) {
 								continue
 							}
@@ -322,6 +349,43 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 					areas = visible
 				}
 				writeJSON(w, 200, areas)
+			case "POST /api/smart/volume":
+				var cmd struct {
+					Key     string
+					Percent *int
+					ID      string
+				}
+				if readJSON(r, &cmd) != nil || cmd.Percent == nil || *cmd.Percent < 0 || *cmd.Percent > 100 {
+					writeError(w, 400, "Invalid volume")
+					return
+				}
+				m, ok := readMarker(bindings, cmd.Key, kiosk)
+				if !ok || m.Kind != "sound" || !m.valid() || m.Sound == "" || c.Token == "" {
+					writeError(w, 403, "Sound control unavailable")
+					return
+				}
+				areas, err := cache.snapshot(r.Context(), c)
+				if err != nil {
+					writeError(w, 502, "Cannot check volume")
+					return
+				}
+				id := m.volumeID(areas)
+				if id == "" || id != cmd.ID || bindings["hide:"+id] == "1" || bindings["hide:"+m.Sound] == "1" || kiosk && (bindings["admin:"+id] == "1" || bindings["admin:"+m.Sound] == "1") {
+					writeError(w, 403, "Volume unavailable")
+					return
+				}
+				path := "services/number/set_value"
+				payload := map[string]any{"entity_id": id, "value": *cmd.Percent}
+				if strings.HasPrefix(id, "media_player.") {
+					path = "services/media_player/volume_set"
+					payload = map[string]any{"entity_id": id, "volume_level": float64(*cmd.Percent) / 100}
+				}
+				if err := c.post(r.Context(), path, payload, nil); err != nil {
+					writeError(w, 502, "Home Assistant could not set volume")
+					return
+				}
+				caches.Delete(family)
+				writeJSON(w, 200, map[string]bool{"ok": true})
 			case "POST /api/smart/control":
 				var cmd struct {
 					ID string
@@ -386,6 +450,7 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 		r.Put("/connection", handle)
 		r.Delete("/connection", handle)
 		r.Get("/areas", handle)
+		r.Post("/volume", handle)
 		r.Post("/control", handle)
 	}
 }

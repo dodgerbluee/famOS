@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect } from 'react';
+import { useCallback, useState } from 'react';
 import { christmasEnabled, christmasSource } from '../components/smart/christmas';
 import { SmartMarkers } from '../components/smart/SmartMarkers';
 import { Floor } from '../components/smart/Floor';
@@ -33,24 +33,18 @@ export default function Smart() {
     commandError,
     setCommandError,
   } = useSmartHome(editing);
-  const [level, setLevel] = useState(0);
-  const [room, setRoom] = useState(0);
+  const [inside, setInside] = useState(false);
+  const [chosen, setChosen] = useState<number>();
   const [flat, setFlat] = useState(false);
   const [detail, setDetail] = useState(false);
 
   const [labels, setLabels] = useState(true);
-  const [portrait, setPortrait] = useState(window.innerWidth < 640);
   const [stageHeight, setStageHeight] = useState(0);
   const measure = useCallback((el: HTMLDivElement | null) => {
     if (!el) return;
     const observer = new ResizeObserver(([entry]) => setStageHeight(entry.contentRect.height));
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
-    const resize = () => setPortrait(window.innerWidth < 640);
-    window.addEventListener('resize', resize);
-    return () => window.removeEventListener('resize', resize);
   }, []);
   if (!settings)
     return (
@@ -61,6 +55,11 @@ export default function Smart() {
     );
   const { profile, bindings } = settings;
   const names = profile?.rooms ?? areas.filter((a) => a.id).map((a) => a.name);
+  const exterior = profile?.photos.find((p) => p.room == null);
+  const outside = !!exterior && !inside;
+  const room = chosen ?? (outside ? exterior.pins[Math.floor(exterior.pins.length / 2)]?.id : undefined) ?? 0;
+  const roomPhoto = profile?.photos.find((p) => p.room === room);
+  const level = outside ? 2 : (profile?.views.find((v) => v.pins.some((p) => p.id === room))?.level ?? 0);
   const matches = roomInventory(names, areas, bindings);
   const allowed = (d: Entity) => canControl(d, admin, settings);
   const current = matches[room];
@@ -68,11 +67,15 @@ export default function Smart() {
   const active = devices.filter((d) => isOn(d) && allowed(d) && !Object.hasOwn(pending, d.id));
   const readOnly = !admin && settings.mode === 'view';
   const lights = matches.map((area) => controls(area).some((d) => d.id.startsWith('light.') && isOn(d)));
-  const exterior = profile?.photos.find((p) => p.room == null);
-  const photo = detail ? profile?.photos.find((p) => p.room === room) : level === 2 ? exterior : undefined;
-  const view =
-    profile?.views.find((v) => v.level === level && v.flat === flat && v.portrait === portrait) ??
-    profile?.views.find((v) => v.level === level && v.flat === flat);
+  const photo = detail ? roomPhoto : outside ? exterior : undefined;
+  const floors = [0, 1]
+    .map(
+      (i) =>
+        profile?.views.find((v) => v.level === i && v.flat === flat && !v.portrait) ??
+        profile?.views.find((v) => v.level === i && v.flat === flat),
+    )
+    .filter((v) => !!v);
+  const hasView = !!photo || floors.length > 0;
   const roomName = names[room];
   const seasonal = christmasEnabled(profile, bindings);
   const front = level === 2 && !detail;
@@ -107,24 +110,29 @@ export default function Smart() {
   );
   const fixtures =
     photo?.devices?.map((f) => ({ ...f, entity: matchFixture(f, names[room], current, bindings) })) ?? [];
+  function openRoom() {
+    setPlacing(false);
+    setDrawer(false);
+    setDetail(true);
+  }
   function select(i: number) {
     setCommandError('');
-    setRoom(i);
-    setDrawer(!profile?.photos.some((p) => p.room === i));
-    setDetail(!!profile?.photos.some((p) => p.room === i));
+    if (i === chosen && roomPhoto && !detail) {
+      openRoom();
+      return;
+    }
+    setChosen(i);
+    setDetail(false);
+    setDrawer(true);
   }
-  function changeFloor(i: number) {
+  function changeScene(enter: boolean) {
     setDrawer(false);
     setPlacing(false);
-    setLevel(i);
+    setInside(enter);
+    setChosen(undefined);
     setDetail(false);
     setCommandError('');
-    const pins = (i === 2 ? exterior : profile?.views.find((v) => v.level === i))?.pins;
-    setRoom(pins?.[i === 2 ? Math.floor(pins.length / 2) : 0]?.id ?? 0);
   }
-  const scene = photo ? (detail ? 'room:' + roomName : 'exterior') : 'floor:' + level;
-  const pins = photo?.pins ?? view?.pins ?? [];
-  const ratio = photo ? 1672 / 941 : view ? view.bounds[2] / view.bounds[3] : 1;
   return (
     <section className="smart-page">
       <header>
@@ -138,28 +146,14 @@ export default function Smart() {
               : 'Home Assistant disconnected'}
           </small>
         </div>
-        {profile && (
-          <nav>
-            {(
-              [
-                ['Exterior', 2],
-                ['First floor', 0],
-                ['Second floor', 1],
-              ] as const
-            ).map(([label, i]) => (
-              <button key={label} aria-pressed={level === i} onClick={() => changeFloor(i)}>
-                {label}
-              </button>
-            ))}
-          </nav>
-        )}
         <div className="smart-tools">
+          {exterior && inside && !detail && <button onClick={() => changeScene(false)}>← Exterior</button>}
           {!!names.length && (
             <button className="smart-open" onClick={() => setDrawer(true)}>
               Controls
             </button>
           )}
-          {admin && profile && settings.connected && (view || photo) && (
+          {admin && profile && settings.connected && hasView && (
             <button
               aria-pressed={placing}
               onClick={() => {
@@ -180,7 +174,8 @@ export default function Smart() {
               Back
             </button>
           ) : (
-            view && (
+            !photo &&
+            floors.length > 0 && (
               <>
                 <button onClick={() => setFlat(!flat)}>{flat ? '3D view' : 'Top view'}</button>
                 <button aria-pressed={labels} onClick={() => setLabels(!labels)}>
@@ -190,7 +185,9 @@ export default function Smart() {
             )
           )}
           {admin && (
-            <button onClick={() => setEditing(true)}>{settings.connected ? 'Settings' : 'Connect'}</button>
+            <button className="smart-options" onClick={() => setEditing(true)}>
+              {settings.connected ? 'Settings' : 'Connect'}
+            </button>
           )}
         </div>
       </header>
@@ -205,138 +202,166 @@ export default function Smart() {
         </p>
       )}
       <div className="smart-layout">
-        {profile && (view || photo) ? (
+        {profile && hasView ? (
           <div ref={measure} className="smart-stage">
-            <div
-              className="smart-model"
-              style={{ aspectRatio: ratio, width: '100%', maxWidth: stageHeight * ratio }}
-            >
-              {photo ? (
-                <>
-                  <img
-                    src={photo.image}
-                    alt={photo.name}
-                    className={
-                      detail &&
-                      photo.name === 'Garage' &&
-                      devices.some((d) => d.id.startsWith('light.')) &&
-                      !lights[room]
-                        ? 'garage-dim'
-                        : ''
-                    }
-                  />
-                  {showChristmas && christmasOn && (
-                    <svg
-                      aria-hidden="true"
-                      className="smart-garland"
-                      viewBox="0 0 700 394"
-                      preserveAspectRatio="none"
-                    >
-                      {(photo.christmasPaths?.length
-                        ? photo.christmasPaths
-                        : ['M8 12 Q92 58 178 12 Q263 58 350 12 Q436 58 522 12 Q607 58 692 12']
-                      ).map((path, i) => (
-                        <path d={path} key={i} />
-                      ))}
-                    </svg>
+            {(photo ? [undefined] : floors).map((view) => {
+              const ratio = view ? view.bounds[2] / view.bounds[3] : 1672 / 941;
+              const split = !!view && floors.length > 1;
+              const scene = view ? 'floor:' + view.level : detail ? 'room:' + roomName : 'exterior';
+              const pins = photo?.pins ?? view?.pins ?? [];
+              const maxHeight = stageHeight * (split ? (view.level === 0 ? 0.595 : 0.49) : 1);
+              return (
+                <div
+                  key={scene}
+                  className={
+                    'smart-model ' +
+                    (front ? 'front-view ' : '') +
+                    (split ? 'floor-pair floor-' + view.level : '')
+                  }
+                  style={{ aspectRatio: ratio, maxWidth: maxHeight * ratio }}
+                >
+                  {split && (
+                    <div className="floor-caption">{view.level === 0 ? 'First floor' : 'Second floor'}</div>
                   )}
-                  {showConnector && detail && (
-                    <div className="smart-wall">
-                      {chargerOpen && charger}
-                      <button
-                        aria-label="Wall Connector details"
-                        aria-expanded={chargerOpen}
-                        onClick={() => setChargerOpen(!chargerOpen)}
-                      >
+                  {front && !placing && (
+                    <button className="enter-home" onClick={() => changeScene(true)}>
+                      Enter home <span aria-hidden="true">→</span>
+                    </button>
+                  )}
+                  {photo ? (
+                    <>
+                      <img
+                        src={photo.image}
+                        onClick={front && !placing ? () => changeScene(true) : undefined}
+                        alt={photo.name}
+                        className={
+                          detail &&
+                          photo.name === 'Garage' &&
+                          devices.some((d) => d.id.startsWith('light.')) &&
+                          !lights[room]
+                            ? 'garage-dim'
+                            : ''
+                        }
+                      />
+                      {showChristmas && christmasOn && (
                         <svg
-                          viewBox="0 0 24 24"
-                          width="18"
-                          height="18"
-                          fill="currentColor"
                           aria-hidden="true"
+                          className="smart-garland"
+                          viewBox="0 0 700 394"
+                          preserveAspectRatio="none"
                         >
-                          <path d="M14 1 4 14h7l-1 9 10-14h-7Z" />
+                          {(photo.christmasPaths?.length
+                            ? photo.christmasPaths
+                            : ['M8 12 Q92 58 178 12 Q263 58 350 12 Q436 58 522 12 Q607 58 692 12']
+                          ).map((path, i) => (
+                            <path d={path} key={i} />
+                          ))}
                         </svg>
-                      </button>
-                    </div>
+                      )}
+                      {showConnector && detail && (
+                        <div className="smart-wall">
+                          {chargerOpen && charger}
+                          <button
+                            aria-label="Wall Connector details"
+                            aria-expanded={chargerOpen}
+                            onClick={() => setChargerOpen(!chargerOpen)}
+                          >
+                            <svg
+                              viewBox="0 0 24 24"
+                              width="18"
+                              height="18"
+                              fill="currentColor"
+                              aria-hidden="true"
+                            >
+                              <path d="M14 1 4 14h7l-1 9 10-14h-7Z" />
+                            </svg>
+                          </button>
+                        </div>
+                      )}
+                      {fixtures
+                        .filter((f) => f.entity || (admin && bindings[roomName + '/' + f.name] !== ''))
+                        .map((f) => (
+                          <div key={f.name}>
+                            {isOn(f.entity) && <img className="smart-effect" src={f.overlay} alt="" />}
+                            <button
+                              className="smart-pin"
+                              aria-pressed={isOn(f.entity)}
+                              style={{ left: f.x + '%', top: f.y + '%' }}
+                              disabled={
+                                f.entity ? !allowed(f.entity) || Object.hasOwn(pending, f.entity.id) : !admin
+                              }
+                              onClick={() => {
+                                if (f.entity) {
+                                  if (allowed(f.entity)) void toggle([f.entity], !isOn(f.entity));
+                                } else {
+                                  setSetupRoom(roomName);
+                                  setEditing(true);
+                                }
+                              }}
+                            >
+                              {f.name} · {f.entity ? f.entity.state : admin ? 'Set up' : 'Unlinked'}
+                            </button>
+                          </div>
+                        ))}
+                    </>
+                  ) : (
+                    !photo &&
+                    view && (
+                      <Floor
+                        holiday={holiday}
+                        home={tesla.home}
+                        view={view}
+                        active={room}
+                        lights={lights}
+                        select={select}
+                      />
+                    )
                   )}
-                  {fixtures
-                    .filter((f) => f.entity || (admin && bindings[roomName + '/' + f.name] !== ''))
-                    .map((f) => (
-                      <div key={f.name}>
-                        {isOn(f.entity) && <img className="smart-effect" src={f.overlay} alt="" />}
+                  {(labels || photo) &&
+                    pins.map((p) => {
+                      const readings = matches[p.id]?.entities
+                        .filter(
+                          (d) =>
+                            ['temperature', 'humidity'].includes(d.kind) && Number.isFinite(Number(d.state)),
+                        )
+                        .slice(0, 2);
+                      return (
                         <button
                           className="smart-pin"
-                          aria-pressed={isOn(f.entity)}
-                          style={{ left: f.x + '%', top: f.y + '%' }}
-                          disabled={
-                            f.entity ? !allowed(f.entity) || Object.hasOwn(pending, f.entity.id) : !admin
-                          }
-                          onClick={() => {
-                            if (f.entity) {
-                              if (allowed(f.entity)) void toggle([f.entity], !isOn(f.entity));
-                            } else {
-                              setSetupRoom(roomName);
-                              setEditing(true);
-                            }
-                          }}
+                          key={p.id}
+                          aria-label={names[p.id]}
+                          aria-pressed={room === p.id}
+                          style={{ left: p.x + '%', top: p.y + '%' }}
+                          onClick={() => select(p.id)}
                         >
-                          {f.name} · {f.entity ? f.entity.state : admin ? 'Set up' : 'Unlinked'}
+                          <i className={lights[p.id] ? 'lit' : ''} />
+                          <span>{names[p.id]}</span>
+                          {!!readings?.length && !flat && !photo && (
+                            <small>{readings.map((d) => d.state + d.unit).join(' · ')}</small>
+                          )}
                         </button>
-                      </div>
-                    ))}
-                </>
-              ) : (
-                view && (
-                  <Floor
-                    holiday={holiday}
-                    home={tesla.home}
-                    view={view}
-                    active={room}
-                    lights={lights}
-                    select={select}
+                      );
+                    })}
+                  <SmartMarkers
+                    rooms={matches}
+                    currentRoom={roomName}
+                    refresh={refresh}
+                    key={scene + String(placing)}
+                    scene={scene}
+                    view={photo ? undefined : view}
+                    admin={admin}
+                    settings={settings}
+                    areas={areas}
+                    saveMarker={saveMarker}
+                    placing={placing}
+                    finish={() => setPlacing(false)}
+                    toggle={toggle}
+                    pending={pending}
+                    commandError={commandError}
                   />
-                )
-              )}
-              {(labels || photo) &&
-                pins.map((p) => {
-                  const readings = matches[p.id]?.entities
-                    .filter(
-                      (d) => ['temperature', 'humidity'].includes(d.kind) && Number.isFinite(Number(d.state)),
-                    )
-                    .slice(0, 2);
-                  return (
-                    <button
-                      className="smart-pin"
-                      key={p.id}
-                      aria-label={names[p.id]}
-                      aria-pressed={room === p.id}
-                      style={{ left: p.x + '%', top: p.y + '%' }}
-                      onClick={() => select(p.id)}
-                    >
-                      <i className={lights[p.id] ? 'lit' : ''} />
-                      <span>{names[p.id]}</span>
-                      {!!readings?.length && !flat && !photo && (
-                        <small>{readings.map((d) => d.state + d.unit).join(' · ')}</small>
-                      )}
-                    </button>
-                  );
-                })}
-              <SmartMarkers
-                key={scene + String(placing)}
-                scene={scene}
-                view={photo ? undefined : view}
-                admin={admin}
-                settings={settings}
-                areas={areas}
-                saveMarker={saveMarker}
-                placing={placing}
-                finish={() => setPlacing(false)}
-                toggle={toggle}
-                pending={pending}
-                commandError={commandError}
-              />
-            </div>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="smart-welcome">
@@ -409,6 +434,12 @@ export default function Smart() {
                   : 'No linked area'}
                 {readOnly && ' · View only'}
               </small>
+              {!detail && roomPhoto && (
+                <button className="room-view-link" onClick={openRoom}>
+                  <img alt="" src={roomPhoto.image} />
+                  View room<span aria-hidden="true">↗</span>
+                </button>
+              )}
             </div>
             <div className="smart-devices">
               {showChristmas && (
@@ -463,7 +494,11 @@ export default function Smart() {
                 .filter((d) => !showChristmas || d.id !== linked?.id)
                 .map((d) => {
                   const domain = d.id.split('.')[0];
-                  const label = bindings['label:' + d.id] || d.name;
+                  const label =
+                    bindings['label:' + d.id] ||
+                    d.name.replace(/^.*sound\s*(?:&|and|\+)\s*light\s+(light|sound)$/i, (_, word: string) =>
+                      word.toLowerCase() === 'light' ? 'Light' : 'Sound',
+                    );
                   const locked = !admin && bindings['admin:' + d.id] === '1';
                   return (
                     <button
@@ -525,7 +560,7 @@ export default function Smart() {
           matches={matches}
           close={() => setPicking(false)}
           select={(i) => {
-            setLevel(profile?.views.find((v) => v.pins.some((p) => p.id === i))?.level ?? 0);
+            setInside(true);
             select(i);
           }}
         />
