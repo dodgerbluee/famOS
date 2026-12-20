@@ -15,7 +15,7 @@ import {
 import { isTelemetry, sources, teslaData } from './tesla';
 
 type Choice = { value: string; label: string };
-function Choose({
+export function Choose({
   title,
   value,
   choices,
@@ -281,7 +281,7 @@ export function SmartSettings({
                               checked={admin}
                               onChange={() => update('admin:' + d.id, admin ? undefined : '1')}
                             />
-                            Only admins can toggle
+                            {d.id.startsWith('camera.') ? 'Only admins can view' : 'Only admins can toggle'}
                           </label>
                         )}
                       </div>
