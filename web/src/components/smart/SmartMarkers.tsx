@@ -1,8 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
+import { api } from '../../api/client';
 import { Dialog } from '../ui/Dialog';
 import { Choose } from './SmartSettings';
 import { canControl, type Area, type Entity, type Settings, type View } from './model';
-import { markerFrame, markerKinds, markersIn, soundControl, type Kind, type Marker } from './markers';
+import {
+  roomAtPoint,
+  volumePercent,
+  markerFrame,
+  markerKinds,
+  markersIn,
+  soundControl,
+  type Kind,
+  type Marker,
+} from './markers';
 
 function Icon({ kind }: { kind: Kind }) {
   return (
@@ -105,7 +115,77 @@ function Feed({ id, title }: { id: string; title: string }) {
   );
 }
 
+function Volume({
+  source,
+  markerKey,
+  disabled,
+  refresh,
+}: {
+  source: Entity;
+  markerKey: string;
+  disabled: boolean;
+  refresh: () => Promise<void>;
+}) {
+  const reported = volumePercent(source);
+  const [value, setValue] = useState<number>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const change = useRef<number | undefined>(undefined);
+  async function commit() {
+    const percent = change.current;
+    change.current = undefined;
+    if (disabled || pending || percent == null || reported === percent) {
+      setValue(undefined);
+      return;
+    }
+    setError('');
+    setPending(true);
+    try {
+      await api.post('/api/smart/volume', { key: markerKey, id: source.id, percent });
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setValue(undefined);
+      setPending(false);
+    }
+  }
+  return (
+    <div className="sound-volume">
+      <label>
+        Volume <output>{reported === undefined ? 'Unavailable' : (value ?? reported) + '%'}</output>
+        <input
+          type="range"
+          aria-label="Volume"
+          min="0"
+          max="100"
+          step="1"
+          value={value ?? reported ?? 0}
+          disabled={disabled || pending || reported === undefined}
+          onChange={(e) => {
+            change.current = e.target.valueAsNumber;
+            setValue(change.current);
+          }}
+          onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+          onPointerUp={() => void commit()}
+          onKeyUp={() => void commit()}
+          onBlur={() => void commit()}
+          onPointerCancel={() => {
+            change.current = undefined;
+            setValue(undefined);
+          }}
+        />
+      </label>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
 interface Props {
+  refresh: () => Promise<void>;
+  rooms: (Area | undefined)[];
+  currentRoom: string;
+
   scene: string;
   view?: View;
   placing: boolean;
@@ -120,6 +200,9 @@ interface Props {
 }
 
 export function SmartMarkers({
+  rooms,
+  currentRoom,
+  refresh,
   scene,
   view,
   placing,
@@ -149,6 +232,17 @@ export function SmartMarkers({
     ).values(),
   ];
   const current = entries.find((e) => e.key === selected)?.marker;
+  const names = settings.profile?.rooms ?? [];
+  function location(x: number, y: number) {
+    if (!view) return currentRoom;
+    const hit = roomAtPoint(view, x, y);
+    return hit == null ? '' : names[hit];
+  }
+  const cameraRoom = draft?.room ?? currentRoom;
+  const cameras = rooms[names.indexOf(cameraRoom)]?.entities.filter((d) => d.id.startsWith('camera.')) ?? [];
+  const get = (id?: string) => entities.find((e) => e.id === id);
+  const audio = get(current?.sound);
+  const volume = get(current?.volume || audio?.volumeSource);
   function close() {
     setSelected('');
     setDraft(undefined);
@@ -169,26 +263,35 @@ export function SmartMarkers({
         shared: false,
       }),
       ...point,
+      room: location(x, y),
     });
     setMoving(false);
   }
-  function source(field: 'light' | 'sound' | 'camera', title: string, domains: RegExp) {
+  function source(field: 'light' | 'sound' | 'camera' | 'volume', title: string, domains: RegExp) {
     if (!draft) return;
-    const options = entities.filter((d) => domains.test(d.id));
+    const options = field === 'camera' ? cameras : entities.filter((d) => domains.test(d.id));
     return (
       <div className="config-row room-config">
         <span>{title}</span>
         <Choose
           title={'Choose ' + title}
-          value={draft[field]}
+          value={draft[field] ?? ''}
           choices={[
-            { value: '', label: options.length ? 'Unlinked' : 'No matching entities' },
+            {
+              value: '',
+              label:
+                field === 'volume'
+                  ? 'Auto · ' + (get(get(draft.sound)?.volumeSource)?.name ?? 'No match')
+                  : options.length
+                    ? 'Unlinked'
+                    : 'No matching entities',
+            },
             ...options.map((e) => ({
               value: e.id,
               label: (bindings['label:' + e.id] || e.name) + ' · ' + e.id,
             })),
           ]}
-          onChange={(id) => setDraft({ ...draft, [field]: id })}
+          onChange={(id) => setDraft({ ...draft, ...(field === 'sound' ? { volume: '' } : {}), [field]: id })}
         />
       </div>
     );
@@ -229,10 +332,7 @@ export function SmartMarkers({
         disabled={!device || !canControl(device, admin, settings) || Object.hasOwn(pending, id)}
         onClick={() => device && void toggle([device], !on)}
       >
-        <span>
-          {label}
-          <small>{raw?.name || 'Unavailable'}</small>
-        </span>
+        <span>{label}</span>
         <strong>{on ? 'On' : device?.state === 'off' ? 'Off' : 'Unavailable'}</strong>
       </button>
     );
@@ -273,7 +373,15 @@ export function SmartMarkers({
             onClick={() => {
               setSelected(key);
               if (placing && admin) {
-                setDraft(m);
+                const pos = frame?.display(m.x, m.y) ?? m;
+                setDraft({
+                  ...m,
+                  room: view
+                    ? location(pos.x, pos.y)
+                    : scene === 'exterior'
+                      ? m.room || currentRoom
+                      : currentRoom,
+                });
                 setMoving(false);
               }
             }}
@@ -302,6 +410,7 @@ export function SmartMarkers({
                       ...draft,
                       kind,
                       shared: false,
+                      volume: '',
                       label: '',
                       camera: kind === 'sound' ? '' : draft.camera,
                       light: '',
@@ -326,14 +435,31 @@ export function SmartMarkers({
               <>
                 {source('light', 'Light', /^(light|switch)\./)}
                 {source('sound', 'Sound', /^(media_player|switch)\./)}
+                {draft.sound && source('volume', 'Volume', /^number\./)}
                 <p>Link a night light and a sound machine separately. A media player uses play and stop.</p>
               </>
             ) : (
               <>
+                {scene === 'exterior' && (
+                  <div className="config-row room-config">
+                    <span>Room</span>
+                    <Choose
+                      title="Camera room"
+                      value={cameraRoom}
+                      choices={(settings.profile?.photos.find((p) => p.room == null)?.pins ?? []).map(
+                        (p) => ({ value: names[p.id], label: names[p.id] }),
+                      )}
+                      onChange={(room) => setDraft({ ...draft, room, camera: '' })}
+                    />
+                  </div>
+                )}
                 {source('camera', 'Camera', /^camera\./)}
                 <p>
-                  Choose the camera entity exposed by Home Assistant. Frigate and Nanit feeds can both appear
-                  here.
+                  {!cameraRoom
+                    ? 'Move the icon inside a room.'
+                    : cameras.length
+                      ? 'Showing cameras assigned to ' + cameraRoom + '.'
+                      : 'No cameras in ' + cameraRoom + '. Assign one in Settings → Devices.'}
                 </p>
               </>
             )}
@@ -361,7 +487,7 @@ export function SmartMarkers({
                 disabled={
                   draft.kind === 'sound'
                     ? !(draft.light || draft.sound) || draft.light === draft.sound
-                    : !draft.camera
+                    : !cameras.some((d) => d.id === draft.camera)
                 }
                 onClick={() => void save()}
               >
@@ -381,6 +507,19 @@ export function SmartMarkers({
             <>
               {control(current.light, 'Light')}
               {control(current.sound, 'Sound')}
+              {audio && volume && (
+                <Volume
+                  key={volume.id}
+                  markerKey={selected}
+                  source={volume}
+                  refresh={refresh}
+                  disabled={
+                    !canControl(soundControl(audio), admin, settings) ||
+                    (!admin && bindings['admin:' + volume.id] === '1') ||
+                    Object.hasOwn(pending, audio.id)
+                  }
+                />
+              )}
               {commandError && <p role="alert">{commandError}</p>}
             </>
           ) : (

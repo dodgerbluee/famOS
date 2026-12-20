@@ -14,6 +14,9 @@ import (
 )
 
 type smartMarker struct {
+	Room   string `json:"room"`
+	Scene  string `json:"scene"`
+	Volume string `json:"volume"`
 	Kind   string `json:"kind"`
 	Camera string `json:"camera"`
 	Sound  string `json:"sound"`
@@ -44,7 +47,7 @@ var lampID = regexp.MustCompile(`^(light|switch)\.[a-z0-9_]+$`)
 
 func (m smartMarker) valid() bool {
 	if m.Kind == "sound" {
-		return m.Sound != m.Light && (m.Sound == "" || soundID.MatchString(m.Sound)) && (m.Light == "" || lampID.MatchString(m.Light))
+		return (m.Volume == "" || volumeIDPattern.MatchString(m.Volume)) && m.Sound != m.Light && (m.Sound == "" || soundID.MatchString(m.Sound)) && (m.Light == "" || lampID.MatchString(m.Light))
 	}
 	return (m.Kind == "camera" || m.Kind == "nanit") && cameraID.MatchString(m.Camera)
 }

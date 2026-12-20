@@ -4,6 +4,8 @@ export const markerKinds = { camera: 'Camera', nanit: 'Nanit camera', sound: 'Na
 export type Kind = keyof typeof markerKinds;
 export interface Marker {
   scene: string;
+  room?: string;
+  volume?: string;
   x: number;
   y: number;
   kind: Kind;
@@ -65,4 +67,23 @@ export function soundControl(d: Entity) {
     ...d,
     state: d.state === 'playing' ? 'on' : ['paused', 'idle'].includes(d.state) ? 'off' : d.state,
   };
+}
+
+export function volumePercent(e?: Entity) {
+  if (!e || ['unknown', 'unavailable'].includes(e.state)) return;
+  const value = e.id.startsWith('media_player.')
+    ? (e.volume ?? NaN) * 100
+    : e.state.trim()
+      ? Number(e.state)
+      : NaN;
+  if (Number.isFinite(value) && value >= 0 && value <= 100) return Math.round(value);
+}
+
+export function roomAtPoint(view: View, x: number, y: number) {
+  const [left, top, w, h] = view.bounds;
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  return view.shapes.findLast(
+    (s) =>
+      s[3] === 'surface' && ctx.isPointInPath(new Path2D(s[1]), left + (x * w) / 100, top + (y * h) / 100),
+  )?.[0];
 }

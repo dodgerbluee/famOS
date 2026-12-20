@@ -72,6 +72,21 @@ func TestSmartAccessAndConnection(t *testing.T) {
 			w.Write([]byte("--test\r\nContent-Type: image/jpeg\r\n\r\n\xff\xd8\xff\xdb\r\n--test--\r\n"))
 			return
 		}
+		if strings.HasSuffix(r.URL.Path, "/volume_set") || strings.HasSuffix(r.URL.Path, "/set_value") {
+			var req struct {
+				ID     string  `json:"entity_id"`
+				Value  float64 `json:"value"`
+				Volume float64 `json:"volume_level"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+			}
+			if !(req.ID == "media_player.sound" && req.Volume == 0.37 || req.ID == "number.noise_volume" && req.Value == 37) {
+				t.Errorf("unexpected volume: %+v", req)
+			}
+			w.Write([]byte("[]"))
+			return
+		}
 		var req map[string]string
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
@@ -81,7 +96,7 @@ func TestSmartAccessAndConnection(t *testing.T) {
 			if req["template"] != areaTemplate {
 				t.Error("expected fixed area template")
 			}
-			w.Write([]byte(`[{"id":"den","name":"Den","entities":[{"id":"light.lamp","name":"Lamp","state":"on"},{"id":"camera.den","name":"Den camera","state":"idle"},{"id":"media_player.sound","name":"Noise","state":"idle"}]}]`))
+			w.Write([]byte(`[{"id":"den","name":"Den","entities":[{"id":"light.lamp","name":"Lamp","state":"on"},{"id":"camera.den","name":"Den camera","state":"idle"},{"id":"media_player.sound","name":"Noise","state":"idle","volume":0.25},{"id":"switch.noise","state":"on","device":"machine"},{"id":"number.noise_volume","state":"35","device":"machine"}]}]`))
 		case "/api/services/media_player/media_play":
 			if req["entity_id"] != "media_player.sound" {
 				t.Error("wrong player")
@@ -137,7 +152,9 @@ func TestSmartAccessAndConnection(t *testing.T) {
 	request(admin, "PUT", "marker", `{"key":"admin:light.lamp","value":null}`, 400)
 	request(admin, "PUT", "marker", `{"key":"marker:den","value":"{}"}`, 400)
 	request(admin, "PUT", "bindings", `{"admin:light.lamp":"1"}`, 200)
-	marker, _ := json.Marshal(map[string]string{"key": "marker:den", "value": `{"kind":"camera","camera":"camera.den"}`})
+	wrong, _ := json.Marshal(map[string]string{"key": "marker:den", "value": `{"scene":"room:Kitchen","kind":"camera","camera":"camera.den"}`})
+	request(admin, "PUT", "marker", string(wrong), 400)
+	marker, _ := json.Marshal(map[string]string{"key": "marker:den", "value": `{"kind":"camera","scene":"room:Den","camera":"camera.den"}`})
 	if !strings.Contains(request(admin, "PUT", "marker", string(marker), 200), "admin:light.lamp") {
 		t.Fatal("marker replaced device permissions")
 	}
@@ -155,7 +172,16 @@ func TestSmartAccessAndConnection(t *testing.T) {
 		payload, _ := json.Marshal(restrictions)
 		request(admin, "PUT", "bindings", string(payload), 200)
 	}
+	const volume = `{"key":"marker:sound","id":"media_player.sound","percent":37}`
+	const noise = `{"key":"marker:sound","id":"number.noise_volume","percent":37}`
+	machine, _ := json.Marshal(map[string]string{"key": "marker:sound", "value": `{"kind":"sound","sound":"switch.noise"}`})
+	request(admin, "PUT", "marker", string(machine), 200)
+	request(admin, "POST", "volume", noise, 200)
+	request(admin, "POST", "volume", volume, 403)
 	setMarker(false, map[string]string{})
+	request(admin, "POST", "volume", volume, 200)
+	request(admin, "POST", "volume", strings.Replace(volume, "37", "101", 1), 400)
+	request(kiosk, "POST", "volume", volume, 403)
 	request(kiosk, "GET", camera, "", 403)
 	request(other, "GET", camera, "", 403)
 	if strings.Contains(request(kiosk, "GET", "dashboard", "", 200), "marker:den") {
@@ -177,9 +203,11 @@ func TestSmartAccessAndConnection(t *testing.T) {
 	setMarker(true, map[string]string{"hide:camera.den": "1"})
 	request(admin, "GET", camera, "", 403)
 	setMarker(true, map[string]string{})
+	request(kiosk, "POST", "volume", volume, 200)
 	request(kiosk, "POST", "control", play, 200)
 	request(kiosk, "GET", camera, "", 200)
 	request(admin, "PUT", "access", `{"mode":"view"}`, 200)
+	request(kiosk, "POST", "volume", volume, 403)
 	request(kiosk, "GET", camera, "", 200)
 	request(kiosk, "POST", "control", play, 403)
 	request(kiosk, "GET", "dashboard", "", 200)
