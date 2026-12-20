@@ -105,6 +105,7 @@ func smartRevision(mode, bindings, endpoint string) string {
 // A short-lived snapshot shares discovery across wall displays. Serialize
 // discovery per household, never across households or across service calls.
 type areaCache struct {
+	streams sync.Map
 	sync.Mutex
 	expires    time.Time
 	areas      []smartArea
@@ -198,7 +199,7 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 			}
 			switch r.Method + " " + r.URL.Path {
 			case "GET /api/smart/camera":
-				c.camera(w, r, bindings, kiosk)
+				c.camera(w, r, bindings, kiosk, &cache.streams)
 			case "PUT /api/smart/access":
 				var req struct{ Mode string }
 				if readJSON(r, &req) != nil || (req.Mode != "admin" && req.Mode != "view" && req.Mode != "control") {

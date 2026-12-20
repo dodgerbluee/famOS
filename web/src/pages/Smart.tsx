@@ -39,10 +39,10 @@ export default function Smart() {
   const [detail, setDetail] = useState(false);
 
   const [labels, setLabels] = useState(true);
-  const [stageHeight, setStageHeight] = useState(0);
+  const [stage, setStage] = useState({ width: 0, height: 0 });
   const measure = useCallback((el: HTMLDivElement | null) => {
     if (!el) return;
-    const observer = new ResizeObserver(([entry]) => setStageHeight(entry.contentRect.height));
+    const observer = new ResizeObserver(([entry]) => setStage(entry.contentRect));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -209,7 +209,14 @@ export default function Smart() {
               const split = !!view && floors.length > 1;
               const scene = view ? 'floor:' + view.level : detail ? 'room:' + roomName : 'exterior';
               const pins = photo?.pins ?? view?.pins ?? [];
-              const maxHeight = stageHeight * (split ? (view.level === 0 ? 0.595 : 0.49) : 1);
+              const compact = stage.width <= 720;
+              const height = Math.min(stage.height, stage.width * (compact ? 1.22 : 0.79));
+              const share = flat ? 0.56 : compact ? 0.52 : 0.72;
+              const maxHeight = split
+                ? height * (view.level === 0 ? share : flat ? 0.43 : 0.46)
+                : stage.height;
+              const edge = (stage.height - height) / 2;
+              const inset = compact ? 0 : Math.max(0, (stage.width - height * 1.53) / 2);
               return (
                 <div
                   key={scene}
@@ -218,21 +225,20 @@ export default function Smart() {
                     (front ? 'front-view ' : '') +
                     (split ? 'floor-pair floor-' + view.level : '')
                   }
-                  style={{ aspectRatio: ratio, maxWidth: maxHeight * ratio }}
+                  style={{
+                    aspectRatio: ratio,
+                    maxWidth: maxHeight * ratio,
+                    ...(split &&
+                      (view.level === 0 ? { bottom: edge, left: inset } : { top: edge, right: inset })),
+                  }}
                 >
                   {split && (
                     <div className="floor-caption">{view.level === 0 ? 'First floor' : 'Second floor'}</div>
-                  )}
-                  {front && !placing && (
-                    <button className="enter-home" onClick={() => changeScene(true)}>
-                      Enter home <span aria-hidden="true">→</span>
-                    </button>
                   )}
                   {photo ? (
                     <>
                       <img
                         src={photo.image}
-                        onClick={front && !placing ? () => changeScene(true) : undefined}
                         alt={photo.name}
                         className={
                           detail &&
@@ -243,6 +249,13 @@ export default function Smart() {
                             : ''
                         }
                       />
+                      {front && !placing && (
+                        <button
+                          className="house-hit"
+                          aria-label="Open floor plans"
+                          onClick={() => changeScene(true)}
+                        />
+                      )}
                       {showChristmas && christmasOn && (
                         <svg
                           aria-hidden="true"

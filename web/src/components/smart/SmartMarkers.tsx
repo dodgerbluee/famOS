@@ -47,18 +47,35 @@ function Icon({ kind }: { kind: Kind }) {
   );
 }
 
-function Feed({ id, title }: { id: string; title: string }) {
+function Feed({ id, title, nanit }: { id: string; title: string; nanit: boolean }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
   const ref = useRef<HTMLImageElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState('Connecting…');
   useEffect(() => {
     const img = ref.current!;
+    const video = videoRef.current!;
+    let hls: import('hls.js').default | undefined;
+    let generation = 0;
+    let videoMode = false;
     const url = (import.meta.env.VITE_API_URL || '') + '/api/smart/camera?marker=' + encodeURIComponent(id);
     let timer: number,
       stream = true,
       failed = false;
     function clear() {
       window.clearTimeout(timer);
+      generation++;
+      videoMode = false;
+      video.onplaying = null;
+      video.onerror = null;
+      hls?.destroy();
+      hls = undefined;
+      if (video.hasAttribute('src')) {
+        video.removeAttribute('src');
+        video.load();
+      }
+      video.style.display = 'none';
+      img.style.display = '';
       img.onload = null;
       img.onerror = null;
       img.removeAttribute('src');
@@ -91,10 +108,50 @@ function Feed({ id, title }: { id: string; title: string }) {
           setStatus('Camera unavailable');
         }
       }
-      load();
+      if (!nanit) return load();
+      const current = generation;
+      videoMode = true;
+      img.style.display = 'none';
+      video.style.display = 'block';
+      const source = url + '&hls=playlist.m3u8';
+      function fallbackToImages() {
+        if (generation !== current) return;
+        clear();
+        load();
+      }
+      video.onerror = fallbackToImages;
+      timer = window.setTimeout(fallbackToImages, 25000);
+      video.onplaying = () => {
+        window.clearTimeout(timer);
+        setStatus('Camera stream');
+      };
+      if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = source;
+      } else {
+        import('hls.js')
+          .then(({ default: Hls }) => {
+            if (generation !== current) return;
+            if (!Hls.isSupported()) return fallbackToImages();
+            hls = new Hls({
+              manifestLoadPolicy: {
+                default: {
+                  ...Hls.DefaultConfig.manifestLoadPolicy.default,
+                  maxTimeToFirstByteMs: 22000,
+                  maxLoadTimeMs: 24000,
+                },
+              },
+            });
+            hls.on(Hls.Events.ERROR, (_, data) => {
+              if (data.fatal) fallbackToImages();
+            });
+            hls.loadSource(source);
+            hls.attachMedia(video);
+          })
+          .catch(fallbackToImages);
+      }
     }
     const renew = window.setInterval(() => {
-      if (stream && !failed) start();
+      if (!videoMode && stream && !failed) start();
     }, 44000);
     start();
     document.addEventListener('visibilitychange', start);
@@ -103,9 +160,10 @@ function Feed({ id, title }: { id: string; title: string }) {
       window.clearInterval(renew);
       document.removeEventListener('visibilitychange', start);
     };
-  }, [id, attempt]);
+  }, [id, attempt, nanit]);
   return (
     <div className="smart-feed">
+      <video ref={videoRef} aria-label={title} autoPlay muted playsInline controls />
       <img ref={ref} alt={title} />
       <footer>
         <span role="status">{status}</span>
@@ -523,7 +581,7 @@ export function SmartMarkers({
               {commandError && <p role="alert">{commandError}</p>}
             </>
           ) : (
-            <Feed id={selected} title={current.label} />
+            <Feed key={selected} nanit={current.kind === 'nanit'} id={selected} title={current.label} />
           )}
         </Dialog>
       )}
