@@ -12,14 +12,15 @@ export function christmasSource(
   rooms: (Area | undefined)[],
   names: string[],
   bindings: Settings['bindings'],
+  areas?: Area[],
 ) {
   const key = room === undefined ? 'christmas:front' : 'christmas:room:' + room;
-  const targets = room === undefined ? rooms : [rooms[names.indexOf(room)]];
+  const targets = room === undefined ? (areas ?? rooms) : [rooms[names.indexOf(room)]];
   const options = [
     ...new Map(
       targets
         .flatMap((a) => a?.entities ?? [])
-        .filter((d) => /^(switch|light)\./.test(d.id))
+        .filter((d) => /^(switch|light)\./.test(d.id) && bindings['hide:' + d.id] !== '1')
         .map((d) => [d.id, d]),
     ).values(),
   ];

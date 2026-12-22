@@ -24,6 +24,7 @@ import (
 // The template is fixed server-side. Return only room controls and selected
 // readings, never HA's full state or an arbitrary user-supplied template.
 const areaTemplate = `[
+{%- set local_appliances = integration_entities('localthings') -%}
 {%- set wall = integration_entities('tesla_wall_connector') -%}
 {%- set cars = (integration_entities('tesla_fleet') | list) + (integration_entities('tesla_custom') | list) + (integration_entities('tesla') | list) -%}
 {%- for area in (areas() | list) + [''] -%}
@@ -35,13 +36,20 @@ const areaTemplate = `[
 {%- set kind = state_attr(e,'device_class') -%}
 {%- set label = state_attr(e,'friendly_name') or e -%}
 {%- set text = (e ~ ' ' ~ label) | lower | replace('_',' ') -%}
+{%- set laundry = '' -%}
+{%- if domain in ['sensor','binary_sensor'] and (e in local_appliances or 'washer' in text or 'dryer' in text) -%}
+{%- set words = (text ~ ' ' ~ (device_attr(e, 'name') or '' if e in local_appliances else '')) | lower | replace('_',' ') | replace('.',' ') | replace('-',' ') -%}
+{%- if words | regex_search('machine state|job state|cycle active|running|progress|completion time|completion minutes|estimated finish|finish time|time remaining|remaining time|remaining minutes') -%}
+{%- set laundry = 'washer' if 'washer' in words.split() else 'dryer' if 'dryer' in words.split() else '' -%}
+{%- endif -%}
+{%- endif -%}
 {%- set connector = domain in ['sensor','binary_sensor'] and (e in wall or 'wall connector' in text) and (kind == 'energy' or 'energy' in text or 'status' in text or 'vehicle connected' in text) -%}
 {%- set tracker = domain == 'device_tracker' -%}
 {%- set tesla = tracker and (e in cars or 'tesla' in text or 'model y' in text) -%}
 {%- set volume = domain == 'number' and 'volume' in text and state_attr(e,'min') == 0 and state_attr(e,'max') == 100 -%}
-{%- if (volume or connector or tracker or domain in ['light','switch','fan','camera','media_player'] or (domain == 'sensor' and kind in ['temperature','humidity'])) and not is_hidden_entity(e) -%}
+{%- if (laundry or volume or connector or tracker or domain in ['light','switch','fan','camera','media_player'] or (domain == 'sensor' and kind in ['temperature','humidity'])) and not is_hidden_entity(e) -%}
 {% if ns.comma %},{% endif %}{% set ns.comma = true %}
-{{ dict(id=e,name=label,device=(device_id(e) or '' if domain in ['number','switch','media_player','light'] else ''),volume=(state_attr(e,'volume_level') if domain=='media_player' else none),state=(('home' if is_state(e,'home') else 'away') if tracker else states(e)),kind=('tesla_tracker' if tesla else 'wall_connector' if connector else kind or ''),unit=state_attr(e,'unit_of_measurement') or '') | to_json }}
+{{ dict(id=e,name=label,device=(device_id(e) or '' if domain in ['number','switch','media_player','light'] else ''),volume=(state_attr(e,'volume_level') if domain=='media_player' else none),state=(('home' if is_state(e,'home') else 'away') if tracker else states(e)),kind=('tesla_tracker' if tesla else 'wall_connector' if connector else laundry or kind or ''),unit=state_attr(e,'unit_of_measurement') or '') | to_json }}
 {%- endif -%}
 {%- endfor -%}
 ]}{% if not loop.last %},{% endif %}
@@ -411,7 +419,9 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 					found := false
 					for _, a := range areas {
 						for _, e := range a.Entities {
-							if e.ID == cmd.ID && (e.State == "on" || e.State == "off" || player && (e.State == "idle" || e.State == "playing" || e.State == "paused")) && (linked || a.ID != "" || bindings["room:"+e.ID] != "") {
+							exterior := bindings["christmas:front"] == e.ID && bindings["christmas:enabled"] != "0" &&
+								(strings.HasPrefix(e.ID, "light.") || strings.HasPrefix(e.ID, "switch."))
+							if e.ID == cmd.ID && (e.State == "on" || e.State == "off" || player && (e.State == "idle" || e.State == "playing" || e.State == "paused")) && (linked || a.ID != "" || bindings["room:"+e.ID] != "" || exterior) {
 								found = true
 							}
 						}
