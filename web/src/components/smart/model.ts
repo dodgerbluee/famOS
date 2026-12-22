@@ -124,6 +124,13 @@ export function matchFixture(
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+// LocalThings may register the cycle sensors separately from the appliance controls.
+export function laundryRoom(names: string[], area: Area, device: Entity) {
+  if (!area.id && ['washer', 'dryer'].includes(device.kind)) {
+    return names.find((name) => /^laundry( room)?$/i.test(name));
+  }
+}
+
 // A per-entity assignment takes precedence over the area registry. Keep the
 // original entity names for fixture matching even when the display name changes.
 export function roomInventory(names: string[], areas: Area[], bindings: Settings['bindings']) {
@@ -132,7 +139,7 @@ export function roomInventory(names: string[], areas: Area[], bindings: Settings
   for (const area of areas) {
     for (const device of area.entities) {
       if (bindings['hide:' + device.id] === '1') continue;
-      const target = bindings['room:' + device.id];
+      const target = bindings['room:' + device.id] || laundryRoom(names, area, device);
       names.forEach((name, i) => {
         if (target ? target === name : rooms[i]?.id === area.id) contents[i].set(device.id, device);
       });

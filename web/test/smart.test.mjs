@@ -209,3 +209,84 @@ test('card names keep overrides and distinguish controls after trimming repeated
     names,
   );
 });
+
+import {
+  laundryReadings,
+  roomTemperature,
+  temperatureSensors,
+  reading,
+} from '../src/components/smart/readings.ts';
+
+test('front lights can use an unassigned plug while room lights stay scoped and hidden switches stay hidden', () => {
+  const plug = { id: 'switch.outdoor', state: 'on' };
+  const areas = [room, { id: '', entities: [plug, { id: 'switch.hidden' }, { id: 'lock.front' }] }];
+  const bindings = { 'christmas:front': plug.id, 'hide:switch.hidden': '1', 'christmas:room:Den': plug.id };
+  const front = christmasSource(undefined, [room], ['Den'], bindings, areas);
+  assert.equal(front.entity, plug);
+  assert.deepEqual(
+    front.options.map((d) => d.id),
+    ['light.desk', plug.id],
+  );
+  assert.equal(christmasSource('Den', [room], ['Den'], bindings, areas).entity, undefined);
+  assert.equal(
+    christmasSource(undefined, [room], ['Den'], { ...bindings, ['hide:' + plug.id]: '1' }, areas).entity,
+    undefined,
+  );
+});
+
+test('room temperature can follow a selected sensor across areas while respecting visibility and offline readings', () => {
+  const local = { id: 'sensor.room', kind: 'temperature', state: '72.57', unit: '°F' };
+  const other = { ...local, id: 'sensor.hall', state: '70' };
+  const den = { entities: [local] };
+  const sensors = temperatureSensors([den, { entities: [other, { id: 'switch.ac', kind: 'temperature' }] }]);
+  const source = { 'temperature:Den': other.id };
+  assert.equal(sensors.size, 2);
+  assert.equal(reading(roomTemperature('Den', den, sensors, {})), '72.6°F');
+  assert.equal(reading(roomTemperature('Den', den, sensors, source)), '70°F');
+  assert.equal(roomTemperature('Den', { entities: [local, other] }, sensors, {}), undefined);
+  assert.equal(roomTemperature('Den', den, sensors, { ...source, 'hide:sensor.hall': '1' }), undefined);
+  assert.equal(roomTemperature('Den', den, sensors, { 'temperature:Den': 'off' }), undefined);
+  assert.equal(roomTemperature('Den', den, sensors, { 'temperature:Den': 'sensor.gone' }), undefined);
+  assert.equal(reading({ ...other, state: 'unavailable' }), undefined);
+});
+
+test('laundry separates cycle state and progress from hidden drum switches and sensor overrides', () => {
+  const sensor = (kind, id, state, unit = '') => ({
+    kind,
+    id: 'sensor.' + kind + '_' + id,
+    name: id,
+    state,
+    unit,
+  });
+  const areas = [
+    {
+      id: '',
+      entities: [
+        sensor('washer', 'progress_percentage', '45', '%'),
+        sensor('washer', 'progress', 'rinse'),
+        sensor('washer', 'completion_minutes', '14', 'min'),
+        sensor('dryer', 'machine_state', 'idle'),
+        sensor('dryer', 'progress', 'unknown'),
+        sensor('dryer', 'completion_minutes', '0', 'min'),
+        { id: 'light.drum', state: 'off' },
+      ],
+    },
+  ];
+  const rooms = roomInventory(['Laundry Room', 'Hall'], areas, { 'hide:light.drum': '1' });
+  assert.deepEqual(laundryReadings(rooms[0]), [
+    { kind: 'washer', name: 'Washer', value: 'Rinsing', details: '45% · 14 min left' },
+    { kind: 'dryer', name: 'Dryer', value: 'Idle', details: '' },
+  ]);
+  assert.deepEqual(controls(rooms[0]), []);
+  assert.deepEqual(laundryReadings(rooms[1]), []);
+  assert.equal(
+    laundryReadings({
+      entities: [sensor('washer', 'progress', 'wash'), sensor('washer', 'machine_state', 'pause')],
+    })[0].value,
+    'Paused',
+  );
+  assert.equal(
+    laundryReadings({ entities: [sensor('dryer', 'machine_state', 'unavailable')] })[0].value,
+    'Unavailable',
+  );
+});

@@ -96,10 +96,15 @@ func TestSmartAccessAndConnection(t *testing.T) {
 			if req["template"] != areaTemplate {
 				t.Error("expected fixed area template")
 			}
-			w.Write([]byte(`[{"id":"den","name":"Den","entities":[{"id":"light.lamp","name":"Lamp","state":"on"},{"id":"camera.den","name":"Den camera","state":"idle"},{"id":"media_player.sound","name":"Noise","state":"idle","volume":0.25},{"id":"switch.noise","state":"on","device":"machine"},{"id":"number.noise_volume","state":"35","device":"machine"}]}]`))
+			w.Write([]byte(`[{"id":"den","name":"Den","entities":[{"id":"light.lamp","name":"Lamp","state":"on"},{"id":"camera.den","name":"Den camera","state":"idle"},{"id":"media_player.sound","name":"Noise","state":"idle","volume":0.25},{"id":"switch.noise","state":"on","device":"machine"},{"id":"number.noise_volume","state":"35","device":"machine"}]},{"id":"","name":"Unassigned","entities":[{"id":"switch.plug","state":"off"}]}]`))
 		case "/api/services/media_player/media_play":
 			if req["entity_id"] != "media_player.sound" {
 				t.Error("wrong player")
+			}
+			w.Write([]byte("[]"))
+		case "/api/services/switch/turn_on":
+			if req["entity_id"] != "switch.plug" {
+				t.Error("wrong switch")
 			}
 			w.Write([]byte("[]"))
 		case "/api/services/light/turn_off":
@@ -137,6 +142,16 @@ func TestSmartAccessAndConnection(t *testing.T) {
 	}
 	const off = `{"id":"light.lamp","on":false}`
 	request(kiosk, "POST", "control", off, 200)
+	const plug = `{"id":"switch.plug","on":true}`
+	request(kiosk, "POST", "control", plug, 403)
+	request(admin, "PUT", "bindings", `{"christmas:front":"switch.plug"}`, 200)
+	request(kiosk, "POST", "control", plug, 200)
+	for _, key := range []string{"admin:switch.plug", "hide:switch.plug"} {
+		request(admin, "PUT", "bindings", `{"christmas:front":"switch.plug","`+key+`":"1"}`, 200)
+		request(kiosk, "POST", "control", plug, 403)
+	}
+	request(admin, "PUT", "bindings", `{"christmas:front":"switch.plug","christmas:enabled":"0"}`, 200)
+	request(kiosk, "POST", "control", plug, 403)
 	request(kiosk, "POST", "control", `{"id":"light.other","on":false}`, 403)
 	request(admin, "PUT", "bindings", `{"hide:light.lamp":"1"}`, 200)
 	if strings.Contains(request(kiosk, "GET", "areas", "", 200), "light.lamp") {
