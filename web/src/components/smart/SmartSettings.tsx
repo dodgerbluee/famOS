@@ -1,9 +1,11 @@
+import { reading, roomTemperature, temperatureSensors } from './readings';
 import { christmasEnabled, christmasSource } from './christmas';
 import { useState, type FormEvent } from 'react';
 import { Dialog } from '../ui/Dialog';
 import { api } from '../../api/client';
 import {
   controls,
+  laundryRoom,
   matchArea,
   matchFixture,
   roomInventory,
@@ -83,6 +85,7 @@ const modes = [
 ] as const;
 export function SmartSettings({
   initialRoom,
+  initialPanel,
   placeOnFloor,
   settings,
   areas,
@@ -90,13 +93,22 @@ export function SmartSettings({
   reload,
 }: {
   initialRoom?: string;
+  initialPanel?: 'christmas' | 'hidden';
   placeOnFloor?: () => void;
   settings: Settings;
   areas: Area[];
   close: () => void;
   reload: () => Promise<void>;
 }) {
-  const [tab, setTab] = useState(initialRoom ? 'Rooms' : settings.connected ? 'Devices' : 'Connection');
+  const [tab, setTab] = useState(
+    initialPanel === 'hidden'
+      ? 'Devices'
+      : initialPanel === 'christmas' || initialRoom
+        ? 'Rooms'
+        : settings.connected
+          ? 'Devices'
+          : 'Connection',
+  );
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [bindings, setBindings] = useState(settings.bindings);
@@ -104,11 +116,12 @@ export function SmartSettings({
   const [url, setUrl] = useState(settings.url);
   const [token, setToken] = useState('');
   const [query, setQuery] = useState(initialRoom ?? '');
-  const [filter, setFilter] = useState('All');
+  const [filter, setFilter] = useState(initialPanel === 'hidden' ? 'Hidden' : 'All');
   const [expanded, setExpanded] = useState('');
   const profile = settings.profile;
   const names = profile?.rooms ?? areas.filter((a) => a.id).map((a) => a.name);
   const mapped = roomInventory(names, areas, bindings);
+  const temperatures = temperatureSensors(areas);
   const changed =
     Object.keys(bindings).length !== Object.keys(settings.bindings).length ||
     Object.entries(bindings).some(([key, value]) => settings.bindings[key] !== value);
@@ -159,13 +172,17 @@ export function SmartSettings({
       .map((d) => ({
         d,
         area: a,
-        room: bindings['room:' + d.id] || sourceRooms.get(a.id)?.[0],
+        room: bindings['room:' + d.id] || laundryRoom(names, a, d) || sourceRooms.get(a.id)?.[0],
         hidden: bindings['hide:' + d.id] === '1',
       })),
   );
   const devices = all.filter(({ d, area, room, hidden }) => {
     if (
       (filter === 'Hidden' && !hidden) ||
+      (filter === 'Temperature' && !temperatures.has(d.id)) ||
+      (filter === 'Laundry' &&
+        !['washer', 'dryer'].includes(d.kind) &&
+        !/\b(washer|dryer)\b/i.test((d.name + ' ' + d.id).replaceAll('_', ' '))) ||
       (filter === 'Unassigned' && room) ||
       (filter === 'Admin only' && !bindings['admin:' + d.id])
     )
@@ -210,7 +227,7 @@ export function SmartSettings({
             />
             {tab === 'Devices' && (
               <div className="smart-filters">
-                {['All', 'Unassigned', 'Hidden', 'Admin only'].map((f) => (
+                {['All', 'Temperature', 'Laundry', 'Unassigned', 'Hidden', 'Admin only'].map((f) => (
                   <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
                     {f}
                   </button>
@@ -246,6 +263,12 @@ export function SmartSettings({
                           {label} {admin ? ' · Admin' : ''}
                         </strong>
                         <small>{d.id}</small>
+                        {(temperatures.has(d.id) || ['washer', 'dryer'].includes(d.kind)) && (
+                          <small>
+                            {d.state}
+                            {d.unit}
+                          </small>
+                        )}
                       </button>
                       <Choose
                         title={'Assign ' + label}
@@ -253,7 +276,11 @@ export function SmartSettings({
                         choices={[
                           {
                             value: '',
-                            label: 'Auto · ' + (sourceRooms.get(area.id)?.join(', ') || 'Unassigned'),
+                            label:
+                              'Auto · ' +
+                              (laundryRoom(names, area, d) ||
+                                sourceRooms.get(area.id)?.join(', ') ||
+                                'Unassigned'),
                           },
                           ...names.map((name) => ({ value: name, label: name })),
                         ]}
@@ -281,7 +308,7 @@ export function SmartSettings({
                         <small>
                           Home Assistant · {area.name} → {room || 'Unassigned'}
                         </small>
-                        {!d.id.startsWith('sensor.') && (
+                        {!/^(binary_)?sensor\./.test(d.id) && (
                           <label className="smart-check">
                             <input
                               type="checkbox"
@@ -308,11 +335,12 @@ export function SmartSettings({
           {tab === 'Rooms' && (
             <>
               {profile && (
-                <details className="smart-tesla-settings">
+                <details className="smart-tesla-settings" open={initialPanel === 'christmas' || undefined}>
                   <summary>Christmas lights</summary>
                   <p>
-                    Use visual switches on this screen, or link each display to a light or switch. Hiding the
-                    displays leaves physical lights unchanged.
+                    Choose a smart plug, switch or light for the front of the house. Room lights use devices
+                    assigned to that room. Visual only changes the picture. Hiding a control leaves the real
+                    switch unchanged.
                   </p>
                   <label className="smart-check">
                     <input
@@ -324,7 +352,7 @@ export function SmartSettings({
                   </label>
                   {christmasEnabled(profile, bindings) &&
                     [undefined, ...names].map((name) => {
-                      const { key, id, options } = christmasSource(name, mapped, names, bindings);
+                      const { key, id, options } = christmasSource(name, mapped, names, bindings, areas);
                       const label = name ?? 'Front exterior';
                       if (name === undefined && !profile.photos.some((p) => p.room == null)) return null;
                       if (
@@ -386,19 +414,17 @@ export function SmartSettings({
                 <span>Floor plan</span>
                 <span>Home Assistant area</span>
               </div>
-              {!profile && (
-                <p>
-                  Import your floor plan in Connection to match rooms. Without a plan, Smart uses Home
-                  Assistant areas.
-                </p>
-              )}
-              {profile &&
-                rooms.map(({ name, i }) => {
-                  const area = matchArea(name, areas, bindings);
-                  const photo = profile.photos.find((p) => p.room === i);
-                  const key = 'area:' + name;
-                  return (
-                    <div className="device-config" key={name}>
+              {!profile && <p>Smart uses Home Assistant areas until you import a floor plan.</p>}
+              {rooms.map(({ name, i }) => {
+                const area = matchArea(name, areas, bindings);
+                const photo = profile?.photos.find((p) => p.room === i);
+                const key = 'area:' + name;
+                const sensorKey = 'temperature:' + name;
+                const auto = roomTemperature(name, mapped[i], temperatures, {});
+                const currentSensor = roomTemperature(name, mapped[i], temperatures, bindings);
+                return (
+                  <div className="device-config" key={name}>
+                    {profile ? (
                       <div className="config-row room-config">
                         <div>
                           <strong>{name}</strong>
@@ -420,34 +446,65 @@ export function SmartSettings({
                           ]}
                         />
                       </div>
-                      {photo?.devices?.map((f) => {
-                        const k = name + '/' + f.name;
-                        return (
-                          <div className="config-row room-config smart-extra" key={k}>
-                            <span>{f.name}</span>
-                            <Choose
-                              title={'Link ' + f.name}
-                              value={bindings[k] ?? '__auto'}
-                              onChange={(v) => update(k, v === '__auto' ? undefined : v)}
-                              choices={[
-                                {
-                                  value: '__auto',
-                                  label:
-                                    'Auto · ' + (matchFixture(f, name, mapped[i], {})?.name ?? 'No match'),
-                                },
-                                { value: '', label: 'Hide marker' },
-                                ...controls(mapped[i]).map((d) => ({
-                                  value: d.id,
-                                  label: (bindings['label:' + d.id] || d.name) + ' · ' + d.id,
-                                })),
-                              ]}
-                            />
-                          </div>
-                        );
-                      })}
+                    ) : (
+                      <strong>{name}</strong>
+                    )}
+                    <div className="config-row room-config smart-extra">
+                      <span>
+                        Temperature{' '}
+                        <small>{reading(currentSensor) ?? (currentSensor ? 'Unavailable' : '')}</small>
+                      </span>
+                      <Choose
+                        title={'Temperature · ' + name}
+                        value={bindings[sensorKey] ?? ''}
+                        choices={[
+                          { value: '', label: 'Auto · ' + (auto?.name ?? 'No unique sensor') },
+                          { value: 'off', label: 'Hide temperature' },
+                          ...[...temperatures.values()].map((d) => ({
+                            value: d.id,
+                            label: [
+                              bindings['hide:' + d.id] === '1' ? 'Show & use' : '',
+                              bindings['label:' + d.id] || d.name,
+                              reading(d),
+                              d.id,
+                            ]
+                              .filter(Boolean)
+                              .join(' · '),
+                          })),
+                        ]}
+                        onChange={(v) => {
+                          update(sensorKey, v || undefined);
+                          if (temperatures.has(v)) update('hide:' + v, undefined);
+                        }}
+                      />
                     </div>
-                  );
-                })}
+                    {photo?.devices?.map((f) => {
+                      const k = name + '/' + f.name;
+                      return (
+                        <div className="config-row room-config smart-extra" key={k}>
+                          <span>{f.name}</span>
+                          <Choose
+                            title={'Link ' + f.name}
+                            value={bindings[k] ?? '__auto'}
+                            onChange={(v) => update(k, v === '__auto' ? undefined : v)}
+                            choices={[
+                              {
+                                value: '__auto',
+                                label: 'Auto · ' + (matchFixture(f, name, mapped[i], {})?.name ?? 'No match'),
+                              },
+                              { value: '', label: 'Hide marker' },
+                              ...controls(mapped[i]).map((d) => ({
+                                value: d.id,
+                                label: (bindings['label:' + d.id] || d.name) + ' · ' + d.id,
+                              })),
+                            ]}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </>
           )}
           {tab === 'Access' && (
