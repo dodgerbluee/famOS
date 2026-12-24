@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { artURL, type ChristmasArt } from '../components/christmas/season';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type AccountWithMember, type CalendarEvent, type CountdownPayload, type DashboardPayload } from '../api/client';
 import { HorizonCelebrations } from '../components/dashboard/HorizonCelebrations';
@@ -10,7 +11,7 @@ import { useWebSocket } from '../hooks/useWebSocket';
 import { eventSpansDate } from '../lib/calendar';
 import { seedDashboardCalendarEvents } from '../lib/calendarQuery';
 import { seedDashboard } from '../lib/dashboardSeed';
-import { useQuery } from '../lib/query';
+import { discardQueries, useQuery } from '../lib/query';
 import { addDaysInTimezone, formatDate, formatTime, fromDateKey, getDateKey, startOfWeekInTimezone, useTimezone } from '../lib/timezone';
 
 const EMPTY_EVENTS: CalendarEvent[] = [];
@@ -49,6 +50,11 @@ export function Home() {
   });
 
   const todayKey = getDateKey(now, timezone);
+  const scene = todayKey.endsWith('-12-24') ? 'eve' : todayKey.endsWith('-12-25') ? 'day' : null;
+  const { data: art } = useQuery<ChristmasArt | null>(scene ? artURL : null, () => api.get(artURL));
+  useWebSocket(({ type }) => {
+    if (type === 'christmas_art_updated') discardQueries(key => key === artURL);
+  });
   const previousDay = useRef(todayKey);
   useEffect(() => {
     if (previousDay.current === todayKey) return;
@@ -77,9 +83,9 @@ export function Home() {
   }
 
   return (
-    <div className="fixed-horizon-home" data-christmas={todayKey.endsWith('-12-24') || todayKey.endsWith('-12-25') || undefined}>
+    <div className="fixed-horizon-home" data-christmas={scene ?? undefined}>
       <section className="fixed-horizon-top">
-        <SafeSection><BriefingCard now={now} /></SafeSection>
+        <SafeSection><BriefingCard now={now} house={scene && art ? art[scene] : undefined} /></SafeSection>
         <SafeSection><HorizonWeather weather={dashboard.weather} /></SafeSection>
       </section>
 
@@ -146,7 +152,7 @@ function SafeSection({ children }: { children: ReactNode }) {
   return <ErrorBoundary>{children}</ErrorBoundary>;
 }
 
-function BriefingCard({ now }: { now: Date }) {
+function BriefingCard({ now, house }: { now: Date; house?: string }) {
   const timezone = useTimezone();
   return (
     <div className="briefing-hero">
@@ -154,6 +160,7 @@ function BriefingCard({ now }: { now: Date }) {
         <p className="briefing-date">{formatDate(now, timezone, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
         <p className="briefing-time">{formatTime(now, timezone, { hour: 'numeric', minute: '2-digit' })}</p>
       </div>
+      {house && <img className="christmas-house" src={house} alt="Our home at Christmas" />}
       <div className="briefing-summary">
         <p className="dashboard-eyebrow"><HorizonIcon name="milestone" /> AI family summary</p>
         <DailyBriefingCard compact />
