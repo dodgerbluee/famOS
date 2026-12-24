@@ -1,0 +1,109 @@
+@font-face {
+  font-family: ChristmasScript;
+  src: url('./art/great-vibes-latin-400-normal.woff2');
+  font-display: swap;
+}
+
+.christmas-home {
+  --sky: #082636;
+  --accent: #ffd894;
+  position: relative;
+  isolation: isolate;
+  height: 100%;
+  overflow: hidden auto;
+  display: grid;
+  align-items: center;
+  color: #fff3d6;
+  background: radial-gradient(ellipse at 20% 40%, #16485b, var(--sky) 72%);
+}
+.christmas-home[data-scene="day"] {
+  --sky: #fcecd3;
+  --accent: #992638;
+  color: #17453c;
+  background: radial-gradient(ellipse at 20% 40%, #fffbea, var(--sky) 72%);
+}
+.christmas-picture {
+  position: absolute;
+  inset: 0 0 0 29%;
+  cursor: pointer;
+  mask-image: linear-gradient(90deg, transparent 9%, #000 37%);
+}
+.christmas-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 70% center;
+}
+.christmas-picture span {
+  position: absolute;
+  right: 4%;
+  bottom: 5%;
+  color: #fff4dc;
+  background: #071e28ce;
+  border: 1px solid #f5d59d85;
+  padding: .65rem 1.1rem;
+  border-radius: 2rem;
+}
+.christmas-globe {
+  position: absolute;
+  right: 7%;
+  width: min(44vw, 66dvh);
+  aspect-ratio: 1;
+  background: url('./art/sprites.webp') 50% 100% / 286% auto no-repeat;
+  clip-path: inset(0 5% 0 3% round 32%);
+}
+.christmas-greeting {
+  width: 44%;
+  text-align: center;
+  padding-block: 2rem;
+  position: relative;
+  pointer-events: none;
+}
+.christmas-greeting p, .christmas-count small {
+  font-size: clamp(.65rem, .92vw, 1rem);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .18em;
+  color: var(--accent);
+}
+.christmas-greeting h1 {
+  font: 400 6.4vw/1.2 ChristmasScript, cursive;
+  color: var(--accent);
+  margin: .42em 0 .25em;
+}
+.christmas-home[data-scene="day"] h1 { font-size: 5.7vw; }
+.christmas-greeting h2 { font: 1.8vw Georgia, serif; }
+.christmas-count {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 63%;
+  margin: auto;
+  font: 4.4vw Georgia, serif;
+  font-variant-numeric: tabular-nums;
+}
+.christmas-count small { display: block; font-family: var(--font-sans); font-size: .8vw; }
+.christmas-count p { grid-column: 1 / -1; margin-top: 1.6rem; font-family: var(--font-sans); }
+.christmas-greeting time {
+  display: inline-block;
+  margin-top: 2rem;
+  padding: .8rem 1.5rem 0;
+  border-top: 1px solid currentColor;
+  font-size: clamp(1rem, 1.55vw, 1.8rem);
+}
+@media (max-aspect-ratio: 6/5), (max-width: 740px) {
+  .christmas-home { display: flex; flex-direction: column; }
+  .christmas-picture, .christmas-globe { position: relative; inset: auto; order: 2; }
+  .christmas-picture {
+    width: 100%;
+    flex: 1 0 54vw;
+    mask-image: linear-gradient(transparent, #000 18%);
+  }
+  .christmas-picture img { position: absolute; inset: 0; }
+  .christmas-globe { width: min(74vw, 45dvh); flex: none; }
+  .christmas-greeting { width: 100%; padding: 1.8rem 0 .6rem; }
+  .christmas-greeting h1, .christmas-home[data-scene="day"] h1 { font-size: 12vw; }
+  .christmas-greeting h2 { font-size: 4vw; }
+  .christmas-count { font-size: 9vw; }
+  .christmas-count small { font-size: clamp(.6rem, 1.7vw, .9rem); }
+  .christmas-count p, .christmas-greeting time { margin-top: 1rem; }
+}

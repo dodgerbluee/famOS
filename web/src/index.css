@@ -119,7 +119,7 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 }
 
 /* Follow the existing dashboard clock, including on always-on kiosks. */
-.app-canvas[data-home="true"]:has(.fixed-horizon-home[data-christmas]) {
+.app-canvas[data-home="true"]:has(.christmas-home) {
   --horizon-sky: #103c35;
   --horizon-mid: #0c2926;
   --color-canvas: #071b1b;
@@ -128,7 +128,6 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 
   .horizon-topbar { background: linear-gradient(105deg, #751e30, #103c35 65%); }
   .horizon-wordmark::before { content: '❄'; color: #fff1cf; margin-right: 0.45rem; }
-  .fixed-horizon-top::after { box-shadow: 0 0 18px #f4bc6444; }
   .dashboard-eyebrow, .horizon-dock-link[aria-current='page'] { color: #ffdc99; }
 }
 
@@ -641,21 +640,6 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   ) local;
 }
 .fixed-horizon-home > section { flex: none; }
-.fixed-horizon-top .christmas-house {
-  max-width: clamp(21rem, 49dvh, 36rem);
-  justify-self: center;
-  width: 100%;
-  height: clamp(10rem, 22dvh, 16rem);
-  object-fit: cover;
-  object-position: center 54%;
-  mask-image: linear-gradient(90deg, transparent, black 13% 87%, transparent);
-}
-.fixed-horizon-top:has(.christmas-house) .briefing-hero { row-gap: 0.4rem; }
-.fixed-horizon-top:has(.christmas-house) .briefing-summary { grid-column: 1 / -1; }
-@media (max-width: 47.999rem) {
-  .fixed-horizon-top .christmas-house { grid-column: 1 / -1; grid-row: 2; }
-  .fixed-horizon-top:has(.christmas-house) .briefing-summary { grid-row: 3; }
-}
 .fixed-horizon-top::after {
   content: '';
   position: absolute;
