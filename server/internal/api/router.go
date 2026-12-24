@@ -108,6 +108,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	activityHandler := &ActivityHandler{svc: svc.Activity}
 	familyBoardHandler := &FamilyBoardHandler{db: database, hub: hub, loc: loc, calendar: svc.Calendar}
 	uploadsHandler := NewUploadsHandler(filepath.Dir(cfg.DatabasePath))
+	christmasHandler := NewChristmasHandler(filepath.Dir(cfg.DatabasePath))
 	immichHandler := NewImmichHandler(service.NewImmichService(database))
 	musicSvc := service.NewMusicService(database)
 	musicIntegrationHandler := NewMusicIntegrationHandler(musicSvc)
@@ -207,6 +208,8 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.Get("/api/immich/assets/{id}/motion", immichHandler.ProxyMotion)
 
 		r.Get("/api/uploads/{filename}", uploadsHandler.Serve)
+		r.Get("/api/christmas", christmasHandler.Status)
+		r.Get("/api/christmas/{filename}", christmasHandler.Serve)
 
 		r.Get("/api/settings", settingsHandler.Get)
 		r.Get("/api/dashboard", dashboardHandler.Get)

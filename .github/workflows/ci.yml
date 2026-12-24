@@ -25,9 +25,11 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Frontend lint and typecheck
+      - name: Frontend lint, typecheck, and tests
         working-directory: web
         run: |
           npm ci
           npm run lint
           npx tsc -b
+          npm test
+          npm run build

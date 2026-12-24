@@ -9,6 +9,7 @@ import { useQuery } from '../../lib/query';
 import { appVersion, GITHUB_REPO, reloadLatestApp } from '../../lib/appVersion';
 import { HomelabSignal } from '../integrations/HomelabSignal';
 import { KioskKeyboard } from '../kiosk/KioskKeyboard';
+import { useChristmasHome } from '../../hooks/useChristmasHome';
 
 export type { ShellContext };
 
@@ -27,6 +28,7 @@ export function Shell() {
   const isHome = location.pathname === '/';
   const isMusic = location.pathname === '/music';
   const keepAlive = isKeepAlivePath(location.pathname);
+  const christmas = useChristmasHome();
   const { data: family } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'), { enabled: Boolean(user && user.role !== 'kiosk'), staleTime: 60_000 });
   const photo = family?.find((member) => member.id === user?.memberId)?.avatarUrl;
 
@@ -42,7 +44,7 @@ export function Shell() {
   }, [menuOpen]);
 
   return (
-    <div className="app-canvas flex h-[100dvh] w-full flex-col" data-home={isHome} data-calendar={location.pathname === '/calendar'} data-music={isMusic}>
+    <div className="app-canvas flex h-[100dvh] w-full flex-col" data-home={isHome} data-calendar={location.pathname === '/calendar'} data-music={isMusic} data-christmas={christmas.active}>
       {user && (
         <header className="horizon-topbar safe-top z-50 flex h-[calc(var(--topbar-height)+env(safe-area-inset-top))] shrink-0 items-center justify-between gap-3 px-[var(--page-gutter)]">
             <Link to="/" aria-label="Horizon home" className="horizon-wordmark flex h-11 shrink-0 items-center text-[1.6rem]/none font-bold">
@@ -129,7 +131,7 @@ export function Shell() {
             </div>
         </header>
       )}
-      <main className={`${isHome ? '' : 'horizon-page'} min-h-0 min-w-0 flex-1 overscroll-contain ${keepAlive ? 'overflow-hidden' : 'overflow-auto'}`}>
+      <main className={`${isHome ? '' : 'horizon-page'} min-h-0 min-w-0 flex-1 overscroll-contain ${christmas.active || !keepAlive ? 'overflow-auto' : 'overflow-hidden'}`}>
           <ShellStateProvider value={{ editing, setEditing, musicSpeakerSlot }}>
             <KeepAlivePages />
             {!keepAlive && (
