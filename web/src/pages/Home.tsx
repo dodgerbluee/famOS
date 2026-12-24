@@ -12,10 +12,18 @@ import { seedDashboardCalendarEvents } from '../lib/calendarQuery';
 import { seedDashboard } from '../lib/dashboardSeed';
 import { useQuery } from '../lib/query';
 import { addDaysInTimezone, formatDate, formatTime, fromDateKey, getDateKey, startOfWeekInTimezone, useTimezone } from '../lib/timezone';
+import { useChristmasHome } from '../hooks/useChristmasHome';
+import { ChristmasHome } from './ChristmasHome';
 
 const EMPTY_EVENTS: CalendarEvent[] = [];
 
 export function Home() {
+  const christmas = useChristmasHome();
+  if (christmas.active) return <ChristmasHome />;
+  return <ClassicHome />;
+}
+
+function ClassicHome() {
   const { data: dashboard } = useQuery<DashboardPayload>(
     '/api/dashboard',
     () => api.get<DashboardPayload>('/api/dashboard'),

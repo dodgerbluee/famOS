@@ -1,8 +1,14 @@
 import { laundryReadings, reading, roomTemperature, temperatureSensors } from '../components/smart/readings';
 import { sceneImage } from '../components/smart/daylight';
 import { useDaylight } from '../components/smart/useDaylight';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { christmasEnabled, christmasSource } from '../components/smart/christmas';
+import { christmasFixtureY, christmasSceneSrc } from '../components/smart/christmasScene';
+import { Flurry, Twinkle } from '../components/christmas/magic';
+import { isLivingRoomName } from '../lib/christmas';
+import { useChristmasSeason } from '../hooks/useChristmasHome';
+import '../components/christmas/christmas.css';
 import { SmartMarkers } from '../components/smart/SmartMarkers';
 import { floorLayout, fitFloor } from '../components/smart/floorLayout';
 import { Floor } from '../components/smart/Floor';
@@ -83,6 +89,8 @@ function Tool({
 }
 
 export default function Smart() {
+  const [params] = useSearchParams();
+  const christmas = useChristmasSeason();
   const [chargerOpen, setChargerOpen] = useState(true);
   const [decorations, setDecorations] = useState<Record<string, boolean>>({});
   const [placing, setPlacing] = useState(false);
@@ -106,11 +114,25 @@ export default function Smart() {
     setCommandError,
   } = useSmartHome(editing);
   const daylight = useDaylight(!!settings?.profile?.photos.some((p) => p.dayImage));
-  const [inside, setInside] = useState(false);
+  const [inside, setInside] = useState(() => params.get('inside') === '1' || params.get('living') === '1');
   const [chosen, setChosen] = useState<number>();
   const [flat, setFlat] = useState(false);
-  const [detail, setDetail] = useState(false);
+  const [detail, setDetail] = useState(() => params.get('living') === '1');
+  const [sceneFailed, setSceneFailed] = useState<Record<string, boolean>>({});
 
+  useEffect(() => {
+    if (!settings?.profile) return;
+    if (params.get('living') === '1') {
+      const living = settings.profile.rooms.findIndex(isLivingRoomName);
+      if (living >= 0) {
+        setInside(true);
+        setChosen(living);
+        setDetail(true);
+      }
+    } else if (params.get('inside') === '1') {
+      setInside(true);
+    }
+  }, [settings, params]);
   const [focusFloor, setFocusFloor] = useState<number>();
   const [labels, setLabels] = useState(true);
   const [stage, setStage] = useState({ width: 0, height: 0 });
@@ -162,6 +184,12 @@ export default function Smart() {
   const readOnly = !admin && settings.mode === 'view';
   const lights = matches.map((area) => controls(area).some((d) => d.id.startsWith('light.') && isOn(d)));
   const photo = detail ? roomPhoto : outside ? exterior : undefined;
+  const holidayScene = christmas.active;
+  const morning = christmas.mode === 'day';
+  const sceneDaylight = holidayScene ? morning : daylight;
+  const holidaySrc = holidayScene ? christmasSceneSrc(photo, photo?.room != null ? names[photo.room] : photo?.name, christmas.mode) : undefined;
+  const photoSrc = photo ? (holidaySrc && !sceneFailed[holidaySrc] ? holidaySrc : sceneImage(photo, sceneDaylight)) : '';
+  const christmasLiving = holidayScene && !!photo && (isLivingRoomName(photo.name) || (photo.room != null && isLivingRoomName(names[photo.room])));
   const portrait =
     focusFloor !== undefined ? stage.width < stage.height * 0.92 : flat && stage.width < stage.height * 0.8;
   const plans = [0, 1]
@@ -252,7 +280,7 @@ export default function Smart() {
     setCommandError('');
   }
   return (
-    <section className="smart-page" data-plans={!photo && plans.length > 1}>
+    <section className={'smart-page' + (holidayScene ? ' smart-christmas-scene' : '')} data-plans={!photo && plans.length > 1}>
       <header>
         <div className="smart-heading">
           {detail ? (
@@ -428,8 +456,11 @@ export default function Smart() {
                   {photo ? (
                     <>
                       <img
-                        src={sceneImage(photo, daylight)}
+                        src={photoSrc}
                         alt={photo.name}
+                        onError={() => {
+                          if (holidaySrc) setSceneFailed((prev) => ({ ...prev, [holidaySrc]: true }));
+                        }}
                         className={
                           detail &&
                           photo.name === 'Garage' &&
@@ -445,6 +476,18 @@ export default function Smart() {
                           aria-label="Open floor plans"
                           onClick={() => changeScene(true)}
                         />
+                      )}
+                      {holidayScene && front && !placing && (
+                        <div className={'front-effects' + (christmasOn ? '' : ' dim')}>
+                          <Twinkle
+                            front={christmasOn}
+                            tree={(() => {
+                              const living = names.find(isLivingRoomName);
+                              return living ? illuminated(seasonalSource(living)) : false;
+                            })()}
+                          />
+                          <Flurry active={!window.matchMedia('(prefers-reduced-motion: reduce)').matches} />
+                        </div>
                       )}
                       {showChristmas && christmasOn && (
                         <svg
@@ -482,12 +525,12 @@ export default function Smart() {
                         </div>
                       )}
                       {fixtures.map((f) => (
-                        <div key={f.name}>
+                        <div key={f.name} data-device={f.name}>
                           {isOn(f.entity) && <img className="smart-effect" src={f.overlay} alt="" />}
                           {f.appliance && !f.entity ? (
                             <div
                               className="smart-pin appliance-pin"
-                              style={{ left: f.x + '%', top: f.y + '%' }}
+                              style={{ left: f.x + '%', top: christmasFixtureY(f.name, f.y, christmasLiving) + '%' }}
                             >
                               {f.name} · {f.appliance.value}
                             </div>
@@ -495,7 +538,7 @@ export default function Smart() {
                             <button
                               className="smart-pin"
                               aria-pressed={isOn(f.entity)}
-                              style={{ left: f.x + '%', top: f.y + '%' }}
+                              style={{ left: f.x + '%', top: christmasFixtureY(f.name, f.y, christmasLiving) + '%' }}
                               disabled={
                                 f.entity ? !allowed(f.entity) || Object.hasOwn(pending, f.entity.id) : !admin
                               }
@@ -663,7 +706,7 @@ export default function Smart() {
               )}
               {!detail && roomPhoto && (
                 <button className="room-view-link" onClick={openRoom}>
-                  <img alt="" src={sceneImage(roomPhoto, daylight)} />
+                  <img alt="" src={christmasSceneSrc(roomPhoto, roomName, christmas.mode) && holidayScene && !sceneFailed[christmasSceneSrc(roomPhoto, roomName, christmas.mode)!] ? christmasSceneSrc(roomPhoto, roomName, christmas.mode) : sceneImage(roomPhoto, sceneDaylight)} />
                   View room<span aria-hidden="true">↗</span>
                 </button>
               )}
