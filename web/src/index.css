@@ -118,6 +118,20 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   background: var(--color-canvas);
 }
 
+/* Follow the existing dashboard clock, including on always-on kiosks. */
+.app-canvas[data-home="true"]:has(.fixed-horizon-home[data-christmas]) {
+  --horizon-sky: #103c35;
+  --horizon-mid: #0c2926;
+  --color-canvas: #071b1b;
+  --horizon-text: linear-gradient(110deg, #fff9e8, #f3c674);
+  --horizon-glow: linear-gradient(90deg, #b83142, #ffda8b, #b83142);
+
+  .horizon-topbar { background: linear-gradient(105deg, #751e30, #103c35 65%); }
+  .horizon-wordmark::before { content: '❄'; color: #fff1cf; margin-right: 0.45rem; }
+  .fixed-horizon-top::after { box-shadow: 0 0 18px #f4bc6444; }
+  .dashboard-eyebrow, .horizon-dock-link[aria-current='page'] { color: #ffdc99; }
+}
+
 .app-canvas[data-calendar="true"] {
   --horizon-sky: #0a1525;
   --horizon-mid: #081320;
