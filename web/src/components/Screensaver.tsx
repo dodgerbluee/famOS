@@ -211,7 +211,7 @@ export function Screensaver() {
   if (!visible) return null;
 
   const photoDate = currentPhoto?.createdAt ? new Date(currentPhoto.createdAt) : null;
-  const clock = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).formatToParts(now);
+  const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }).formatToParts(now);
   const period = clock.find(({ type }) => type === 'dayPeriod')?.value;
   const time = clock.filter(({ type }) => type !== 'dayPeriod').map(({ value }) => value).join('').trim();
 
@@ -312,7 +312,7 @@ export function Screensaver() {
               <div className="break-words font-semibold text-ink">{currentPhoto.sourceName || 'Immich Album'}</div>
               {photoDate && !Number.isNaN(photoDate.getTime()) && (
                 <div className="mt-1 text-sm text-ink-muted">
-                  {photoDate.toLocaleDateString([], { dateStyle: 'long' })} · {photoDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                  {photoDate.toLocaleDateString([], { dateStyle: 'long' })} · {photoDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}
                 </div>
               )}
             </div>
