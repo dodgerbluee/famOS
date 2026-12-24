@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChristmasHome } from '../components/christmas/ChristmasHome';
+import { christmasDay } from '../components/christmas/dates';
 import { artURL, type ChristmasArt } from '../components/christmas/season';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type AccountWithMember, type CalendarEvent, type CountdownPayload, type DashboardPayload } from '../api/client';
@@ -50,7 +52,7 @@ export function Home() {
   });
 
   const todayKey = getDateKey(now, timezone);
-  const scene = todayKey.endsWith('-12-24') ? 'eve' : todayKey.endsWith('-12-25') ? 'day' : null;
+  const scene = christmasDay(todayKey);
   const { data: art } = useQuery<ChristmasArt | null>(scene ? artURL : null, () => api.get(artURL));
   useWebSocket(({ type }) => {
     if (type === 'christmas_art_updated') discardQueries(key => key === artURL);
@@ -78,14 +80,18 @@ export function Home() {
     [events, viewDay, timezone],
   );
 
+  if (scene) {
+    return <ChristmasHome scene={scene} art={art} now={now} family={dashboard?.settings?.family_name} />;
+  }
+
   if (!dashboard) {
     return <div className="fixed-horizon-home"><HomeSkeleton /></div>;
   }
 
   return (
-    <div className="fixed-horizon-home" data-christmas={scene ?? undefined}>
+    <div className="fixed-horizon-home">
       <section className="fixed-horizon-top">
-        <SafeSection><BriefingCard now={now} house={scene && art ? art[scene] : undefined} /></SafeSection>
+        <SafeSection><BriefingCard now={now} /></SafeSection>
         <SafeSection><HorizonWeather weather={dashboard.weather} /></SafeSection>
       </section>
 
@@ -152,7 +158,7 @@ function SafeSection({ children }: { children: ReactNode }) {
   return <ErrorBoundary>{children}</ErrorBoundary>;
 }
 
-function BriefingCard({ now, house }: { now: Date; house?: string }) {
+function BriefingCard({ now }: { now: Date }) {
   const timezone = useTimezone();
   return (
     <div className="briefing-hero">
@@ -160,7 +166,6 @@ function BriefingCard({ now, house }: { now: Date; house?: string }) {
         <p className="briefing-date">{formatDate(now, timezone, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
         <p className="briefing-time">{formatTime(now, timezone, { hour: 'numeric', minute: '2-digit', hour12: true })}</p>
       </div>
-      {house && <img className="christmas-house" src={house} alt="Our home at Christmas" />}
       <div className="briefing-summary">
         <p className="dashboard-eyebrow"><HorizonIcon name="milestone" /> AI family summary</p>
         <DailyBriefingCard compact />
