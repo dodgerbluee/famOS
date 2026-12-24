@@ -2,6 +2,7 @@ import { reading, roomTemperature, temperatureSensors } from './readings';
 import { christmasEnabled, christmasSource } from './christmas';
 import { useState, type FormEvent } from 'react';
 import { Dialog } from '../ui/Dialog';
+import { ChristmasArtwork } from '../christmas/ChristmasArtwork';
 import { api } from '../../api/client';
 import {
   controls,
@@ -579,6 +580,7 @@ export function SmartSettings({
                   </button>
                 )}
               </form>
+              <ChristmasArtwork disabled={dirty} />
               <h3>Private floor plan</h3>
               <p>
                 {profile
