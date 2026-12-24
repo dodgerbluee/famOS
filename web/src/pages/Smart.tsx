@@ -1,7 +1,9 @@
 import { laundryReadings, reading, roomTemperature, temperatureSensors } from '../components/smart/readings';
 import { sceneImage } from '../components/smart/daylight';
 import { useDaylight } from '../components/smart/useDaylight';
-import { useCallback, useState } from 'react';
+import { useCallback, useContext, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { ChristmasContext } from '../components/christmas/season';
 import { christmasEnabled, christmasSource } from '../components/smart/christmas';
 import { SmartMarkers } from '../components/smart/SmartMarkers';
 import { floorLayout, fitFloor } from '../components/smart/floorLayout';
@@ -83,6 +85,9 @@ function Tool({
 }
 
 export default function Smart() {
+  const christmas = useContext(ChristmasContext);
+  const { state } = useLocation();
+  const startRoom = christmas && Number.isInteger(state?.room) ? state.room as number : undefined;
   const [chargerOpen, setChargerOpen] = useState(true);
   const [decorations, setDecorations] = useState<Record<string, boolean>>({});
   const [placing, setPlacing] = useState(false);
@@ -106,10 +111,10 @@ export default function Smart() {
     setCommandError,
   } = useSmartHome(editing);
   const daylight = useDaylight(!!settings?.profile?.photos.some((p) => p.dayImage));
-  const [inside, setInside] = useState(false);
-  const [chosen, setChosen] = useState<number>();
+  const [inside, setInside] = useState(startRoom !== undefined || !!(christmas && state?.plans));
+  const [chosen, setChosen] = useState<number | undefined>(startRoom);
   const [flat, setFlat] = useState(false);
-  const [detail, setDetail] = useState(false);
+  const [detail, setDetail] = useState(startRoom !== undefined);
 
   const [focusFloor, setFocusFloor] = useState<number>();
   const [labels, setLabels] = useState(true);
@@ -177,13 +182,17 @@ export default function Smart() {
   const zoom = !photo && focused ? fitFloor(focused, stage.width, stage.height) : undefined;
   const hasView = !!photo || floors.length > 0;
   const roomName = names[room];
+  const art = christmas?.art;
+  const paintedRoom = !!art && art.room === roomName;
+  const roomImage = paintedRoom ? (christmas?.mode === 'day' ? art.roomDay : art.roomEve) : undefined;
+  const paintedFront = !!art && outside && !detail;
   const seasonal = christmasEnabled(profile, bindings);
   const front = level === 2 && !detail;
   const seasonalSource = (name?: string) => christmasSource(name, matches, names, bindings, areas);
   const source = seasonalSource(front ? undefined : roomName);
   const showChristmas = seasonal && source.id !== 'hidden';
   function illuminated(s: ReturnType<typeof seasonalSource>) {
-    return s.id ? isOn(s.entity) : !!decorations[s.key];
+    return s.id ? isOn(s.entity) : !!(christmas?.decorations ?? decorations)[s.key];
   }
   const holiday = seasonal ? names.map((n) => (illuminated(seasonalSource(n)) ? '1' : '0')).join('') : '';
   const linked = source.entity;
@@ -193,6 +202,7 @@ export default function Smart() {
     readOnly || (!!source.id && (!linked || !allowed(linked) || Object.hasOwn(pending, linked.id)));
   function toggleChristmas() {
     if (linked) void toggle([linked], !christmasOn);
+    else if (!source.id && christmas) christmas.setDecoration(source.key, !christmasOn);
     else if (!source.id) setDecorations((prev) => ({ ...prev, [source.key]: !prev[source.key] }));
   }
   const tesla = teslaData(live ? areas : [], bindings);
@@ -224,7 +234,8 @@ export default function Smart() {
         !hidden &&
         !matchFixture(f, roomName, { id: '', name: roomName, entities: hiddenDevices }, bindings);
       if (hidden || (!entity && !setup && !appliance)) return [];
-      return [{ ...f, entity, appliance }];
+      const y = paintedRoom && /^fireplace$/i.test(f.name) ? 76 : f.y;
+      return [{ ...f, y, entity, appliance }];
     }) ?? [];
   function openRoom() {
     setPlacing(false);
@@ -417,6 +428,7 @@ export default function Smart() {
                   key={scene}
                   className={
                     'smart-model ' +
+                    (paintedRoom && detail ? 'painted-room ' : '') +
                     (front ? 'front-view ' : '') +
                     (split ? 'floor-pair floor-' + view.level : zoom ? 'floor-zoom' : '')
                   }
@@ -428,7 +440,7 @@ export default function Smart() {
                   {photo ? (
                     <>
                       <img
-                        src={sceneImage(photo, daylight)}
+                        src={paintedFront ? art[christmas!.mode] : (detail && roomImage) || sceneImage(photo, daylight)}
                         alt={photo.name}
                         className={
                           detail &&
@@ -446,7 +458,10 @@ export default function Smart() {
                           onClick={() => changeScene(true)}
                         />
                       )}
-                      {showChristmas && christmasOn && (
+                      {paintedFront ? christmas?.renderFront(
+                        showChristmas && christmasOn,
+                        seasonal && illuminated(seasonalSource(art.room))
+                      ) : showChristmas && christmasOn && (
                         <svg
                           aria-hidden="true"
                           className="smart-garland"
@@ -482,7 +497,7 @@ export default function Smart() {
                         </div>
                       )}
                       {fixtures.map((f) => (
-                        <div key={f.name}>
+                        <div key={f.name} data-device={f.name}>
                           {isOn(f.entity) && <img className="smart-effect" src={f.overlay} alt="" />}
                           {f.appliance && !f.entity ? (
                             <div
@@ -663,7 +678,7 @@ export default function Smart() {
               )}
               {!detail && roomPhoto && (
                 <button className="room-view-link" onClick={openRoom}>
-                  <img alt="" src={sceneImage(roomPhoto, daylight)} />
+                  <img alt="" src={roomImage || sceneImage(roomPhoto, daylight)} />
                   View room<span aria-hidden="true">↗</span>
                 </button>
               )}

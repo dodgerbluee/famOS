@@ -155,6 +155,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	r.Group(func(r chi.Router) {
 		r.Use(authMw)
 		r.Route("/api/smart", smartRoutes(database))
+		r.With(auth.RequirePermission("dashboard.view")).Route("/api/christmas", christmasRoutes(database, hub))
 		// music.view is what puts the Music dock entry on screen, so the routes
 		// honour the same switch: hiding music from a session has to hide it
 		// from that session's browser too, not just from its sidebar. Writes

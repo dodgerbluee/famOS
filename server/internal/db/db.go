@@ -277,6 +277,20 @@ CREATE TABLE IF NOT EXISTS families (
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS christmas_art (
+ family_id TEXT PRIMARY KEY REFERENCES families(id) ON DELETE CASCADE,
+ artwork TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS christmas_tasks (
+ family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+ holiday TEXT NOT NULL,
+ id TEXT NOT NULL,
+ title TEXT NOT NULL,
+ done INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY (family_id, holiday, id)
+);
+
 CREATE TABLE IF NOT EXISTS smart_home (
  family_id TEXT PRIMARY KEY REFERENCES families(id) ON DELETE CASCADE,
  base_url TEXT NOT NULL DEFAULT '',

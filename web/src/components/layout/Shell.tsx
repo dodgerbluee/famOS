@@ -1,4 +1,6 @@
-import { useState, useRef, useEffect } from 'react';
+import { lazy, useState, useRef, useEffect } from 'react';
+import { christmasDay } from '../christmas/dates';
+import { useHouseholdDate } from '../christmas/useHouseholdDate';
 import { Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { NavBar } from './NavBar';
 import { KeepAlivePages } from './KeepAlivePages';
@@ -11,6 +13,8 @@ import { HomelabSignal } from '../integrations/HomelabSignal';
 import { KioskKeyboard } from '../kiosk/KioskKeyboard';
 
 export type { ShellContext };
+
+const Christmas = lazy(() => import('../christmas/Christmas'));
 
 function isKeepAlivePath(pathname: string) {
   return pathname === '/' || pathname === '/calendar';
@@ -25,6 +29,8 @@ export function Shell() {
   const [musicSpeakerSlot, setMusicSpeakerSlot] = useState<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const isHome = location.pathname === '/';
+  const today = useHouseholdDate();
+  const holiday = christmasDay(today);
   const isMusic = location.pathname === '/music';
   const keepAlive = isKeepAlivePath(location.pathname);
   const { data: family } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'), { enabled: Boolean(user && user.role !== 'kiosk'), staleTime: 60_000 });
@@ -40,6 +46,16 @@ export function Shell() {
     document.addEventListener('pointerdown', handleClick);
     return () => document.removeEventListener('pointerdown', handleClick);
   }, [menuOpen]);
+
+  if (holiday && hasPermission('dashboard.view') && (isHome || location.pathname === '/smart')
+      && !new URLSearchParams(location.search).has('classic')) {
+    return (
+      <ShellStateProvider value={{ editing, setEditing, musicSpeakerSlot }}>
+        <Christmas key={today + user?.sessionId} today={today} initial={holiday} />
+        <KioskKeyboard />
+      </ShellStateProvider>
+    );
+  }
 
   return (
     <div className="app-canvas flex h-[100dvh] w-full flex-col" data-home={isHome} data-calendar={location.pathname === '/calendar'} data-music={isMusic}>
