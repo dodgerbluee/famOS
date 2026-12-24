@@ -158,7 +158,7 @@ function BriefingCard({ now, house }: { now: Date; house?: string }) {
     <div className="briefing-hero">
       <div className="briefing-clock">
         <p className="briefing-date">{formatDate(now, timezone, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-        <p className="briefing-time">{formatTime(now, timezone, { hour: 'numeric', minute: '2-digit' })}</p>
+        <p className="briefing-time">{formatTime(now, timezone, { hour: 'numeric', minute: '2-digit', hour12: true })}</p>
       </div>
       {house && <img className="christmas-house" src={house} alt="Our home at Christmas" />}
       <div className="briefing-summary">
