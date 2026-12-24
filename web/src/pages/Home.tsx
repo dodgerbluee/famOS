@@ -77,7 +77,7 @@ export function Home() {
   }
 
   return (
-    <div className="fixed-horizon-home">
+    <div className="fixed-horizon-home" data-christmas={todayKey.endsWith('-12-24') || todayKey.endsWith('-12-25') || undefined}>
       <section className="fixed-horizon-top">
         <SafeSection><BriefingCard now={now} /></SafeSection>
         <SafeSection><HorizonWeather weather={dashboard.weather} /></SafeSection>
