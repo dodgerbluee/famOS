@@ -1,10 +1,11 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { api, type Camera } from '../../api/client';
+import { useAuth } from '../../contexts/AuthContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useQuery, setQueryData } from '../../lib/query';
 import { CameraOverlayControls } from './CameraOverlayControls';
-import { CameraTileStream, effectiveCandidates, idleSnapshot } from './cameraTileStream';
-import type { MediaSourceLike, SocketLike } from './cameraTileStream';
+import { CameraTileStream, effectiveCandidates, hasSubstream, idleSnapshot, orderForQuality } from './cameraTileStream';
+import type { MediaSourceLike, SocketLike, StreamQuality } from './cameraTileStream';
 
 interface CameraGridProps {
   onSelect?: (camera: Camera) => void;
@@ -19,6 +20,8 @@ interface CameraGridProps {
 type Settings = Record<string, string>;
 
 const SNAPSHOT_REFRESH_MS = 10_000;
+const QUALITY_KEY = 'camera-quality';
+
 export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, streamGrid = false, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraGridProps) {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [available, setAvailable] = useState<boolean | null>(null);
@@ -27,6 +30,18 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
   const dragItem = useRef<number | null>(null);
   const dragOverItem = useRef<number | null>(null);
   const isMobile = useIsMobile();
+  // Remembered per device. Kiosks are often a Raspberry Pi, which cannot decode
+  // a full-resolution camera stream in hardware, so they start on SD.
+  const { user } = useAuth();
+  const [savedQuality, setSavedQuality] = useState(() => localStorage.getItem(QUALITY_KEY));
+  const quality: StreamQuality = savedQuality === 'sd' || savedQuality === 'hd'
+    ? savedQuality
+    : user?.role === 'kiosk' ? 'sd' : 'hd';
+  const toggleQuality = () => {
+    const next = quality === 'sd' ? 'hd' : 'sd';
+    localStorage.setItem(QUALITY_KEY, next);
+    setSavedQuality(next);
+  };
   const { data: settings } = useQuery<Settings>(
     '/api/settings',
     () => api.get<Settings>('/api/settings'),
@@ -148,6 +163,8 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
           selected={selectedCameraName === cam.name}
           shouldStream={streamGrid || liveCameraName === cam.name}
           snapshotVersion={snapshotVersion}
+          quality={quality}
+          onToggleQuality={toggleQuality}
           onClose={onClose}
           screensaverLocked={screensaverLocked}
           onToggleScreensaverLock={onToggleScreensaverLock}
@@ -169,18 +186,21 @@ interface CameraTileProps {
   selected?: boolean;
   shouldStream?: boolean;
   snapshotVersion: number;
+  quality: StreamQuality;
+  onToggleQuality: () => void;
   onClose?: () => void;
   screensaverLocked?: boolean;
   onToggleScreensaverLock?: () => void;
 }
 
-function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragEnd, fitMode, disableDrag, selected = false, shouldStream = false, snapshotVersion, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraTileProps) {
+function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragEnd, fitMode, disableDrag, selected = false, shouldStream = false, snapshotVersion, quality, onToggleQuality, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const controller = useRef<CameraTileStream | null>(null);
   const [stream, setStream] = useState(idleSnapshot);
   const { live: liveReady, connecting, failureMessage: streamError } = stream;
   const fit = fitMode === 'contain' ? 'object-contain' : 'object-cover';
-  const candidatesKey = JSON.stringify(effectiveCandidates(camera.name, camera.streamSources));
+  const candidates = effectiveCandidates(camera.name, camera.streamSources);
+  const candidatesKey = JSON.stringify(orderForQuality(candidates, quality));
   const { name, streamUrl } = camera;
 
   useEffect(() => {
@@ -199,6 +219,7 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
       },
       env: {
         now: Date.now,
+        isHidden: () => document.hidden,
         setTimeout: (fn, ms) => window.setTimeout(fn, ms),
         clearTimeout: id => window.clearTimeout(id as number),
         setInterval: (fn, ms) => window.setInterval(fn, ms),
@@ -237,6 +258,7 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
   return (
     <div
       draggable={!disableDrag && !selected}
+      data-camera-fullscreen={selected || undefined}
       onDragStart={disableDrag || selected ? undefined : () => onDragStart(index)}
       onDragEnter={disableDrag || selected ? undefined : () => onDragEnter(index)}
       onDragEnd={disableDrag || selected ? undefined : onDragEnd}
@@ -262,20 +284,20 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
         />
       </div>
 
-      {selected && onClose && onToggleScreensaverLock && <CameraOverlayControls cameraName={camera.name} screensaverLocked={screensaverLocked} onToggleScreensaverLock={onToggleScreensaverLock} onClose={onClose} />}
+      {selected && onClose && onToggleScreensaverLock && <CameraOverlayControls cameraName={camera.name} quality={hasSubstream(candidates) ? quality : undefined} onToggleQuality={onToggleQuality} screensaverLocked={screensaverLocked} onToggleScreensaverLock={onToggleScreensaverLock} onClose={onClose} />}
 
       {connecting && shouldStream && selected && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-          <div className="flex items-center gap-2 rounded-full bg-black/65 px-4 py-2 text-sm text-white/85 backdrop-blur-sm">
+          <div className="flex items-center gap-2 rounded-full bg-black/65 px-4 py-2 text-sm text-white/85">
             <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4Z" /></svg>
-            Connecting live view…
+            {stream.reconnecting ? 'Reconnecting live view…' : 'Connecting live view…'}
           </div>
         </div>
       )}
 
       {streamError && shouldStream && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-3">
-          <div className="max-w-lg rounded-card border border-amber-400/30 bg-black/80 px-5 py-4 text-center text-sm text-amber-100 shadow-xl backdrop-blur-sm">
+          <div className="max-w-lg rounded-card border border-amber-400/30 bg-black/80 px-5 py-4 text-center text-sm text-amber-100 shadow-xl">
             {streamError}
             <button type="button" className="pointer-events-auto ml-2 underline" onClick={e => { e.stopPropagation(); controller.current?.retry(); }}>Retry</button>
           </div>

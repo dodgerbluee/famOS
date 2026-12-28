@@ -182,6 +182,9 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
 .horizon-entry h1 { margin-inline: auto; }
 .horizon-entry > :first-child { margin-block: auto; }
 
+/* The blurred dock is recomposited behind every video frame unless hidden. */
+.app-canvas:has([data-camera-fullscreen]) :is(.horizon-topbar, .horizon-bottom) { visibility: hidden; }
+
 .horizon-bottom {
   display: grid;
   flex: none;
