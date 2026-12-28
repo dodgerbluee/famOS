@@ -8,26 +8,30 @@
 // - Candidates are tried in server order starting at the primary. Before the
 //   first confirmed playback, a startup failure (unsupported format, missing
 //   video, decode/buffer failure, transport loss or startup timeout) advances
-//   once to the next unused candidate; a failed candidate is never retried
-//   automatically.
+//   once to the next unused candidate. When every candidate has failed and any
+//   failure was transient (transport, timeout, stall), the whole list is tried
+//   again after a delay; if none was transient the result is terminal.
 // - The first confirmed playback pins that source for the viewing session.
-//   After that there is no cross-source fallback: transport loss retries the
-//   same source after a delay, charging a reconnect slot at start, at most
-//   MAX_RECONNECTS total, never replenished. A hard media failure or an
-//   exhausted budget is terminal even when unused candidates remain.
-// - Explicit retry() alone resets to primary and replenishes the budget.
+//   After that there is no cross-source fallback: every failure, including a
+//   decode error or a frozen picture, reconnects to the same source.
+// - Reconnects never run out. Each consecutive one doubles the delay up to
+//   MAX_RECONNECT_DELAY_MS; STABLE_PLAYBACK_MS of live video resets it.
+// - Explicit retry() resets to primary and to the shortest delay.
 // - deactivate() suspends without spending a retry and retains the pin,
-//   budget and terminal result; a reconnect that had already started stays
-//   charged.
+//   delay and terminal result.
 // - Success requires an actual decoded frame while playing; first bytes, an
 //   init segment or SourceBuffer `updateend` alone are not success.
 
 export const STARTUP_DEADLINE_MS = 12_000;
-export const RECONNECT_DELAY_MS = 5_000;
-export const MAX_RECONNECTS = 3;
+export const RECONNECT_DELAY_MS = 2_000;
+export const MAX_RECONNECT_DELAY_MS = 60_000;
+export const STABLE_PLAYBACK_MS = 60_000;
+export const FROZEN_PICTURE_MS = 10_000;
 export const MAX_PENDING_STREAM_BYTES = 8 * 1024 * 1024;
 
 const LAG_POLL_MS = 500;
+// A longer gap between polls means the page was throttled or asleep.
+const POLL_GAP_MS = 3_000;
 const BUFFER_TRIM_THRESHOLD_S = 12;
 const BUFFER_KEEP_BEHIND_S = 6;
 const LIVE_LAG_LIMIT_S = 3;
@@ -63,7 +67,7 @@ const CATEGORY_TEXT: Record<FailureCategory, string> = {
   decode: 'video buffering or decoding failed',
   timeout: 'the stream took too long to start',
   transport: 'the stream connection dropped',
-  stalled: 'the stream data fell behind',
+  stalled: 'the stream stopped keeping up',
   'browser-mse': 'this browser cannot play live streams',
 };
 
@@ -118,6 +122,7 @@ export interface VideoBinding {
 
 export interface StreamEnv {
   now(): number;
+  isHidden(): boolean;
   setTimeout(callback: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
   setInterval(callback: () => void, ms: number): unknown;
@@ -142,6 +147,7 @@ export type TileStreamPhase = 'idle' | 'connecting' | 'live' | 'failed';
 export interface TileStreamSnapshot {
   phase: TileStreamPhase;
   connecting: boolean;
+  reconnecting: boolean;
   live: boolean;
   failureMessage: string | null;
   activeSource: string | null;
@@ -152,6 +158,7 @@ export function idleSnapshot(): TileStreamSnapshot {
   return {
     phase: 'idle',
     connecting: false,
+    reconnecting: false,
     live: false,
     failureMessage: null,
     activeSource: null,
@@ -172,6 +179,20 @@ export function effectiveCandidates(cameraName: string, streamSources: unknown):
     }
   }
   return list.length > 0 ? list : [cameraName];
+}
+
+export type StreamQuality = 'sd' | 'hd';
+
+const isSubstream = (source: string) => source.endsWith('_sub');
+
+export function hasSubstream(candidates: string[]): boolean {
+  return candidates.some(isSubstream);
+}
+
+// SD plays the camera's substream first and keeps the others as fallbacks.
+export function orderForQuality(candidates: string[], quality: StreamQuality): string[] {
+  if (quality === 'hd') return candidates;
+  return [...candidates.filter(isSubstream), ...candidates.filter((source) => !isSubstream(source))];
 }
 
 // Classify an MSE negotiation reply from go2rtc. Distinguishes an explicit
@@ -214,6 +235,10 @@ interface Attempt {
   queuedBytes: number;
   deadline: unknown;
   lagTimer: unknown;
+  liveSince: number;
+  lastPollAt: number;
+  lastProgressAt: number;
+  lastPosition: number;
   gotBytes: boolean;
   sawPlaying: boolean;
   confirmed: boolean;
@@ -259,6 +284,7 @@ export class CameraTileStream {
     return {
       phase: this.phase,
       connecting: this.phase === 'connecting',
+      reconnecting: this.phase === 'connecting' && (this.pendingReconnect || this.reconnectsSpent > 0),
       live: this.phase === 'live',
       failureMessage: this.phase === 'failed' ? this.terminalMessage : null,
       activeSource: this.phase === 'live' && this.pinnedIndex !== null
@@ -389,6 +415,10 @@ export class CameraTileStream {
       queuedBytes: 0,
       deadline: null,
       lagTimer: null,
+      liveSince: 0,
+      lastPollAt: 0,
+      lastProgressAt: 0,
+      lastPosition: 0,
       gotBytes: false,
       sawPlaying: false,
       confirmed: false,
@@ -425,7 +455,7 @@ export class CameraTileStream {
 
   private openSocket(attempt: Attempt): void {
     const source = this.candidates[attempt.index];
-    const isPrimary = attempt.index === 0;
+    const isPrimary = source === this.config.cameraName;
     let socket: SocketLike;
     try { socket = this.config.env.openSocket(this.config.buildSocketUrl(source, !isPrimary)); }
     catch { this.settleFailure(attempt, 'transport'); return; }
@@ -571,6 +601,8 @@ export class CameraTileStream {
       this.pinnedIndex = attempt.index;
     }
     this.phase = 'live';
+    attempt.liveSince = attempt.lastPollAt = attempt.lastProgressAt = env.now();
+    attempt.lastPosition = video.currentTime();
     attempt.lagTimer = env.setInterval(() => this.pollLag(attempt), LAG_POLL_MS);
     this.notify();
   }
@@ -578,10 +610,22 @@ export class CameraTileStream {
   private pollLag(attempt: Attempt): void {
     if (attempt.dead) return;
     const video = this.config.video;
+    const now = this.config.env.now();
+    const position = video.currentTime();
+    const interrupted = this.config.env.isHidden() || now - attempt.lastPollAt > POLL_GAP_MS;
+    attempt.lastPollAt = now;
+    if (interrupted || position !== attempt.lastPosition) {
+      attempt.lastPosition = position;
+      attempt.lastProgressAt = now;
+    } else if (now - attempt.lastProgressAt >= FROZEN_PICTURE_MS) {
+      this.settleFailure(attempt, 'stalled');
+      return;
+    }
+    if (now - attempt.liveSince >= STABLE_PLAYBACK_MS) this.reconnectsSpent = 0;
     if (video.isPaused() && video.hasDecodedFrame()) video.play();
     const end = video.bufferedEnd();
     if (end <= 0) return;
-    const lag = end - video.currentTime();
+    const lag = end - position;
     if (lag > LIVE_LAG_LIMIT_S) video.seekTo(end - LIVE_LAG_TARGET_S);
     video.setPlaybackRate(lag > PLAYBACK_SPEEDUP_LAG_S ? 1.05 : 1);
   }
@@ -610,20 +654,18 @@ export class CameraTileStream {
     }
 
     if (this.everPlayed) {
-      // Pinned-source lifetime: no cross-source fallback. Transport-style
-      // failures reuse the same source within the remaining charged budget;
-      // hard media failures are terminal.
-      if (category === 'transport' || category === 'timeout' || category === 'stalled') {
-        this.scheduleReconnect();
-      } else {
-        this.failTerminal(`Live stream failed: ${CATEGORY_TEXT[category]}.`);
-      }
+      // This source has played here, so any failure is worth another try.
+      this.scheduleReconnect();
       return;
     }
 
     const next = this.firstUntried();
     if (next !== null) {
       this.startAttempt(next);
+      return;
+    }
+    if (this.outcomes.some((outcome) => outcome === 'transport' || outcome === 'timeout' || outcome === 'stalled')) {
+      this.scheduleReconnect();
       return;
     }
     const last = CATEGORY_TEXT[category];
@@ -634,14 +676,11 @@ export class CameraTileStream {
   }
 
   private scheduleReconnect(): void {
-    if (this.reconnectsSpent >= MAX_RECONNECTS) {
-      this.failTerminal('Live stream disconnected. Reconnect attempts exhausted.');
-      return;
-    }
     this.pendingReconnect = true;
     this.phase = 'connecting';
     this.notify();
-    this.reconnectTimer = this.config.env.setTimeout(() => this.beginReconnect(), RECONNECT_DELAY_MS);
+    this.reconnectTimer = this.config.env.setTimeout(() => this.beginReconnect(),
+      Math.min(RECONNECT_DELAY_MS * 2 ** this.reconnectsSpent, MAX_RECONNECT_DELAY_MS));
   }
 
   private beginReconnect(): void {
@@ -652,11 +691,11 @@ export class CameraTileStream {
       this.pendingReconnect = true;
       return;
     }
-    if (this.reconnectsSpent >= MAX_RECONNECTS) {
-      this.failTerminal('Live stream disconnected. Reconnect attempts exhausted.');
-      return;
-    }
     this.reconnectsSpent += 1;
+    if (!this.everPlayed) {
+      this.tried.clear();
+      this.outcomes = [];
+    }
     this.startAttempt(this.pinnedIndex ?? 0);
   }
 
