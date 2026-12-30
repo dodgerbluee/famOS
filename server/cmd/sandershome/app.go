@@ -65,7 +65,7 @@ func (a *app) start() {
 	svc := api.NewServices(a.db, &cfg)
 	svc.ApplyTimezone = a.start
 	svc.ApplyMQTT = a.connectAlerts
-	applyFrigateSettings(a.db, svc.Frigate, &cfg)
+	applyFrigateSettings(a.db, svc.Frigate)
 	poller := service.NewChorePollerService(a.db, svc.Vikunja, svc.Cash)
 	scheduler := background.NewScheduler(svc.Calendar, svc.Weather, svc.Cash, svc.AI, a.batch, poller, svc.ChoreTemplates, svc.Activity, a.db, a.hub.Broadcast, timezone)
 	router := api.NewRouter(a.db, &cfg, svc, a.hub, a.batch, scheduler)
@@ -82,7 +82,7 @@ func (a *app) connectAlerts() {
 	a.alertsMu.Lock()
 	defer a.alertsMu.Unlock()
 	var wanted frigate.MQTTConfig
-	if config := getMQTTConfig(a.db, a.cfg); config != nil {
+	if config := getMQTTConfig(a.db); config != nil {
 		wanted = *config
 	}
 	if wanted == a.alertConfig {

@@ -52,7 +52,7 @@ func NewServices(database *db.DB, cfg *config.Config) *Services {
 		Rewards:        service.NewRewardsService(database),
 		Weather:        service.NewWeatherService(database, cfg.LocationLat, cfg.LocationLon, cfg.Timezone),
 		AI:             ai.NewEngine(cfg, database),
-		Frigate:        frigate.NewClient(cfg.FrigateURL),
+		Frigate:        frigate.NewClient(""),
 		Vikunja:        vikunjaSvc,
 		Currency:       service.NewCurrencyService(database),
 		ChoreTemplates: service.NewChoreTemplateService(database, vikunjaSvc, loc),
@@ -111,7 +111,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	weatherHandler := NewWeatherHandler(svc.Weather)
 	aiHandler := NewAIHandler(svc.AI, svc.Weather, svc.Calendar, svc.Cash, loc)
 	camerasHandler := NewCamerasHandler(svc.Frigate, hub)
-	settingsHandler := &SettingsHandler{db: database, frigate: svc.Frigate, currency: svc.Currency, vikunja: svc.Vikunja, hub: hub, timezone: cfg.Timezone, frigateURL: cfg.FrigateURL, applyTimezone: svc.ApplyTimezone, applyMQTT: svc.ApplyMQTT}
+	settingsHandler := &SettingsHandler{db: database, frigate: svc.Frigate, currency: svc.Currency, vikunja: svc.Vikunja, hub: hub, timezone: cfg.Timezone, applyTimezone: svc.ApplyTimezone, applyMQTT: svc.ApplyMQTT}
 	aiProvidersHandler := NewAIProvidersHandler(database, svc.AI, cfg)
 	gatusSvc := service.NewGatusService(database)
 	seerrSvc := service.NewSeerrService(database)
@@ -203,7 +203,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 				Timezone  string          `json:"timezone"`
 				Connected map[string]bool `json:"connected"`
 				service.Display
-			}{cfg.Timezone, connectedServices(database, cfg, auth.UserFromContext(r.Context()).FamilyID, svc.Weather.HasLocation()), service.LoadDisplay(database)})
+			}{cfg.Timezone, connectedServices(database, auth.UserFromContext(r.Context()).FamilyID, svc.Weather.HasLocation()), service.LoadDisplay(database)})
 		})
 
 		r.Get("/api/family", familyHandler.List)

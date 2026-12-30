@@ -3,7 +3,6 @@ package config
 import (
 	"log"
 	"net/netip"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -23,19 +22,6 @@ type Config struct {
 	AIProvider  string
 	OllamaURL   string
 	OllamaModel string
-
-	// Frigate
-	FrigateURL          string
-	MQTTBroker          string
-	MQTTHost            string
-	MQTTPort            int
-	MQTTUsername        string
-	MQTTPassword        string
-	MQTTDiscoveryPrefix string
-	MQTTBaseTopic       string
-	MQTTClientID        string
-
-	// Home Assistant
 
 	// Music Assistant
 	//
@@ -71,11 +57,6 @@ type Config struct {
 }
 
 func Load() *Config {
-	legacyBroker := envStr("MQTT_BROKER", "")
-	mqttHost, mqttPort := "", 1883
-	if legacyBroker != "" {
-		mqttHost, mqttPort = ParseLegacyMQTTBroker(legacyBroker)
-	}
 	timezone := envTimezone("TZ", "UTC")
 
 	return &Config{
@@ -88,16 +69,6 @@ func Load() *Config {
 		AIProvider:  envStr("AI_PROVIDER", "ollama"),
 		OllamaURL:   envStr("OLLAMA_URL", "http://localhost:11434"),
 		OllamaModel: envStr("OLLAMA_MODEL", "llama3.1"),
-
-		FrigateURL:          envStr("FRIGATE_URL", ""),
-		MQTTBroker:          legacyBroker,
-		MQTTHost:            envStr("MQTT_HOST", mqttHost),
-		MQTTPort:            envInt("MQTT_PORT", mqttPort),
-		MQTTUsername:        envStr("MQTT_USERNAME", ""),
-		MQTTPassword:        envStr("MQTT_PASSWORD", ""),
-		MQTTDiscoveryPrefix: envStr("MQTT_DISCOVERY_PREFIX", "homeassistant"),
-		MQTTBaseTopic:       envStr("MQTT_BASE_TOPIC", "frigate"),
-		MQTTClientID:        envStr("MQTT_CLIENT_ID", "sandershome"),
 
 		MusicAssistantAllowDevOrigins: envBool("MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS", false),
 
@@ -117,31 +88,6 @@ func Load() *Config {
 		OAuthAutoRegister:    envBool("OAUTH_AUTO_REGISTER", false),
 		OAuthAllowLocalLogin: envBool("OAUTH_ALLOW_LOCAL_LOGIN", true),
 	}
-}
-
-func ParseLegacyMQTTBroker(raw string) (string, int) {
-	if raw == "" {
-		return "localhost", 1883
-	}
-
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "localhost", 1883
-	}
-
-	host := u.Hostname()
-	if host == "" {
-		host = "localhost"
-	}
-
-	port := 1883
-	if p := u.Port(); p != "" {
-		if n, err := strconv.Atoi(p); err == nil {
-			port = n
-		}
-	}
-
-	return host, port
 }
 
 func envStr(key, fallback string) string {

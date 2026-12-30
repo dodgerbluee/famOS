@@ -98,16 +98,9 @@ These can also be set as env vars (useful for Docker). In-app settings override 
 | `OLLAMA_MODEL` | `llama3.1` | Ollama model name |
 | `LOCATION_LAT` | `0` | Default latitude |
 | `LOCATION_LON` | `0` | Default longitude |
-| `FRIGATE_URL` | | Frigate NVR URL. Cameras stay out of the menu until this or the setting is filled in |
 | `TZ` | `UTC` | Timezone (IANA name like `America/New_York`). The first account sets it from the browser, and Settings > Display changes it at any time; both win over this |
-| `MQTT_BROKER` | | Legacy MQTT broker URL (`tcp://host:1883`) |
-| `MQTT_HOST` | | MQTT host |
-| `MQTT_PORT` | `1883` | MQTT port |
-| `MQTT_USERNAME` | | MQTT username |
-| `MQTT_PASSWORD` | | MQTT password |
-| `MQTT_DISCOVERY_PREFIX` | `homeassistant` | MQTT discovery prefix |
-| `MQTT_BASE_TOPIC` | `frigate` | MQTT topic prefix; motion alerts subscribe to `<base>/events` |
-| `MQTT_CLIENT_ID` | `sandershome` | MQTT client ID |
+
+Frigate and MQTT are set only under **Settings > Integrations**, and Cameras stays out of the menu until Frigate has an address. If an older setup used `FRIGATE_URL` or `MQTT_*` variables, the first start after updating copies them into the settings that are still empty. After that they are ignored and can be deleted.
 
 ## People and kiosks
 

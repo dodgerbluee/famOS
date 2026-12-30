@@ -126,7 +126,6 @@ func TestGuessingDoesNotLockOutAKnownDevice(t *testing.T) {
 }
 
 func TestMenuKnowsWhatIsConnected(t *testing.T) {
-	t.Setenv("FRIGATE_URL", "")
 	_, call := household(t)
 	connected := func() map[string]bool {
 		var config struct{ Connected map[string]bool }

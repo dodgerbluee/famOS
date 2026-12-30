@@ -22,7 +22,6 @@ type SettingsHandler struct {
 	timezone      string
 	applyTimezone func()
 	applyMQTT     func()
-	frigateURL    string // Used when no setting is saved.
 	db            *db.DB
 	frigate       *frigate.Client
 	currency      *service.CurrencyService
@@ -331,9 +330,6 @@ func (h *SettingsHandler) reloadFrigate() {
 		return
 	}
 	address := h.getSetting("frigate_url")
-	if address == "" {
-		address = h.frigateURL
-	}
 	user := h.getSetting("frigate_username")
 	pass := h.getSetting("frigate_password")
 	if pass == secretMask {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -115,71 +116,34 @@ func getSetting(database *db.DB, key string) string {
 	return s
 }
 
-func applyFrigateSettings(database *db.DB, client *frigate.Client, cfg *config.Config) {
+func applyFrigateSettings(database *db.DB, client *frigate.Client) {
 	url := getSetting(database, "frigate_url")
 	user := getSetting(database, "frigate_username")
 	pass := getSetting(database, "frigate_password")
 
-	if url == "" {
-		url = cfg.FrigateURL
-	}
 	client.Configure(url, user, pass)
 	if url != "" {
 		log.Printf("Frigate configured: %s (auth: %v)", url, user != "")
 	}
 }
 
-func getMQTTConfig(database *db.DB, cfg *config.Config) *frigate.MQTTConfig {
+func getMQTTConfig(database *db.DB) *frigate.MQTTConfig {
 	host := getSetting(database, "mqtt_host")
-	if host == "" {
-		legacyBroker := getSetting(database, "mqtt_broker")
-		if legacyBroker != "" {
-			host, _ = config.ParseLegacyMQTTBroker(legacyBroker)
-		}
-	}
-	if host == "" {
-		host = cfg.MQTTHost
-	}
 	if host == "" {
 		return nil
 	}
-
-	port := cfg.MQTTPort
-	if rawPort := getSetting(database, "mqtt_port"); rawPort != "" {
-		if parsed, err := strconv.Atoi(rawPort); err == nil && parsed > 0 {
-			port = parsed
-		}
-	} else if legacyBroker := getSetting(database, "mqtt_broker"); legacyBroker != "" {
-		_, parsedPort := config.ParseLegacyMQTTBroker(legacyBroker)
-		port = parsedPort
+	port, err := strconv.Atoi(getSetting(database, "mqtt_port"))
+	if err != nil || port <= 0 {
+		port = 1883
 	}
-
-	baseTopic := getSetting(database, "mqtt_base_topic")
-	if baseTopic == "" {
-		baseTopic = cfg.MQTTBaseTopic
-	}
-	clientID := getSetting(database, "mqtt_client_id")
-	if clientID == "" {
-		clientID = cfg.MQTTClientID
-	}
-
 	return &frigate.MQTTConfig{
 		Host:      host,
 		Port:      port,
-		Username:  firstNonEmpty(getSetting(database, "mqtt_username"), cfg.MQTTUsername),
-		Password:  firstNonEmpty(getSetting(database, "mqtt_password"), cfg.MQTTPassword),
-		ClientID:  clientID,
-		BaseTopic: baseTopic,
+		Username:  getSetting(database, "mqtt_username"),
+		Password:  getSetting(database, "mqtt_password"),
+		ClientID:  cmp.Or(getSetting(database, "mqtt_client_id"), "sandershome"),
+		BaseTopic: cmp.Or(getSetting(database, "mqtt_base_topic"), "frigate"),
 	}
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func shouldBroadcastMotionAlert(database *db.DB, alert frigate.MotionAlert) bool {
