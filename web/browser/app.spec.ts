@@ -562,7 +562,7 @@ test('an open calendar moves on at midnight, and a full month fits a wall screen
   }
   const page = await pageFor(browser, 'alex');
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.clock.install({ time: new Date('2027-01-30T23:58:00') });
+  await page.clock.install({ time: new Date('2027-01-30T23:58:00-06:00') });
   await page.goto('/calendar');
   await expect(page.getByText('Full 8')).toBeVisible();
   const more = page.getByRole('button', { name: /^\+\d more$/ }).last();
