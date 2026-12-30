@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/ai"
+	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/config"
 	"github.com/sandershome/server/internal/db"
 	"github.com/sandershome/server/internal/service"
@@ -43,12 +44,12 @@ func TestDashboardGet_ReturnsBoundedJSONWithoutIntegrations(t *testing.T) {
 		ai:       ai.NewEngine(cfg, database),
 		gatus:    service.NewGatusService(database),
 		seerr:    service.NewSeerrService(database),
-		vikunja:  svc.Vikunja,
 		currency: svc.Currency,
 		location: time.UTC,
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/dashboard", nil)
+	req = req.WithContext(auth.WithUser(req.Context(), &auth.UserInfo{MemberID: memberID, FamilyID: familyID, Role: "admin"}))
 	rec := httptest.NewRecorder()
 
 	done := make(chan struct{})

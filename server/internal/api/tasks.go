@@ -1,7 +1,9 @@
 package api
 
 import (
-	"database/sql"
+	"context"
+	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -17,16 +19,14 @@ type TasksHandler struct {
 	activity *service.ActivityService
 	db       *db.DB
 	loc      *time.Location
-	chores   *service.ChoreTemplateService
+	checkOff *service.CheckOffService
+	cash     *service.SandersCashService
+	hub      *Hub
 }
 
-func choreCompletionDeadline(due time.Time, loc *time.Location) time.Time {
-	localDue := due.In(loc)
-	return time.Date(localDue.Year(), localDue.Month(), localDue.Day()+1, 3, 0, 0, 0, loc)
-}
-
-func NewTasksHandler(vikunja *service.VikunjaService, activity *service.ActivityService, database *db.DB, loc *time.Location, chores *service.ChoreTemplateService) *TasksHandler {
-	return &TasksHandler{vikunja: vikunja, activity: activity, db: database, loc: loc, chores: chores}
+func NewTasksHandler(vikunja *service.VikunjaService, activity *service.ActivityService, database *db.DB, loc *time.Location, chores *service.ChoreTemplateService, cash *service.SandersCashService, hub *Hub) *TasksHandler {
+	return &TasksHandler{vikunja: vikunja, activity: activity, db: database, loc: loc, cash: cash, hub: hub,
+		checkOff: service.NewCheckOffService(database, vikunja, chores, activity, cash, loc)}
 }
 
 func (h *TasksHandler) ListMyTasks(w http.ResponseWriter, r *http.Request) {
@@ -103,8 +103,8 @@ func (h *TasksHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if req.Title == "" {
-		writeError(w, http.StatusBadRequest, "title is required")
+	if err := cleanTitle(&req.Title, "a title"); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -113,28 +113,27 @@ func (h *TasksHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if projectID == 0 {
-		writeError(w, http.StatusBadRequest, "no Vikunja project configured for this member")
+		writeError(w, http.StatusBadRequest, "this person's task list is not ready yet; try again in a moment")
 		return
 	}
 
 	params := service.CreateTaskParams{ProjectID: projectID, Title: req.Title, DueDate: req.DueDate}
-	switch req.Repeat {
-	case "", "none":
-	case "daily":
-		params.RepeatAfter = 86400
-	case "weekly":
-		params.RepeatAfter = 7 * 86400
-	case "monthly":
-		params.RepeatMode = service.VikunjaMonthlyRepeatMode
-	default:
-		writeError(w, http.StatusBadRequest, "invalid repeat schedule")
+	repeat, err := service.ParseTaskRepeat(req.Repeat)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if due, err := dateOnly(req.DueDate, h.loc); err == nil {
+	params.RepeatAfter, params.RepeatMode = repeat.After, repeat.Mode
+	if req.DueDate != "" {
+		due, err := dayInput(req.DueDate, h.loc)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid due date")
+			return
+		}
 		params.DueDate = time.Date(due.Year(), due.Month(), due.Day(), 23, 59, 59, 0, h.loc).Format(time.RFC3339)
 	}
 	if req.StartDate != "" {
-		start, err := dateOnly(req.StartDate, h.loc)
+		start, err := dayInput(req.StartDate, h.loc)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid start date")
 			return
@@ -151,215 +150,203 @@ func (h *TasksHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.hub.Broadcast("tasks_updated", nil)
 	writeJSON(w, http.StatusCreated, map[string]int64{"id": taskID})
 }
 
+// canCheckOff decides who may tick an item. Kids tick their own chores. Adults
+// and shared screens tick anyone's, unless an override takes that away.
+func canCheckOff(user *auth.UserInfo, ownerID, ownerRole string) bool {
+	if ownerRole == "kid" {
+		return auth.HasPermission(user, "chores.complete") && (user.Role != "kid" || user.MemberID == ownerID)
+	}
+	return auth.HasPermission(user, "tasks.complete")
+}
+
 func (h *TasksHandler) Complete(w http.ResponseWriter, r *http.Request) {
-	taskIDStr := chi.URLParam(r, "taskId")
-	taskID, err := strconv.ParseInt(taskIDStr, 10, 64)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid task ID")
+	change, ok := h.pastDay(w, r, true)
+	if !ok {
 		return
 	}
-
-	user := auth.UserFromContext(r.Context())
-	if user == nil {
-		writeError(w, http.StatusUnauthorized, "authentication required")
+	if change == nil {
+		change = h.checkOff.Complete
+	}
+	result, ok := h.tap(w, r, change)
+	if !ok {
 		return
 	}
-	unlock := h.chores.LockTaskChanges()
-	defer unlock()
-	task, err := h.vikunja.GetTask(r.Context(), taskID)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "task not found")
-		return
+	response := map[string]any{"status": "completed"}
+	if result.PayoutFailed {
+		response["payoutFailed"] = true
 	}
-	memberID, role, err := h.activity.MemberForProject(user.FamilyID, task.ProjectID)
-	if err == sql.ErrNoRows {
-		writeError(w, http.StatusNotFound, "task not found")
-		return
+	if result.Payout != nil {
+		response["payout"] = result.Payout
 	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to verify task")
-		return
-	}
-
-	now := time.Now().In(h.loc)
-	kind := "task"
-	dateKey := now.Format(time.DateOnly)
-	choreTask := *task
-	if task.Recurring {
-		completions, err := service.ListRecurringCompletions(h.db, memberID, task.ProjectID)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to check task completion")
-			return
-		}
-		if completion, ok := completions[task.ID]; ok {
-			if completion.StillCurrent(*task, dateKey) {
-				writeJSON(w, http.StatusOK, map[string]string{"status": "completed"})
-				return
-			}
-			choreTask = completion.ChoreSchedule(*task, h.loc)
-		}
-	}
-	if task.Done {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "completed"})
-		return
-	}
-	if task.DueDate != "" {
-		if due, parseErr := time.Parse(time.RFC3339, task.DueDate); parseErr == nil {
-			localDue := due.In(h.loc)
-			dateKey = localDue.Format("2006-01-02")
-			if role == "kid" && !task.Recurring {
-				if dateKey > now.Format(time.DateOnly) {
-					writeError(w, http.StatusConflict, "This chore is scheduled for a future day.")
-					return
-				}
-				deadline := choreCompletionDeadline(due, h.loc)
-				if time.Now().In(h.loc).After(deadline) {
-					writeError(w, http.StatusConflict, "This chore is closed. Chores can only be completed up to 3 hours after their due day.")
-					return
-				}
-			}
-		}
-	}
-	if role == "kid" {
-		kind = "chore"
-		if task.Recurring {
-			dateKey = service.ChoreDayKey(choreTask, now)
-			if dateKey == "" {
-				writeError(w, http.StatusConflict, "This chore is outside its completion window.")
-				return
-			}
-		}
-	}
-	_ = h.activity.Snapshot(r.Context(), user.FamilyID)
-	if role == "kid" {
-		normalized := service.NormalizeChoreRepeat(*task)
-		if normalized.RepeatAfter != task.RepeatAfter {
-			// Vikunja advances dates using the interval already stored on the
-			// task, so repair that interval before marking the task done.
-			if _, err := h.vikunja.SetTaskDone(r.Context(), normalized, false, normalized.Schedule()); err != nil {
-				writeError(w, http.StatusBadGateway, "failed to repair chore repeat schedule")
-				return
-			}
-			task = &normalized
-		}
-	}
-	updated, err := h.vikunja.SetTaskDone(r.Context(), *task, true, task.Schedule())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to complete task")
-		return
-	}
-	if task.Recurring {
-		if err := service.SaveRecurringCompletion(h.db, memberID, *task, updated, dateKey, now, role == "kid"); err != nil {
-			_, _ = h.vikunja.SetTaskDone(r.Context(), *task, false, task.Schedule())
-			writeError(w, http.StatusInternalServerError, "failed to save recurring task completion")
-			return
-		}
-	}
-	if role == "kid" && !task.Recurring {
-		_, err := h.db.ExecContext(r.Context(), `INSERT INTO chore_occurrence_completions (member_id, task_id, date_key, completed_at)
-			VALUES (?, ?, ?, ?) ON CONFLICT(member_id, task_id, date_key) DO UPDATE SET completed_at = excluded.completed_at`,
-			memberID, task.ID, dateKey, now.Format(time.RFC3339Nano))
-		if err != nil {
-			_, _ = h.vikunja.SetTaskDone(r.Context(), *task, false, task.Schedule())
-			writeError(w, http.StatusInternalServerError, "failed to save chore completion")
-			return
-		}
-	}
-
-	_ = h.activity.RecordCompletion(user.FamilyID, memberID, kind, dateKey)
-
-	writeJSON(w, http.StatusOK, map[string]string{"status": "completed"})
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (h *TasksHandler) Uncomplete(w http.ResponseWriter, r *http.Request) {
-	taskIDStr := chi.URLParam(r, "taskId")
-	taskID, err := strconv.ParseInt(taskIDStr, 10, 64)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid task ID")
+	change, ok := h.pastDay(w, r, false)
+	if !ok {
 		return
 	}
+	if change == nil {
+		change = h.checkOff.Uncomplete
+	}
+	if _, ok := h.tap(w, r, change); ok {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "uncompleted"})
+	}
+}
 
+type tapChange = func(context.Context, service.CheckOff, time.Time) (service.CheckOffResult, error)
+
+// pastDay gives the change for a request that names a day that is over. It gives
+// nil for the usual tap, and answers itself when the person may not do this.
+func (h *TasksHandler) pastDay(w http.ResponseWriter, r *http.Request, done bool) (tapChange, bool) {
+	var req struct {
+		Date string `json:"date"`
+	}
+	// The usual tap may come without a body.
+	if readJSON(r, &req) != nil || req.Date == "" {
+		return nil, true
+	}
+	if user := auth.UserFromContext(r.Context()); user == nil || user.Role != "admin" && user.Role != "parent" {
+		writeError(w, http.StatusForbidden, "only an adult can correct a day that is over")
+		return nil, false
+	}
+	return func(ctx context.Context, tap service.CheckOff, now time.Time) (service.CheckOffResult, error) {
+		return h.checkOff.Correct(ctx, tap, req.Date, done, now)
+	}, true
+}
+
+// tap ticks or unticks an item, tells the other screens, and answers problems itself.
+func (h *TasksHandler) tap(w http.ResponseWriter, r *http.Request, change tapChange) (service.CheckOffResult, bool) {
+	taskID, err := strconv.ParseInt(chi.URLParam(r, "taskId"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid task ID")
+		return service.CheckOffResult{}, false
+	}
 	user := auth.UserFromContext(r.Context())
 	if user == nil {
 		writeError(w, http.StatusUnauthorized, "authentication required")
-		return
+		return service.CheckOffResult{}, false
 	}
-	unlock := h.chores.LockTaskChanges()
-	defer unlock()
-	task, err := h.vikunja.GetTask(r.Context(), taskID)
+	result, err := change(r.Context(), service.CheckOff{
+		FamilyID: user.FamilyID, TaskID: taskID,
+		May: func(ownerID, ownerRole string) bool { return canCheckOff(user, ownerID, ownerRole) },
+	}, time.Now())
+	var notNow service.NotNow
+	switch {
+	case err == nil:
+	case errors.As(err, &notNow):
+		writeError(w, http.StatusConflict, notNow.Error())
+	case errors.Is(err, service.ErrTaskNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, service.ErrNotYourList):
+		writeError(w, http.StatusForbidden, err.Error())
+	default:
+		log.Printf("check off %d: %v", taskID, err)
+		writeError(w, http.StatusBadGateway, "could not save this, so try again")
+	}
+	if result.CashChanged {
+		broadcastCashAccounts(h.hub, h.cash)
+	}
+	if result.Changed && result.IsChore {
+		h.hub.Broadcast("chore_templates_updated", nil)
+	} else if result.Changed {
+		h.hub.Broadcast("tasks_updated", nil)
+	}
+	return result, err == nil
+}
+
+// adultTask loads a task that belongs to an adult in this family. Kids' items
+// are chores and are edited through chore templates.
+func (h *TasksHandler) adultTask(w http.ResponseWriter, r *http.Request) (*service.VikunjaTask, bool) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "taskId"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid task ID")
+		return nil, false
+	}
+	task, err := h.vikunja.GetTask(r.Context(), id)
+	if err != nil || task == nil {
+		writeError(w, http.StatusNotFound, "task not found")
+		return nil, false
+	}
+	_, role, err := h.activity.MemberForProject(auth.UserFromContext(r.Context()).FamilyID, task.ProjectID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "task not found")
+		return nil, false
+	}
+	if role == "kid" {
+		writeError(w, http.StatusConflict, "edit this on the Chores page")
+		return nil, false
+	}
+	return task, true
+}
+
+func (h *TasksHandler) Update(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Title   string  `json:"title"`
+		DueDate *string `json:"dueDate"`
+		Repeat  *string `json:"repeat"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	memberID, role, err := h.activity.MemberForProject(user.FamilyID, task.ProjectID)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "task not found")
+	if err := cleanTitle(&req.Title, "a title"); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	now := time.Now().In(h.loc)
-	schedule := task.Schedule()
-	dateKey := now.Format(time.DateOnly)
-	if due, err := time.Parse(time.RFC3339, schedule.Due); err == nil {
-		dateKey = due.In(h.loc).Format(time.DateOnly)
+	task, ok := h.adultTask(w, r)
+	if !ok {
+		return
 	}
-	wasDone := task.Done
-	undoOccurrence := false
-	if task.Recurring {
-		completions, err := service.ListRecurringCompletions(h.db, memberID, task.ProjectID)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to check task completion")
-			return
-		}
-		if completion, ok := completions[task.ID]; ok && completion.StillCurrent(*task, now.Format(time.DateOnly)) {
-			schedule = completion.Original
-			dateKey = completion.DateKey
-			wasDone = true
-			undoOccurrence = true
-		}
-	}
-	if role == "kid" && wasDone {
-		day, err := time.ParseInLocation(time.DateOnly, dateKey, h.loc)
-		if err == nil && (dateKey > now.Format(time.DateOnly) || now.After(choreCompletionDeadline(day, h.loc))) {
-			writeError(w, http.StatusConflict, "This chore is outside its completion window.")
-			return
-		}
-	}
-	if wasDone {
-		if role == "kid" {
-			normalized := service.NormalizeChoreRepeat(*task)
-			task = &normalized
-		}
-		if _, err := h.vikunja.SetTaskDone(r.Context(), *task, false, schedule); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to uncomplete task")
-			return
-		}
-		var historyErr error
-		if undoOccurrence {
-			historyErr = service.RemoveRecurringCompletion(h.db, memberID, task.ID)
-		} else if role == "kid" && !task.Recurring {
-			historyDate := dateKey
-			if task.DueDate == "" {
-				if doneAt, err := time.Parse(time.RFC3339, task.DoneAt); err == nil {
-					historyDate = doneAt.In(h.loc).Format(time.DateOnly)
-				}
+	var due *string
+	if req.DueDate != nil {
+		value := ""
+		if *req.DueDate != "" {
+			day, err := dayInput(*req.DueDate, h.loc)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "invalid due date")
+				return
 			}
-			_, historyErr = h.db.ExecContext(r.Context(), `DELETE FROM chore_occurrence_completions
-				WHERE member_id = ? AND task_id = ? AND date_key = ?`, memberID, task.ID, historyDate)
+			value = time.Date(day.Year(), day.Month(), day.Day(), 23, 59, 59, 0, h.loc).Format(time.RFC3339)
+			if start, err := time.Parse(time.RFC3339, task.StartDate); err == nil && !start.IsZero() && start.After(day.AddDate(0, 0, 1)) {
+				writeError(w, http.StatusBadRequest, "the due date is before this task starts")
+				return
+			}
 		}
-		if historyErr != nil {
-			writeError(w, http.StatusInternalServerError, "failed to update chore history")
+		due = &value
+	}
+	var repeat *service.TaskRepeat
+	if req.Repeat != nil {
+		parsed, err := service.ParseTaskRepeat(*req.Repeat)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-
-		kind := "task"
-		if role == "kid" {
-			kind = "chore"
-		}
-		_ = h.activity.RecordUncompletion(user.FamilyID, memberID, kind, dateKey)
+		repeat = &parsed
 	}
+	if err := h.vikunja.EditTask(r.Context(), task.ID, req.Title, due, repeat); err != nil {
+		log.Printf("edit task %d: %v", task.ID, err)
+		writeError(w, http.StatusBadGateway, "could not save this task")
+		return
+	}
+	h.hub.Broadcast("tasks_updated", nil)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
+}
 
-	writeJSON(w, http.StatusOK, map[string]string{"status": "uncompleted"})
+func (h *TasksHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	task, ok := h.adultTask(w, r)
+	if !ok {
+		return
+	}
+	if err := h.vikunja.DeleteTask(r.Context(), task.ID); err != nil {
+		log.Printf("delete task %d: %v", task.ID, err)
+		writeError(w, http.StatusBadGateway, "could not delete this task")
+		return
+	}
+	h.hub.Broadcast("tasks_updated", nil)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }

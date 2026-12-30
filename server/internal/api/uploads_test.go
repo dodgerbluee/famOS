@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -137,5 +138,21 @@ func TestUploadHEICExtension_Rejected(t *testing.T) {
 	w := postPhoto(t, handler, "IMG_0001.HEIC", heicNamedJPEG)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestOnePersonCannotFillTheDisk(t *testing.T) {
+	h := NewUploadsHandler(t.TempDir())
+	now := time.Now()
+	for i := range 20 {
+		if !h.allow("kid", 10<<20, now) {
+			t.Fatalf("photo %d was refused", i+1)
+		}
+	}
+	if h.allow("kid", 10<<20, now) {
+		t.Error("no limit for one person")
+	}
+	if !h.allow("parent", 10<<20, now) || !h.allow("kid", 10<<20, now.Add(25*time.Hour)) {
+		t.Error("the limit holds for someone else or for another day")
 	}
 }

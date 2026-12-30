@@ -1,98 +1,81 @@
-import { useEffect, useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { api, type AccountWithMember, type FamilyMember } from '../api/client';
-import { useWebSocket } from '../hooks/useWebSocket';
+import type { CSSProperties } from 'react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AwardModal } from '../components/sanders-cash/AwardModal';
+import { EarningsBars } from '../components/sanders-cash/EarningsBars';
+import { GoalDialog, GoalProgress } from '../components/sanders-cash/Goals';
+import { RewardRequests } from '../components/sanders-cash/RewardRequests';
+import { refreshCash, useCanActFor, useCash, type KidCash } from '../components/sanders-cash/useCash';
+import { Avatar } from '../components/ui/Avatar';
+import { EmptyState, LoadError, LoadingRows } from '../components/ui/States';
+import { useAuth } from '../contexts/AuthContext';
 import { useCurrencyName } from '../hooks/useCurrencyName';
-
-function getAge(birthday: string): number | null {
-  if (!birthday) return null;
-  const birth = new Date(birthday + 'T00:00:00');
-  const today = new Date();
-  let age = today.getFullYear() - birth.getFullYear();
-  const monthDiff = today.getMonth() - birth.getMonth();
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) age--;
-  return age;
-}
+import { formatMoney } from '../lib/money';
 
 export function SandersCash() {
-  const [accounts, setAccounts] = useState<AccountWithMember[]>([]);
-  const [members, setMembers] = useState<FamilyMember[]>([]);
-  const [showAward, setShowAward] = useState(false);
-  const navigate = useNavigate();
+  const { hasPermission } = useAuth();
   const currencyName = useCurrencyName();
-
-  const loadAccounts = useCallback(() => {
-    api.get<AccountWithMember[]>('/api/sanders-cash/accounts').then(setAccounts).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    loadAccounts();
-    api.get<FamilyMember[]>('/api/family').then(setMembers).catch(() => {});
-  }, [loadAccounts]);
-
-  useWebSocket((msg) => {
-    if (msg.type === 'sanders_cash_accounts') {
-      setAccounts(msg.payload as AccountWithMember[]);
-    }
-  });
+  const canActFor = useCanActFor();
+  const canAward = hasPermission('sanders_cash.award');
+  const { kids, requests, loading, error, refetch } = useCash();
+  const [awarding, setAwarding] = useState<KidCash[] | null>(null);
+  const [addingGoal, setAddingGoal] = useState<KidCash | null>(null);
+  const earned = kids.map((kid) => kid.insight?.earnedThisWeek ?? 0);
+  const best = Math.max(0, ...earned);
+  const oneBest = best > 0 && earned.filter((amount) => amount === best).length === 1;
 
   return (
-    <div className="space-y-6 p-[var(--page-gutter)]">
-      <div className="horizon-page-header flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <h1 className="text-2xl font-bold text-text-bright">{currencyName}</h1>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowAward(true)}
-            className="bg-primary text-white text-sm font-medium px-3 py-2 min-h-[44px] rounded-xl active:scale-95 transition-transform"
-          >
-            + Award / Adjust
-          </button>
-          <button
-            onClick={() => navigate('/sanders-cash/store')}
-            className="text-primary-light text-sm font-medium px-3 py-2 min-h-[44px]"
-          >
-            Store →
-          </button>
+    <div className="space-y-4 px-[var(--page-gutter)] py-3">
+      <header className="horizon-page-header flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">{currencyName}</h1>
+        <div className="flex gap-2">
+          {hasPermission('rewards.view') && <Link to="/sanders-cash/store" className="hz-button">🎁 Reward store</Link>}
+          {canAward && kids.length > 0 && <button type="button" className="hz-button hz-button--primary" onClick={() => setAwarding(kids)}>+ Give cash</button>}
         </div>
-      </div>
+      </header>
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-[var(--card-gap)]">
-        {accounts.map((account) => {
-          const member = members.find((m) => m.id === account.memberId);
-          const age = member ? getAge(member.birthday) : null;
+      <RewardRequests requests={requests} />
+      {error && <LoadError what="cash accounts" shown={kids.length > 0} onRetry={refetch} />}
+      {loading && <LoadingRows label="Loading cash accounts" />}
+      {!loading && !error && kids.length === 0 && (
+        <EmptyState icon="🐷" title="No cash accounts yet">
+          {hasPermission('family.manage') ? <Link to="/settings" className="hz-button hz-button--primary mt-3">Add kids in Settings</Link> : 'A parent can turn cash on in Settings.'}
+        </EmptyState>
+      )}
 
+      <div className="hz-boards">
+        {kids.map((kid) => {
+          const { account, member, insight, goals } = kid;
+          const next = goals.find((goal) => goal.target > account.balance) ?? goals.at(-1);
+          const topEarner = kids.length > 1 && oneBest && insight?.earnedThisWeek === best;
           return (
-            <button
-              key={account.memberId}
-              onClick={() => navigate(`/sanders-cash/${account.memberId}`)}
-              className="group bg-surface border-2 border-surface-lighter rounded-xl p-4 flex flex-col items-center gap-3 text-center transition-all duration-200 hover:border-primary hover:-translate-y-1 hover:shadow-lg active:scale-[0.98]"
-            >
-              {member?.avatarUrl ? (
-                <img src={member.avatarUrl} alt={account.memberName} className="w-20 h-20 rounded-full object-cover shadow-sm shrink-0" />
-              ) : (
-                <div className="w-20 h-20 rounded-full flex items-center justify-center text-3xl font-bold text-bg shadow-sm shrink-0" style={{ backgroundColor: account.memberColor }}>
-                  {account.memberName[0]}
-                </div>
+            <section key={account.memberId} className="hz-board" aria-label={account.memberName} style={{ '--person': account.memberColor } as CSSProperties}>
+              <Link to={`/sanders-cash/${account.memberId}`} className="hz-cash-head">
+                <Avatar name={account.memberName} color={account.memberColor} photo={member?.avatarUrl} size={64} />
+                <span className="min-w-0 flex-1"><b>{account.memberName}</b><strong>{formatMoney(account.balance)}</strong></span>
+                <span aria-hidden="true" className="text-2xl text-ink-faint">›</span>
+              </Link>
+              {insight && (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <span className="hz-chip">{insight.earnedThisWeek > 0 ? <><b className="text-positive">+{formatMoney(insight.earnedThisWeek)}</b> in 7 days</> : 'Nothing earned in 7 days'}</span>
+                    {insight.choreStreak >= 2 && <span className="hz-chip">🔥 {insight.choreStreak} chore days in a row</span>}
+                    {topEarner && <span className="hz-chip">⭐ Top earner</span>}
+                  </div>
+                  <EarningsBars weeks={insight.weeklyEarned} />
+                </>
               )}
-              <div>
-                <p className="text-text-bright font-bold text-lg">{account.memberName}</p>
-                {age !== null && <p className="text-text-dim text-sm">Age {age}</p>}
-                <p className="text-accent-green font-bold text-xl mt-1">
-                  ${(account.balance / 100).toFixed(2)}
-                </p>
-              </div>
-            </button>
+              {next
+                ? <GoalProgress goal={next} balance={account.balance} />
+                : canActFor(account.memberId) && <button type="button" className="hz-button" onClick={() => setAddingGoal(kid)}>🎯 Set a savings goal</button>}
+              {canAward && <button type="button" className="hz-button mt-auto" onClick={() => setAwarding([kid])}>Give or take cash</button>}
+            </section>
           );
         })}
       </div>
-      {accounts.length === 0 && (
-        <p className="text-text-dim text-center py-4">No accounts yet — add kids in Settings</p>
-      )}
 
-      {showAward && (
-        <AwardModal accounts={accounts} onAwarded={loadAccounts} onClose={() => setShowAward(false)} />
-      )}
+      {awarding && <AwardModal accounts={awarding.map((kid) => kid.account)} onAwarded={refreshCash} onClose={() => setAwarding(null)} />}
+      {addingGoal && <GoalDialog memberId={addingGoal.account.memberId} name={addingGoal.account.memberName} onClose={() => setAddingGoal(null)} />}
     </div>
   );
 }

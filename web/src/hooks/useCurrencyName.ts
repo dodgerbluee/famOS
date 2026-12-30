@@ -9,7 +9,3 @@ export function useCurrencyName() {
   );
   return settings?.currency_name_resolved || 'Family Cash';
 }
-
-export function invalidateCurrencyNameCache() {
-  // query cache is the source of truth
-}

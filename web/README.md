@@ -1,32 +1,19 @@
-# React + TypeScript + Vite
+# Horizon frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React 19, TypeScript, Vite and Tailwind 4. See the [main README](../README.md) for running the whole app.
 
-Currently, two official plugins are available:
+| Command | What it does |
+|---|---|
+| `npm run dev` | Dev server on port 5173, using the API on port 8080 |
+| `npm test` | Fast tests of the logic in `src/` |
+| `npm run test:browser` | Clicks through the built app against a real server and checks accessibility |
+| `npm run lint` / `npm run build` | Lint; type-check and build into `dist/` |
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Where things are
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+- `src/lib/query.ts` loads and caches data. Pages use `useQuery(url, load)`; live messages from the server mark data as old in `QuerySync` (`src/App.tsx`).
+- `src/components/ui/` has the shared parts: `Dialog`, `Select`, `askConfirm`, `toastError`, and the loading, empty and error states. Use these instead of making new ones.
+- `src/family.css` has the shared `hz-*` styles. The rest is in `src/styles/`, with colours and sizes in `theme.css`. Use the `wall:` prefix for sizes on a wall screen.
+- `src/lib/display.ts` holds the household's clock, units, week start and currency. Format through `lib/timezone.tsx` and `lib/money.ts` so those are followed.
+- `src/components/layout/Allowed.tsx` keeps a page from people without permission for it. The server checks again.
+- Wall screens stay open for weeks: stop timers and video when a page is hidden, and make anything tappable at least 44 px.

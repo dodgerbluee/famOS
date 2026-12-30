@@ -305,7 +305,7 @@ func (e *Engine) setCache(key, content string, ttl time.Duration) {
 }
 
 func (e *Engine) complete(ctx context.Context, req CompletionRequest) (*CompletionResponse, error) {
-	log.Printf("ai.request provider=%s prompt=%q max_tokens=%d temperature=%.2f", e.provider.Name(), truncateForLog(req.Prompt, 300), req.MaxTokens, req.Temperature)
+	log.Printf("ai.request provider=%s prompt_chars=%d max_tokens=%d temperature=%.2f", e.provider.Name(), len(req.Prompt), req.MaxTokens, req.Temperature)
 	resp, err := e.provider.Complete(ctx, req)
 	if err != nil {
 		log.Printf("ai.error provider=%s err=%v", e.provider.Name(), err)

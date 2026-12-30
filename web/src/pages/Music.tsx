@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api/client';
 import {
@@ -14,37 +14,27 @@ import {
   MUSIC_SORTS,
   MUSIC_STATUS_POLL_MS,
   MUSIC_TOUCH_TARGET_CLASS,
-  MUSIC_VOLUME_COMMIT_MS,
   MUSIC_VOLUME_MAX,
   MUSIC_VOLUME_MIN,
-  clearStoredAlbumListings,
   musicActionBody,
   musicAlbumListingKey,
-  musicCardSubtitle,
   musicCountLabel,
   musicControlsDisabled,
-  musicErrorMessage,
   musicErrorPanel,
   musicGridFit,
   musicHasNextPage,
-  musicIsNotConfigured,
   musicLibraryPath,
   musicNowPlayingLines,
   musicNowPlayingPath,
   musicPlayBody,
   musicProgressPercent,
   musicSectionCount,
-  musicSliderConfirmed,
   musicShowingRange,
   musicTimeLabel,
   musicView,
   musicVolumeBody,
   musicVolumeReadout,
-  readStoredLibrary,
-  readStoredMusicConnection,
   selectMusicPlayerId,
-  writeStoredLibrary,
-  writeStoredMusicConnection,
   type MusicCommandResponse,
   type MusicLibraryItem,
   type MusicLibraryResponse,
@@ -53,8 +43,13 @@ import {
   type MusicSectionId,
   type MusicSort,
 } from '../api/music';
+import { readStoredLibrary, writeStoredLibrary, readStoredMusicConnection, writeStoredMusicConnection, clearStoredAlbumListings } from '../api/musicStorage';
+import { musicErrorMessage, musicIsNotConfigured } from '../api/musicErrors';
+import { ItemArtwork, MediaCard, MusicNoteIcon, PagerArrow, SectionIcon } from '../components/music/MusicParts';
+import { useMusicSlider } from '../hooks/useMusicSlider';
 import { AlbumManager } from '../components/music/AlbumManager';
 import { Select } from '../components/ui/Select';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useShell } from '../contexts/ShellContext';
 import { discardQueries, invalidateQuery, useQuery } from '../lib/query';
@@ -90,151 +85,6 @@ function writeStoredPlayer(playerId: string) {
  */
 const MUSIC_GRID_CLASS = 'music-page-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 2xl:grid-cols-12';
 
-/**
- * A cover, in the square shape Music Assistant stores it in: the image is
- * cropped from the centre rather than stretched, and an item with no artwork at
- * all keeps the same square and shows the note glyph, which is what holds the
- * grid's columns level. The corners are rounded here rather than on the card,
- * because the card has no background of its own to round.
- */
-function ItemArtwork({ src, eager = false }: { src: string; eager?: boolean }) {
-  const [failedSrc, setFailedSrc] = useState('');
-  return (
-    <span aria-hidden="true" className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-xl bg-surface text-text-dim">
-      <MusicNoteIcon className="size-1/3" />
-      {src && failedSrc !== src && (
-        <img src={src} alt="" decoding="async" loading={eager ? 'eager' : 'lazy'}
-          className="absolute inset-0 size-full object-cover" onError={() => setFailedSrc(src)} />
-      )}
-    </span>
-  );
-}
-
-function MusicNoteIcon({ className }: { className: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true">
-      <path d="M9 18V5l12-2v13" />
-      <circle cx="6" cy="18" r="3" />
-      <circle cx="18" cy="16" r="3" />
-    </svg>
-  );
-}
-
-/**
- * The small glyph in front of a tab label. The mockup puts one on every tab,
- * and four labels of similar length are hard to tell apart at a glance on a
- * wall panel, which is what the shape is for.
- */
-function SectionIcon({ section }: { section: MusicSectionId }) {
-  const paths: Record<MusicSectionId, ReactNode> = {
-    favorites: <path d="m12 2 3 6.2 6.8 1-4.9 4.8 1.1 6.8-6-3.2-6 3.2 1.1-6.8-4.9-4.8 6.8-1Z" />,
-    playlists: (
-      <>
-        <path d="M8 5h13M8 12h13M8 19h13" />
-        <path d="M3 5h.1M3 12h.1M3 19h.1" />
-      </>
-    ),
-    albums: (
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <circle cx="12" cy="12" r="2.2" />
-      </>
-    ),
-    artists: (
-      <>
-        <circle cx="12" cy="7" r="4" />
-        <path d="M3 22v-2a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5v2" />
-      </>
-    ),
-  };
-  return (
-    <svg className="size-6 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {paths[section]}
-    </svg>
-  );
-}
-
-function PagerArrow({
-  direction,
-  disabled,
-  onTurn,
-}: {
-  direction: 'previous' | 'next';
-  disabled: boolean;
-  onTurn: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={direction === 'previous' ? 'Previous page' : 'Next page'}
-      onClick={onTurn}
-      disabled={disabled}
-      className={`grid w-[3.4rem] ${MUSIC_TOUCH_TARGET_CLASS} place-items-center rounded-xl border music-pager-arrow transition-colors ${disabled ? 'text-text-dim/70' : 'text-text-bright hover:bg-surface-light'}`}
-    >
-      <svg
-        className="h-6 w-6"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.9}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        {direction === 'previous' ? <path d="M15 5l-7 7 7 7" /> : <path d="m9 5 7 7-7 7" />}
-      </svg>
-    </button>
-  );
-}
-
-const MediaCard = memo(function MediaCard({
-  item,
-  albumLayout,
-  disabled,
-  starting,
-  onPlay,
-}: {
-  item: MusicLibraryItem;
-  albumLayout: boolean;
-  disabled: boolean;
-  starting: boolean;
-  onPlay: (item: MusicLibraryItem) => void;
-}) {
-  const subtitle = starting ? 'Starting…' : musicCardSubtitle(item);
-  return (
-    // The play badge is decorative; the entire card is one touch target.
-    <button
-      type="button"
-      aria-label={`Play ${item.name}`}
-      disabled={disabled || starting}
-      onClick={() => onPlay(item)}
-      className={`group/card min-w-0 self-start text-left disabled:opacity-65 ${MUSIC_TOUCH_TARGET_CLASS}`}
-    >
-      <span className="music-cover relative mx-auto block" data-album={albumLayout}>
-        <ItemArtwork src={item.artwork} />
-        <span aria-hidden="true" className="music-cover-badge absolute grid place-items-center rounded-full bg-[#081929]/90 text-white group-hover/card:bg-brand-strong group-focus-visible/card:bg-brand-strong">
-          {starting ? (
-            <svg className="size-2/3 animate-spin text-text-bright" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-              <path d="M21 12a9 9 0 1 1-6.2-8.6" />
-            </svg>
-          ) : (
-            <svg className="size-2/3" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M8 5v14l11-7z" />
-            </svg>
-          )}
-        </span>
-      </span>
-      {/* Cards are barely wider than a cover at the widest layout, so both
-          lines are kept short and cut off with an ellipsis rather than
-          wrapping and pushing the rows below them out of step. */}
-      <span className="block h-[2.625rem] min-w-0 px-1.5 pt-1.5">
-        <span className="block truncate text-sm leading-[1.15rem] font-semibold text-text-bright">{item.name}</span>
-        {subtitle && <span className="block truncate text-sm text-text-dim">{subtitle}</span>}
-      </span>
-    </button>
-  );
-});
-
 const SPEAKERS_KEY = musicLibraryPath({ section: 'players' });
 const TRANSPORT = {
   previous: 'M5 5h2v14H5zm13 0L7 12l11 7z',
@@ -244,68 +94,9 @@ const TRANSPORT = {
   next: 'M17 5h2v14h-2zM6 5l11 7-11 7z',
 };
 
-// Keep an edited value through the command and any stale status polls. A
-// bounded wait still lets the speaker win if it clamps the requested value.
-function useMusicSlider(scope: string, observed: number | null, observedAt: number, commit: (value: number) => Promise<boolean>, tolerance = 0) {
-  const [edit, setEdit] = useState<{ scope: string; value: number; acceptedAt?: number; previous?: number | null } | null>(null);
-  const active = edit?.scope === scope ? edit : null;
-  const pending = useRef<typeof edit>(null);
-  const timer = useRef<number | null>(null);
-  const dragging = useRef(false);
-
-  const stopTimer = () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
-  };
-
-  useEffect(() => () => {
-    stopTimer();
-    pending.current = null;
-    dragging.current = false;
-  }, [scope]);
-
-  const acceptedAt = active?.acceptedAt;
-  const confirmed = active !== null && acceptedAt !== undefined &&
-    musicSliderConfirmed(active.value, acceptedAt, observed, observedAt, tolerance, active.previous);
-  useEffect(() => {
-    if (acceptedAt === undefined) return;
-    const delay = confirmed ? 0 : Math.max(0, 15_000 - (performance.now() - acceptedAt));
-    const timeout = window.setTimeout(() => setEdit((current) =>
-      current?.scope === scope && current.acceptedAt === acceptedAt ? null : current), delay);
-    return () => window.clearTimeout(timeout);
-  }, [acceptedAt, confirmed, scope]);
-
-  const flush = async () => {
-    stopTimer();
-    const next = pending.current;
-    pending.current = null;
-    if (!next || next.scope !== scope) return;
-    const ok = await commit(next.value);
-    const acceptedAt = performance.now();
-    setEdit((current) => current === next ? (ok ? { ...next, acceptedAt, previous: observed } : null) : current);
-  };
-  const finish = () => { dragging.current = false; void flush(); };
-
-  return {
-    draft: confirmed ? null : active?.value ?? null,
-    handlers: {
-      onChange: (event: ChangeEvent<HTMLInputElement>) => {
-        const next = { scope, value: Number(event.target.value) };
-        pending.current = next;
-        setEdit(next);
-        stopTimer();
-        if (!dragging.current) timer.current = window.setTimeout(flush, MUSIC_VOLUME_COMMIT_MS);
-      },
-      onPointerDown: () => { dragging.current = true; stopTimer(); },
-      onPointerUp: finish,
-      onPointerCancel: finish,
-      onBlur: finish,
-    },
-  };
-}
-
 export function Music() {
   const { user, hasPermission } = useAuth();
+  const canSetUp = hasPermission('settings.edit');
   const familyId = user?.familyId ?? '';
   const canControl = hasPermission('music.control');
   const canManageAlbums = hasPermission('settings.edit');
@@ -507,9 +298,7 @@ export function Music() {
   const activeSection = MUSIC_SECTIONS.find((entry) => entry.id === section) ?? MUSIC_SECTIONS[0];
   const favorites = section === 'favorites';
   const items = favorites ? view.favorites.slice(offset, offset + pageSize) : (libraryData?.[section] ?? []);
-  useEffect(() => {
-    if (refreshAlbums && page > 0 && library.data && items.length === 0) setPage(0);
-  }, [refreshAlbums, page, library.data, items.length, setPage]);
+  if (refreshAlbums && page > 0 && library.data && items.length === 0) setPage(0);
   const hasNext = pageSize > 0 && (favorites
     ? offset + pageSize < view.favorites.length
     : offset + pageSize <= 10_000 && musicHasNextPage(section, view, items.length, page, pageSize, searching));
@@ -547,26 +336,27 @@ export function Music() {
           <MusicNoteIcon className="size-[1.125rem]" />
         </span>
         <h1 className="music-title text-lg leading-none font-bold sm:text-[1.375rem]">Music</h1>
-        {view.offline && <span role="status" className="text-sm text-text-dim">Offline — controls are paused</span>}
+        {view.offline && <span role="status" className="text-sm text-ink-muted">Offline — controls are paused</span>}
         {musicSpeakerSlot ? createPortal(speakerPicker, musicSpeakerSlot) : speakerPicker}
       </header>
 
       {errorPanel ? (
         <section role="alert" className="music-library flex flex-col items-start gap-3 p-6">
-          <h2 className="text-lg font-semibold text-text-bright">{errorPanel === 'not-configured' ? 'Music is not set up for this household' : 'Music is unavailable right now'}</h2>
-          <p className="text-sm text-text-dim">{musicErrorMessage(library.error)}</p>
+          <h2 className="text-lg font-semibold text-ink">{errorPanel === 'not-configured' ? 'Music is not set up for this household' : 'Music is unavailable right now'}</h2>
+          <p className="text-sm text-ink-muted">{musicErrorMessage(library.error)}</p>
           <button type="button" onClick={() => { library.refetch(); speakers.refetch(); }}
-            className={`rounded-control bg-surface-light px-4 text-sm ${MUSIC_TOUCH_TARGET_CLASS}`}
+            className={`rounded-control bg-panel-raised px-4 text-sm ${MUSIC_TOUCH_TARGET_CLASS}`}
           >Try again</button>
+          {errorPanel === 'not-configured' && canSetUp && <Link to="/settings?section=integrations&service=music" className="text-sm font-semibold text-brand-soft underline">Set up music in Settings › Integrations</Link>}
         </section>
       ) : (
         <>
           <div className="music-toolbar">
             <form role="search" className="relative min-w-0" onSubmit={(event) => { event.preventDefault(); applySearch(searchDraft.trim()); }}>
               <label className="sr-only" htmlFor="music-search">Search playlists, albums, and artists</label>
-              <svg className="pointer-events-none absolute left-6 top-1/2 size-6 -translate-y-1/2 text-text-bright" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
+              <svg className="pointer-events-none absolute left-6 top-1/2 size-6 -translate-y-1/2 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
               <input id="music-search" type="search" placeholder="Search playlists, albums, and artists" value={searchDraft} maxLength={MUSIC_SEARCH_MAX_CHARS} disabled={view.offline} onChange={(event) => setSearchDraft(event.target.value)}
-                className={`${MUSIC_TOUCH_TARGET_CLASS} music-search h-[3.375rem] w-full rounded-[1.05rem] pl-14 pr-3 text-base text-text-bright placeholder:text-text-dim sm:pl-[4.15rem] sm:text-lg`}
+                className={`${MUSIC_TOUCH_TARGET_CLASS} music-search h-[3.375rem] w-full rounded-[1.05rem] pl-14 pr-3 text-base text-ink placeholder:text-ink-muted sm:pl-[4.15rem] sm:text-lg`}
               />
             </form>
             <div role="group" aria-label="Library sections" className="music-tabs grid grid-cols-4">
@@ -581,27 +371,27 @@ export function Music() {
           </div>
 
           {warning && <p role="alert" className="music-notice text-sm text-negative">{warning}</p>}
-          {refreshAlbums && libraryData?.albumsTruncated && <p role="status" className="music-notice text-sm text-text-dim">This album list is limited. Search to find more albums.</p>}
-          {!canControl && <p className="music-notice text-sm text-text-dim">This screen can browse the library, but only an adult can start playback or change the volume.</p>}
+          {refreshAlbums && libraryData?.albumsTruncated && <p role="status" className="music-notice text-sm text-ink-muted">This album list is limited. Search to find more albums.</p>}
+          {!canControl && <p className="music-notice text-sm text-ink-muted">This screen can browse the library, but only an adult can start playback or change the volume.</p>}
 
           <section aria-labelledby="music-section-heading" className="music-library" aria-busy={library.loading}>
             <div className="music-library-heading flex flex-wrap items-center justify-between gap-x-3">
               <div className="flex min-w-0 items-baseline gap-3 sm:gap-5">
-                <h2 id="music-section-heading" className="text-xl leading-tight font-bold text-text-bright sm:text-[1.625rem]">{activeSection.label}</h2>
-                {libraryData && <span className="text-sm text-text-dim sm:text-base">{musicCountLabel(musicSectionCount(section, view, favorites ? view.favorites.length : items.length, searching))}</span>}
+                <h2 id="music-section-heading" className="text-xl leading-tight font-bold text-ink sm:text-[1.625rem]">{activeSection.label}</h2>
+                {libraryData && <span className="text-sm text-ink-muted sm:text-base">{musicCountLabel(musicSectionCount(section, view, favorites ? view.favorites.length : items.length, searching))}</span>}
               </div>
               <div className="flex items-center gap-1 text-sm sm:text-base">
                 {section === 'albums' && canManageAlbums && <button type="button" disabled={!online} onClick={() => setManagingAlbums(true)}
-                  className={`${MUSIC_TOUCH_TARGET_CLASS} shrink-0 rounded-control px-2 text-xs font-medium text-text-bright hover:bg-surface-light disabled:opacity-50 sm:px-3 sm:text-sm`}
+                  className={`${MUSIC_TOUCH_TARGET_CLASS} shrink-0 rounded-control px-2 text-xs font-medium text-ink hover:bg-panel-raised disabled:opacity-50 sm:px-3 sm:text-sm`}
                 >
                   Manage albums
                 </button>}
-                <span className="text-text-dim">Sort:</span>
+                <span className="text-ink-muted">Sort:</span>
                 <Select aria-label="Sort the listing" value={sort} disabled={view.offline} onValueChange={(value) => {
                   setSort(value as MusicSort); setPage(0);
                   if (value === 'random') setShuffleSeed(crypto.getRandomValues(new Uint32Array(2)).join('-'));
                 }}
-                  className={`${MUSIC_TOUCH_TARGET_CLASS} music-select-target border-transparent! bg-transparent! text-text-bright`}
+                  className={`${MUSIC_TOUCH_TARGET_CLASS} music-select-target border-transparent! bg-transparent! text-ink`}
                 >
                   {MUSIC_SORTS.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
                 </Select>
@@ -613,13 +403,13 @@ export function Music() {
               </div>
               {library.loading && !libraryData ? (
                 <div className={MUSIC_GRID_CLASS} style={gridStyle} aria-hidden="true">
-                  {Array.from({ length: pageSize }, (_, index) => <div key={index}><div className="music-cover mx-auto aspect-square animate-pulse rounded-xl bg-surface-light" data-album={section === 'albums'} /><div className="h-[2.625rem]" /></div>)}
+                  {Array.from({ length: pageSize }, (_, index) => <div key={index}><div className="music-cover mx-auto aspect-square animate-pulse rounded-xl bg-panel-raised" data-album={section === 'albums'} /><div className="h-[2.625rem]" /></div>)}
                 </div>
               ) : library.error && !libraryData ? (
                 <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-negative">
                   <p>{view.favoritesError || musicErrorMessage(library.error)}</p>
                   <button type="button" onClick={library.refetch}
-                    className={`rounded-control bg-surface-light px-4 text-text-bright ${MUSIC_TOUCH_TARGET_CLASS}`}
+                    className={`rounded-control bg-panel-raised px-4 text-ink ${MUSIC_TOUCH_TARGET_CLASS}`}
                   >Try again</button>
                 </div>
               ) : items.length ? (
@@ -627,11 +417,11 @@ export function Music() {
                   {items.map((item) => <MediaCard key={item.uri} item={item} albumLayout={section === 'albums'} disabled={controlsDisabled} starting={busyKey === item.uri} onPlay={playItem} />)}
                 </div>
               ) : (
-                <p className="rounded-xl bg-canvas/30 p-4 text-sm text-text-dim">{!online && !libraryData ? 'This listing is not available offline.' : searching ? 'No matches in this section.' : section === 'favorites' ? 'Star something in Music Assistant to see it here.' : `No ${section} in Music Assistant yet.`}</p>
+                <p className="rounded-xl bg-canvas/30 p-4 text-sm text-ink-muted">{!online && !libraryData ? 'This listing is not available offline.' : searching ? 'No matches in this section.' : section === 'favorites' ? 'Star something in Music Assistant to see it here.' : `No ${section} in Music Assistant yet.`}</p>
               )}
             </div>
               <footer className="music-library-footer flex items-center justify-end gap-x-3 sm:gap-x-7">
-                {showing && <p className="text-sm text-text-dim sm:text-base">{showing}</p>}
+                {showing && <p className="text-sm text-ink-muted sm:text-base">{showing}</p>}
                 {canPage && (
                   <div className="flex items-center gap-2">
                     <PagerArrow direction="previous" disabled={page === 0 || !online || library.loading} onTurn={() => setPage(page - 1)} />
@@ -648,11 +438,11 @@ export function Music() {
           {nowPlaying?.artwork ? (
             <span className="size-12 shrink-0 sm:size-[3.75rem]"><ItemArtwork src={nowPlaying.artwork} eager /></span>
           ) : (
-            <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl bg-surface text-text-dim sm:size-[3.75rem]"><MusicNoteIcon className="size-7" /></span>
+            <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl bg-panel text-ink-muted sm:size-[3.75rem]"><MusicNoteIcon className="size-7" /></span>
           )}
           <div className="min-w-0">
-            <p className="truncate text-lg leading-tight font-semibold text-text-bright">{nowPlayingLines.title}</p>
-            <p className="truncate text-base text-text-dim">{nowPlayingLines.subtitle}</p>
+            <p className="truncate text-lg leading-tight font-semibold text-ink">{nowPlayingLines.title}</p>
+            <p className="truncate text-base text-ink-muted">{nowPlayingLines.subtitle}</p>
           </div>
         </div>
         <div className="music-transport flex items-center justify-center gap-2 sm:gap-3.5">
@@ -660,7 +450,7 @@ export function Music() {
             <button key={action === 'pause' ? 'play' : action} type="button" aria-label={action[0].toUpperCase() + action.slice(1)}
               disabled={controlsDisabled || (action === 'stop' && nowPlaying?.state !== 'playing' && nowPlaying?.state !== 'paused')}
               onClick={() => void runCommand(action satisfies MusicPlaybackAction, MUSIC_CONTROL_PATH, musicActionBody(selectedPlayer, action))}
-              className={`grid ${MUSIC_TOUCH_TARGET_CLASS} music-transport-button place-items-center rounded-[0.9rem] text-text-bright transition-colors disabled:opacity-40 ${action === playAction ? 'music-play-button' : 'hover:bg-surface-light'}`}
+              className={`grid ${MUSIC_TOUCH_TARGET_CLASS} music-transport-button place-items-center rounded-[0.9rem] text-ink transition-colors disabled:opacity-40 ${action === playAction ? 'music-play-button' : 'hover:bg-panel-raised'}`}
             >
               <svg className="size-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={TRANSPORT[action]} /></svg>
             </button>
@@ -668,7 +458,7 @@ export function Music() {
         </div>
         {nowPlaying && nowPlaying.duration > 0 && (
           <div className="music-progress flex min-w-0 items-center gap-4">
-            <span className="shrink-0 text-right text-base tabular-nums text-text-dim">{musicTimeLabel(elapsed)}</span>
+            <span className="shrink-0 text-right text-base tabular-nums text-ink-muted">{musicTimeLabel(elapsed)}</span>
             <input type="range" min={0} max={nowPlaying.duration} step={1} value={elapsed}
               aria-label="Playback position" aria-valuetext={`${musicTimeLabel(elapsed)} of ${musicTimeLabel(nowPlaying.duration)}`}
               title={nowPlaying.state === 'paused' ? 'Resume playback to change position' : undefined}
@@ -677,11 +467,11 @@ export function Music() {
               {...seek.handlers}
               className={`${MUSIC_TOUCH_TARGET_CLASS} w-0 flex-1 horizon-range`}
             />
-            <span className="shrink-0 text-base tabular-nums text-text-dim">{musicTimeLabel(nowPlaying.duration)}</span>
+            <span className="shrink-0 text-base tabular-nums text-ink-muted">{musicTimeLabel(nowPlaying.duration)}</span>
           </div>
         )}
         <div className="music-volume flex min-w-0 items-center gap-2.5">
-          <svg className="size-6 shrink-0 text-text-bright" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 9h4l4-4v14l-4-4H3zm12-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>
+          <svg className="size-6 shrink-0 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 9h4l4-4v14l-4-4H3zm12-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>
           <input id="music-volume" type="range" min={MUSIC_VOLUME_MIN} max={MUSIC_VOLUME_MAX} step={1} value={volumeValue}
             style={{ '--range-progress': `${volumeValue}%` } as CSSProperties}
             disabled={controlsDisabled}
@@ -690,7 +480,7 @@ export function Music() {
             {...volume.handlers}
             className={`${MUSIC_TOUCH_TARGET_CLASS} w-0 flex-1 horizon-range`}
           />
-          <span className="w-10 shrink-0 text-right text-sm tabular-nums text-text-dim sm:text-base">{musicVolumeReadout(view, volume.draft)}</span>
+          <span className="w-10 shrink-0 text-right text-sm tabular-nums text-ink-muted sm:text-base">{musicVolumeReadout(view, volume.draft)}</span>
         </div>
       </section>
     </div>

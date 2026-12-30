@@ -1,6 +1,7 @@
 package api
 
 import (
+	"github.com/sandershome/server/internal/service"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -118,6 +119,18 @@ func (h *AIProvidersHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+
+	if req.URL != nil && (req.APIKey == nil || *req.APIKey == "••••••••") {
+		var address, key string
+		if err := tx.QueryRow(`SELECT url, COALESCE(api_key, '') FROM ai_providers WHERE id = ?`, id).Scan(&address, &key); err != nil {
+			writeError(w, http.StatusNotFound, "this AI provider no longer exists")
+			return
+		}
+		if err := service.CheckKeptKey(key, address, *req.URL); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 
 	if req.Active != nil && *req.Active {
 		tx.Exec(`UPDATE ai_providers SET active = 0`)

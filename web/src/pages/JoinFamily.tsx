@@ -37,45 +37,48 @@ export function JoinFamily() {
     <div className="horizon-entry flex items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
-          <h1 className="text-3xl font-bold text-text-bright">Join a family</h1>
+          <h1 className="text-3xl font-bold text-ink">Join a family</h1>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm text-text-dim mb-1">Your Name</label>
-            <input
+            <label htmlFor="join-family-your-name" className="block text-sm text-ink-muted mb-1">Your Name</label>
+            <input id="join-family-your-name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
               autoFocus
-              className="w-full bg-surface-lighter text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+              className="hz-input"
             />
           </div>
           <div>
-            <label className="block text-sm text-text-dim mb-1">Username</label>
-            <input
+            <label htmlFor="join-family-username" className="block text-sm text-ink-muted mb-1">Username</label>
+            <input id="join-family-username"
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               required
               autoComplete="username"
-              className="w-full bg-surface-lighter text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+              className="hz-input"
             />
           </div>
           <div>
-            <label className="block text-sm text-text-dim mb-1">Password</label>
-            <input
+            <label htmlFor="join-family-password" className="block text-sm text-ink-muted mb-1">Password</label>
+            <input id="join-family-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              minLength={6}
-              className="w-full bg-surface-lighter text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+              minLength={8}
+              autoComplete="new-password"
+              aria-describedby="join-family-password-help"
+              className="hz-input"
             />
+            <p id="join-family-password-help" className="text-ink-muted text-xs mt-1">At least 8 characters.</p>
           </div>
           <div>
-            <label className="block text-sm text-text-dim mb-1">Your Color</label>
+            <p className="block text-sm text-ink-muted mb-1">Your Color</p>
             <div className="flex gap-2 flex-wrap">
               {colors.map((c) => (
                 <button
@@ -94,12 +97,12 @@ export function JoinFamily() {
             </div>
           </div>
 
-          {error && <p className="text-accent-red text-sm">{error}</p>}
+          {error && <p className="text-negative text-sm">{error}</p>}
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full bg-primary text-bg font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
+            className="w-full bg-brand text-canvas font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
           >
             {submitting ? 'Joining...' : 'Join Family'}
           </button>

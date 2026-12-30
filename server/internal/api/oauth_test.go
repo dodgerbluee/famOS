@@ -44,6 +44,7 @@ func setupOAuthAPI(t *testing.T, cfg *config.Config) (*db.DB, http.Handler, *oau
 	})
 	r.Get("/api/auth/oauth/providers", h.Providers)
 	r.Get("/api/auth/oauth/login", h.Login)
+	r.Get("/api/auth/oauth/callback", h.Callback)
 	r.Post("/api/auth/oauth/link", h.Link)
 	r.Get("/api/admin/oauth-providers", admin.List)
 	r.Post("/api/admin/oauth-providers", admin.Create)

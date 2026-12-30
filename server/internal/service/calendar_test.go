@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -53,7 +54,7 @@ func TestGetEvents_ExpandsWeeklyTueThuPracticeIntoCurrentWeek(t *testing.T) {
 		CalendarName:   "Family",
 		CalendarColor:  "#89b4fa",
 	}
-	if err := svc.upsertEvent(sourceID, master); err != nil {
+	if err := svc.upsertEvent(database, sourceID, master); err != nil {
 		t.Fatal(err)
 	}
 
@@ -93,7 +94,7 @@ func TestGetEvents_ExDateAndMovedInstance(t *testing.T) {
 	svc, database, chicago := setupCalendarTest(t)
 	sourceID := insertSource(t, database)
 
-	if err := svc.upsertEvent(sourceID, caldav.ParsedEvent{
+	if err := svc.upsertEvent(database, sourceID, caldav.ParsedEvent{
 		UID:            "practice-1",
 		Summary:        "Practice",
 		StartAt:        time.Date(2026, 9, 1, 16, 0, 0, 0, chicago),
@@ -103,7 +104,7 @@ func TestGetEvents_ExDateAndMovedInstance(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.upsertEvent(sourceID, caldav.ParsedEvent{
+	if err := svc.upsertEvent(database, sourceID, caldav.ParsedEvent{
 		UID:          "practice-1",
 		Summary:      "Practice (early)",
 		StartAt:      time.Date(2026, 9, 29, 15, 0, 0, 0, chicago),
@@ -135,7 +136,7 @@ func TestGetEvents_ExDateAndMovedInstance(t *testing.T) {
 func TestGetEvents_OneOffStillReturnedByOverlap(t *testing.T) {
 	svc, database, chicago := setupCalendarTest(t)
 	sourceID := insertSource(t, database)
-	if err := svc.upsertEvent(sourceID, caldav.ParsedEvent{
+	if err := svc.upsertEvent(database, sourceID, caldav.ParsedEvent{
 		UID:     "dentist",
 		Summary: "Dentist",
 		StartAt: time.Date(2026, 9, 30, 9, 0, 0, 0, chicago),
@@ -171,7 +172,7 @@ func TestGetEvents_CancelledWeeklySchoolDaysHidden(t *testing.T) {
 	svc, database, chicago := setupCalendarTest(t)
 	sourceID := insertSource(t, database)
 
-	if err := svc.upsertEvent(sourceID, caldav.ParsedEvent{
+	if err := svc.upsertEvent(database, sourceID, caldav.ParsedEvent{
 		UID:            "school-days",
 		Summary:        "Kids School",
 		AllDay:         true,
@@ -199,7 +200,7 @@ func TestGetEvents_CancelledInstanceAndThisAndFutureSchoolDays(t *testing.T) {
 	svc, database, chicago := setupCalendarTest(t)
 	sourceID := insertSource(t, database)
 
-	if err := svc.upsertEvent(sourceID, caldav.ParsedEvent{
+	if err := svc.upsertEvent(database, sourceID, caldav.ParsedEvent{
 		UID:            "school-days",
 		Summary:        "Kids School",
 		AllDay:         true,
@@ -209,7 +210,7 @@ func TestGetEvents_CancelledInstanceAndThisAndFutureSchoolDays(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.upsertEvent(sourceID, caldav.ParsedEvent{
+	if err := svc.upsertEvent(database, sourceID, caldav.ParsedEvent{
 		UID:          "school-days",
 		Summary:      "Kids School",
 		AllDay:       true,
@@ -235,7 +236,7 @@ func TestGetEvents_CancelledInstanceAndThisAndFutureSchoolDays(t *testing.T) {
 		}
 	}
 
-	if err := svc.upsertEvent(sourceID, caldav.ParsedEvent{
+	if err := svc.upsertEvent(database, sourceID, caldav.ParsedEvent{
 		UID:             "school-days",
 		Summary:         "Kids School",
 		AllDay:          true,
@@ -263,7 +264,7 @@ func TestPruneMissingEvents_RemovesCancelledSeriesGoneFromFeed(t *testing.T) {
 	svc, database, chicago := setupCalendarTest(t)
 	sourceID := insertSource(t, database)
 
-	if err := svc.upsertEvent(sourceID, caldav.ParsedEvent{
+	if err := svc.upsertEvent(database, sourceID, caldav.ParsedEvent{
 		UID:            "old-school",
 		Summary:        "Kids School",
 		AllDay:         true,
@@ -273,16 +274,14 @@ func TestPruneMissingEvents_RemovesCancelledSeriesGoneFromFeed(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.upsertEvent(sourceID, caldav.ParsedEvent{
+	dentist := caldav.ParsedEvent{
 		UID:     "dentist",
 		Summary: "Dentist",
 		StartAt: time.Date(2026, 9, 30, 9, 0, 0, 0, chicago),
 		EndAt:   time.Date(2026, 9, 30, 10, 0, 0, 0, chicago),
-	}); err != nil {
-		t.Fatal(err)
 	}
 
-	if err := svc.pruneMissingEvents(sourceID, []string{"dentist"}); err != nil {
+	if _, err := svc.storeSynced(context.Background(), sourceID, []caldav.ParsedEvent{dentist}, time.Now(), time.Time{}, time.Time{}, true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -326,7 +325,7 @@ END:VCALENDAR
 		t.Fatal(err)
 	}
 	for _, ev := range parsed {
-		if err := svc.upsertEvent(sourceID, ev); err != nil {
+		if err := svc.upsertEvent(database, sourceID, ev); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -352,7 +351,7 @@ END:VCALENDAR
 func TestUpsertEvent_ExceptionDoesNotOverwriteMaster(t *testing.T) {
 	svc, database, chicago := setupCalendarTest(t)
 	sourceID := insertSource(t, database)
-	if err := svc.upsertEvent(sourceID, caldav.ParsedEvent{
+	if err := svc.upsertEvent(database, sourceID, caldav.ParsedEvent{
 		UID:            "practice-1",
 		Summary:        "Practice",
 		StartAt:        time.Date(2026, 9, 1, 16, 0, 0, 0, chicago),
@@ -361,7 +360,7 @@ func TestUpsertEvent_ExceptionDoesNotOverwriteMaster(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.upsertEvent(sourceID, caldav.ParsedEvent{
+	if err := svc.upsertEvent(database, sourceID, caldav.ParsedEvent{
 		UID:          "practice-1",
 		Summary:      "Practice (moved)",
 		StartAt:      time.Date(2026, 9, 29, 18, 0, 0, 0, chicago),

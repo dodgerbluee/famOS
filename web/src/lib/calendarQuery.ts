@@ -1,3 +1,4 @@
+import { useEffect, useMemo } from 'react';
 import { api, type CalendarEvent } from '../api/client';
 import { getQueryData, seedQueryData, setQueryData, useQuery } from './query';
 import { addDaysInTimezone, addMonthsInTimezone, startOfMonthInTimezone } from './timezone';
@@ -59,17 +60,12 @@ function eventsFromCache(start: Date, end: Date): CalendarEvent[] {
   return [...collected.values()];
 }
 
-export function seedOverlappingCalendarEvents(start: Date, end: Date, key: string) {
-  if (getQueryData(key) !== undefined) return;
+/** What other loaded ranges already say about these days, or undefined when that is nothing. */
+function knownEvents(start: Date, end: Date) {
   const events = eventsFromCache(start, end);
   const dash = getQueryData<DashboardCalendarCache>(DASHBOARD_CALENDAR_KEY);
-  const dashCovers = Boolean(
-    dash
-    && new Date(dash.start).getTime() <= start.getTime()
-    && new Date(dash.end).getTime() >= end.getTime(),
-  );
-  if (events.length === 0 && !dashCovers) return;
-  seedQueryData(key, events);
+  const covered = dash && new Date(dash.start) <= start && new Date(dash.end) >= end;
+  return events.length > 0 || covered ? events : undefined;
 }
 
 export function seedDashboardCalendarEvents(events: CalendarEvent[], timezone: string, now = new Date()) {
@@ -92,11 +88,17 @@ export function seedDashboardCalendarEvents(events: CalendarEvent[], timezone: s
 
 export function useCalendarEvents(start: Date, end: Date, opts?: { enabled?: boolean; staleTime?: number }) {
   const key = calendarEventsKey(start, end);
-  remember(key, start, end);
-  seedOverlappingCalendarEvents(start, end, key);
-  return useQuery<CalendarEvent[]>(
+  const from = start.getTime();
+  const to = end.getTime();
+  useEffect(() => remember(key, new Date(from), new Date(to)), [key, from, to]);
+  const query = useQuery<CalendarEvent[]>(
     key,
     () => api.get<CalendarEvent[]>(key),
     { staleTime: opts?.staleTime ?? 15_000, enabled: opts?.enabled ?? true },
   );
+  // Until the answer is here, show what is known already.
+  const missing = query.data === undefined;
+  const known = useMemo(() => (missing ? knownEvents(new Date(from), new Date(to)) : undefined), [missing, from, to]);
+  const data = query.data ?? known;
+  return { ...query, data, loading: query.loading && data === undefined };
 }

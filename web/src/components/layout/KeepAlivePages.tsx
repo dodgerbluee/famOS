@@ -1,16 +1,23 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazyPage } from '../../lib/lazyPage';
+import { PageBoundary } from './PageBoundary';
+import { Suspense, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Home } from '../../pages/Home';
 
-const Calendar = lazy(() => import('../../pages/Calendar').then((m) => ({ default: m.Calendar })));
+const Calendar = lazyPage(() => import('../../pages/Calendar').then((m) => ({ default: m.Calendar })));
 
-function RouteFallback() {
+// The same element every time, so changing page does not draw a hidden page again.
+const home = <PageBoundary><Home /></PageBoundary>;
+
+export function RouteFallback() {
   return (
     <div className="min-h-[40vh] h-full flex items-center justify-center">
-      <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+      <div className="w-8 h-8 border-2 border-brand border-t-transparent rounded-full animate-spin" />
     </div>
   );
 }
+
+const calendar = <PageBoundary><Suspense fallback={<RouteFallback />}><Calendar /></Suspense></PageBoundary>;
 
 /**
  * Home and Calendar stay mounted across Home↔Calendar (and while visiting other
@@ -28,21 +35,19 @@ export function KeepAlivePages() {
   if (isCalendar && !seenCalendar) setSeenCalendar(true);
 
   useEffect(() => {
-    void import('../../pages/Calendar');
+    import('../../pages/Calendar').catch(() => {});
   }, []);
 
   return (
     <>
       {seenHome && (
         <div className={isHome ? 'h-full' : 'hidden'} aria-hidden={!isHome}>
-          <Home />
+          {home}
         </div>
       )}
       {seenCalendar && (
         <div className={isCalendar ? 'h-full' : 'hidden'} aria-hidden={!isCalendar}>
-          <Suspense fallback={<RouteFallback />}>
-            <Calendar />
-          </Suspense>
+          {calendar}
         </div>
       )}
     </>

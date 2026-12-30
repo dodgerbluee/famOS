@@ -1,0 +1,228 @@
+.smart-dialog.horizon-dialog,
+.smart-picker.horizon-dialog {
+  background: #10243a;
+  color: #faf9f8;
+  border: 1px solid #ffffff26;
+  border-radius: 24px;
+}
+.smart-dialog.horizon-dialog {
+  width: min(850px, 96vw);
+  overflow: hidden;
+}
+.smart-form {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: min(680px, 76dvh);
+  gap: 14px;
+  font-size: 14px;
+}
+.smart-form nav,
+.smart-filters,
+.smart-form footer,
+.smart-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.smart-form nav {
+  background: #111218;
+  border-radius: 16px;
+  padding: 5px;
+}
+.smart-form nav button {
+  flex: 1;
+  background: none;
+  border: 0;
+  border-radius: 12px;
+  padding: 11px 6px;
+  font-weight: 550;
+}
+.smart-form button[aria-pressed='true'] {
+  background: #483629;
+  color: #ffd49e;
+}
+.smart-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  flex: 1;
+  padding: 0 7px 6px 0;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.smart-form input:not([type='checkbox'], [type='radio']),
+.smart-picker input {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+  background: #091b2e;
+  border-color: #ffffff21;
+  padding: 12px 14px;
+  cursor: text;
+}
+.smart-form label {
+  display: block;
+}
+.smart-form input {
+  margin: 6px 0 10px;
+  accent-color: #ffc078;
+}
+.smart-form input[type='file'] {
+  cursor: pointer;
+}
+.smart-form input::file-selector-button {
+  color: #ffd39e;
+  margin-right: 12px;
+  cursor: pointer;
+}
+.smart-form small,
+.smart-form p,
+.smart-form footer span,
+.smart-picker small {
+  color: #aaaaba;
+  font-size: 13px;
+  line-height: 1.5;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.smart-form p {
+  margin-bottom: 14px;
+}
+.smart-form h3 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 10px 0 5px;
+}
+.smart-form form {
+  border-bottom: 1px solid #ffffff20;
+  padding-bottom: 18px;
+  margin-bottom: 20px;
+}
+.smart-form form button {
+  margin: 4px 8px 4px 0;
+}
+.smart-form footer {
+  border-top: 1px solid #ffffff20;
+  padding-top: 12px;
+}
+.smart-form footer button,
+.smart-form form button[type='submit'] {
+  background: #ffca88;
+  border-color: transparent;
+  color: #302118;
+  font-weight: 650;
+  padding: 11px 20px;
+  white-space: nowrap;
+}
+.smart-filters {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.smart-filters button {
+  font-size: 12px;
+  padding: 6px 12px;
+}
+.smart-caption {
+  padding: 4px 3px 10px;
+}
+.device-config {
+  border-top: 1px solid #ffffff14;
+  padding: 12px 3px;
+}
+.device-config[data-hidden='true'] .entity-title {
+  opacity: 0.55;
+}
+.config-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(110px, 32%) 65px;
+  gap: 12px;
+  align-items: center;
+}
+.room-config {
+  grid-template-columns: 1fr minmax(120px, 45%);
+}
+.config-row small {
+  margin-top: 3px;
+  font-size: 12px;
+}
+.config-row button.entity-title {
+  background: transparent;
+  border: 0;
+  padding: 5px 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.entity-title:hover strong {
+  color: #ffd193;
+}
+.config-row button.assign {
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: 12px;
+}
+.assign span:first-child {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.smart-extra {
+  background: #091b2e80;
+  padding: 12px;
+  border-radius: 12px;
+  margin-top: 8px;
+}
+.smart-form .smart-check,
+.smart-form .smart-mode {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  margin-top: 10px;
+}
+.smart-form .smart-mode {
+  border: 1px solid #ffffff20;
+  border-radius: 16px;
+  padding: 18px;
+  background: #ffffff05;
+}
+.smart-mode:has(:checked) {
+  border-color: #ffc889a6;
+  background: #ffc8890e;
+}
+.smart-mode small {
+  margin-top: 5px;
+}
+.smart-check input,
+.smart-mode input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+}
+.room-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+  overflow: auto;
+  max-height: 55dvh;
+  overscroll-behavior: contain;
+}
+.room-list button {
+  border-radius: 14px;
+  text-align: left;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.room-list button:hover,
+.room-list button[aria-pressed='true'] {
+  color: #ffd29a;
+  background: #49372b;
+  border-color: #ffc68d77;
+}

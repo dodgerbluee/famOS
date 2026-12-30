@@ -37,15 +37,17 @@ func (h *ImmichHandler) ProxyAsset(w http.ResponseWriter, r *http.Request) {
 	sourceID := r.URL.Query().Get("source")
 	size := r.URL.Query().Get("size")
 	body, contentType, err := h.svc.ProxyAsset(r.Context(), sourceID, id, size)
+	if errors.Is(err, service.ErrImmichPhotoNotFound) {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	defer body.Close()
 
-	if contentType != "" {
-		w.Header().Set("Content-Type", contentType)
-	}
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "private, no-store")
 	io.Copy(w, body)
 }
@@ -153,6 +155,10 @@ func (h *ImmichHandler) UpdateSource(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, err := h.svc.UpdateSource(id, req.Name, req.URL, apiKey, req.AlbumID, req.Enabled != nil, enabled)
+	if errors.Is(err, service.ErrKeyNeeded) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

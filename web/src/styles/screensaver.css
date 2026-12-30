@@ -1,0 +1,147 @@
+.screensaver {
+  background: radial-gradient(ellipse at 50% 35%, var(--color-panel) 0%, var(--color-canvas) 75%);
+}
+
+.screensaver-dock {
+  position: absolute;
+  inset-inline: max(clamp(0.75rem, 3vw, 2.75rem), env(safe-area-inset-left)) max(clamp(0.75rem, 3vw, 2.75rem), env(safe-area-inset-right));
+  bottom: max(clamp(0.75rem, 3vw, 2.25rem), env(safe-area-inset-bottom));
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  pointer-events: none;
+}
+
+.screensaver-toolbar,
+.screensaver-info {
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-panel) 88%, transparent);
+  backdrop-filter: blur(14px);
+  border-radius: var(--radius-card);
+}
+
+.screensaver-clock {
+  color: var(--color-ink);
+  text-shadow: 0 1px 5px rgb(0 0 0 / 0.95), 0 2px 18px rgb(0 0 0 / 0.75);
+}
+
+.screensaver-time {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: clamp(2.35rem, 6vw, 5.75rem);
+  font-weight: 350;
+  font-variant-numeric: tabular-nums;
+  line-height: 0.98;
+  letter-spacing: -0.065em;
+}
+
+.screensaver-time span {
+  color: var(--color-brand-soft);
+  font-size: 0.27em;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.screensaver-date {
+  margin-top: 0.45rem;
+  color: var(--color-ink);
+  font-size: clamp(0.85rem, 1.55vw, 1.2rem);
+  font-weight: 400;
+}
+
+.screensaver-actions {
+  position: relative;
+  margin-inline-start: auto;
+  pointer-events: auto;
+}
+
+.screensaver-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.25rem;
+}
+
+.screensaver-toolbar button {
+  display: inline-flex;
+  min-width: 3rem;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border-radius: var(--radius-control);
+  color: var(--color-ink-muted);
+  cursor: pointer;
+  transition: background-color 120ms, color 120ms;
+}
+
+.screensaver-toolbar button:hover,
+.screensaver-toolbar button:focus-visible,
+.screensaver-toolbar button[aria-expanded="true"] {
+  background: var(--color-panel-hover);
+  color: var(--color-ink);
+}
+
+.screensaver-toolbar button:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+}
+
+.screensaver-toolbar .screensaver-live {
+  min-width: 3.5rem;
+  min-height: 3.5rem;
+  color: var(--color-brand-soft);
+}
+
+.screensaver-live svg { width: 1.9rem; height: 1.9rem; }
+.screensaver-toolbar .screensaver-live[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-brand) 25%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 54%, transparent);
+}
+
+.screensaver-arrow-zone {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  display: flex;
+  width: clamp(5rem, 15vw, 12rem);
+  align-items: center;
+  padding-inline: max(0.65rem, env(safe-area-inset-left)) max(0.65rem, env(safe-area-inset-right));
+}
+
+.screensaver-arrow-zone[data-direction="next"] {
+  inset-inline: auto 0;
+  justify-content: flex-end;
+}
+
+.screensaver-arrow-zone button {
+  display: grid;
+  width: clamp(3.25rem, 8vw, 6rem);
+  aspect-ratio: 1;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.55);
+  color: rgb(255 255 255 / 0.92);
+  font-size: clamp(2.5rem, 6vw, 4.5rem);
+  font-weight: 300;
+  line-height: 1;
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+
+.screensaver-arrow-zone button span { transform: translateY(-0.06em); }
+.screensaver-arrow-zone button:hover { background: rgb(0 0 0 / 0.72); }
+.screensaver-arrow-zone button:focus-visible { outline: 2px solid var(--color-brand); }
+
+.screensaver-info {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + 0.55rem);
+  width: max-content;
+  max-width: min(19rem, 85vw);
+  padding: 0.75rem 1rem;
+}

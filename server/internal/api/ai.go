@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sandershome/server/internal/ai"
+	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/service"
 )
 
@@ -26,7 +27,7 @@ func NewAIHandler(engine *ai.Engine, weather *service.WeatherService, cal *servi
 }
 
 func (h *AIHandler) GetStatus(w http.ResponseWriter, r *http.Request) {
-	available := h.engine.IsAvailable(r.Context())
+	available := h.engine.IsAvailable(context.WithoutCancel(r.Context()))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"provider":  h.engine.ProviderName(),
 		"available": available,
@@ -41,12 +42,27 @@ func (h *AIHandler) RegenerateDailyBriefing(w http.ResponseWriter, r *http.Reque
 	h.generateDailyBriefing(w, r, true)
 }
 
+// maySeeBriefing is true for someone who may see all that the summary is about:
+// one text is written for the whole family from its calendar and balances.
+func maySeeBriefing(user *auth.UserInfo) bool {
+	return auth.HasPermission(user, "calendar.view") && auth.HasPermission(user, "sanders_cash.view")
+}
+
 func (h *AIHandler) generateDailyBriefing(w http.ResponseWriter, r *http.Request, refresh bool) {
+	if !maySeeBriefing(auth.UserFromContext(r.Context())) {
+		writeJSON(w, http.StatusOK, ai.DailyBriefing{Date: time.Now().In(h.location).Format(time.DateOnly)})
+		return
+	}
 	// Fast path: a cached briefing never touches the provider. Generation
 	// itself is single-flight inside the engine (shared with the scheduler).
 	if !refresh {
 		if b := h.engine.CachedBriefing(); b != nil {
 			writeJSON(w, http.StatusOK, b)
+			return
+		}
+		// Most households have no AI. That is no error: Home then writes its own line.
+		if !h.engine.IsAvailable(context.WithoutCancel(r.Context())) {
+			writeJSON(w, http.StatusOK, ai.DailyBriefing{Date: time.Now().In(h.location).Format(time.DateOnly)})
 			return
 		}
 	}
@@ -72,7 +88,7 @@ func (h *AIHandler) generateDailyBriefing(w http.ResponseWriter, r *http.Request
 
 	briefing, err := h.engine.GenerateDailyBriefing(ctx, string(eventsJSON), string(weatherJSON), string(cashJSON), refresh)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to generate briefing: "+err.Error())
+		writeError(w, http.StatusServiceUnavailable, "could not write a summary right now")
 		return
 	}
 
@@ -84,14 +100,14 @@ func (h *AIHandler) GetWeatherInsight(w http.ResponseWriter, r *http.Request) {
 
 	weatherData, err := h.weather.GetWeather(ctx)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to get weather: "+err.Error())
+		writeError(w, http.StatusServiceUnavailable, "could not read the weather")
 		return
 	}
 
 	weatherJSON, _ := json.Marshal(weatherData)
 	insight, err := h.engine.InterpretWeather(ctx, string(weatherJSON))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to interpret weather: "+err.Error())
+		writeError(w, http.StatusServiceUnavailable, "could not describe the weather right now")
 		return
 	}
 

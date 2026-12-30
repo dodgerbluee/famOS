@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -119,7 +120,7 @@ func TestCountdownPermissionsAndAutomaticSources(t *testing.T) {
 	if got := boardRequest(t, router, kiosk, http.MethodPost, "/api/countdowns", createBody).Code; got != http.StatusCreated {
 		t.Fatalf("kiosk create status = %d, want 201", got)
 	}
-	prefs := boardRequest(t, router, kiosk, http.MethodPut, "/api/countdowns/preferences/holidays", map[string]any{"enabled": []string{"christmas", "invalid"}})
+	prefs := boardRequest(t, router, kiosk, http.MethodPut, "/api/countdowns/preferences/holidays", map[string]any{"enabled": []string{"christmas"}})
 	if prefs.Code != http.StatusOK {
 		t.Fatalf("preferences status = %d: %s", prefs.Code, prefs.Body.String())
 	}
@@ -225,7 +226,7 @@ func TestCalendarMilestonesFollowCalendarChanges(t *testing.T) {
 		return result
 	}
 
-	born := itoa(upcoming.Year() - 5)
+	born := strconv.Itoa(upcoming.Year() - 5)
 	putEvent("birthday", "Gregory's birthday ("+born+")", upcoming.AddDate(-5, 0, 0), "FREQ=YEARLY")
 	putEvent("ordinary", "Dentist", upcoming, "")
 	birthday := list()
@@ -233,7 +234,7 @@ func TestCalendarMilestonesFollowCalendarChanges(t *testing.T) {
 		t.Fatalf("calendar birthdays = %+v", birthday)
 	}
 
-	putEvent("anniversary", "Wedding ANNIVERSARY ("+itoa(upcoming.Year()-11)+")", upcoming, "")
+	putEvent("anniversary", "Wedding ANNIVERSARY ("+strconv.Itoa(upcoming.Year()-11)+")", upcoming, "")
 	putEvent("birthday", "Family gathering", upcoming.AddDate(-5, 0, 0), "FREQ=YEARLY")
 	putEvent("no-year", "Mia's Birthday", upcoming, "")
 	updated := list()

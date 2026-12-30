@@ -190,3 +190,5 @@ export function deviceTitles(devices: Entity[], room: string, bindings: Settings
   }
   return titles;
 }
+
+export const isOn = (device?: Entity) => device?.state === 'on';

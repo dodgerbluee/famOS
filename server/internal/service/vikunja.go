@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,19 +16,30 @@ import (
 	"github.com/sandershome/server/internal/db"
 )
 
+// VikunjaService reads and changes chores and tasks. They live in Vikunja when it
+// is connected and in this app's own database otherwise.
 type VikunjaService struct {
 	db     *db.DB
+	local  *taskStore
 	client *http.Client
+	tasks  *projectCache
+	status *TTLCache[*VikunjaStatus]
 
 	mu        sync.RWMutex
 	cachedURL string
 	cachedKey string
 }
 
-func NewVikunjaService(database *db.DB) *VikunjaService {
+func NewVikunjaService(database *db.DB, location *time.Location) *VikunjaService {
+	if location == nil {
+		location = time.UTC
+	}
 	return &VikunjaService{
 		db:     database,
+		local:  &taskStore{db: database, loc: location},
 		client: &http.Client{Timeout: 8 * time.Second},
+		tasks:  newProjectCache(15 * time.Second),
+		status: NewTTLCache[*VikunjaStatus](15 * time.Second),
 	}
 }
 
@@ -36,6 +48,12 @@ func (s *VikunjaService) InvalidateConfig() {
 	s.cachedURL = ""
 	s.cachedKey = ""
 	s.mu.Unlock()
+	s.forgetTasks()
+}
+
+func (s *VikunjaService) forgetTasks() {
+	s.tasks.clear()
+	s.status.Clear()
 }
 
 type VikunjaTask struct {
@@ -47,7 +65,9 @@ type VikunjaTask struct {
 	DoneAt      string          `json:"-"`
 	Recurring   bool            `json:"recurring,omitempty"`
 	RepeatAfter int64           `json:"-"`
+	Repeat      string          `json:"repeat"`
 	RepeatMode  int             `json:"-"`
+	Weekdays    string          `json:"-"` // Of a daily chore; empty is every day.
 	EndDate     string          `json:"-"`
 	Reminders   json.RawMessage `json:"-"`
 	Priority    int             `json:"priority"`
@@ -101,27 +121,38 @@ func (s *VikunjaService) configOrErr() (string, string, error) {
 	return url, key, nil
 }
 
-func (s *VikunjaService) config() (string, string) {
-	url, key, _ := s.configOrErr()
-	return url, key
+// Configured reports whether a Vikunja server is connected.
+func (s *VikunjaService) Configured() bool {
+	_, _, err := s.configOrErr()
+	return err == nil
 }
 
+// KeptHere reports whether a list lives in this app rather than in Vikunja.
+func (s *VikunjaService) KeptHere(projectID int64) bool { return isLocalTaskID(projectID) }
+
 func (s *VikunjaService) doRequest(ctx context.Context, method, path string, body any) (*http.Response, error) {
+	var encoded []byte
+	if body != nil {
+		var err error
+		if encoded, err = json.Marshal(body); err != nil {
+			return nil, err
+		}
+	}
+
 	baseURL, apiKey, err := s.configOrErr()
+	id := taskPathID(path)
+	if isLocalTaskID(id) || (err != nil && id == 0) {
+		if method != http.MethodGet {
+			s.forgetTasks()
+			defer s.forgetTasks()
+		}
+		return s.local.do(ctx, method, path, encoded)
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	var bodyReader io.Reader
-	if body != nil {
-		bodyJSON, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		bodyReader = bytes.NewReader(bodyJSON)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, bodyReader)
+	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, bytes.NewReader(encoded))
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +161,14 @@ func (s *VikunjaService) doRequest(ctx context.Context, method, path string, bod
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	return s.client.Do(req)
+	if method == http.MethodGet {
+		return s.client.Do(req)
+	}
+	// Forget on both sides of a write: a read that overlaps it may hold either version.
+	s.forgetTasks()
+	resp, err := s.client.Do(req)
+	s.forgetTasks()
+	return resp, err
 }
 
 func (s *VikunjaService) excludedProjects() map[int64]bool {
@@ -145,21 +183,26 @@ func (s *VikunjaService) excludedProjects() map[int64]bool {
 	return m
 }
 
+// GetTasks summarizes open household tasks. The result is shared, so callers
+// must not change it.
 func (s *VikunjaService) GetTasks(ctx context.Context) (*VikunjaStatus, error) {
-	baseURL, apiKey := s.config()
-	if baseURL == "" {
-		return nil, fmt.Errorf("Vikunja URL not configured")
+	if status, ok := s.status.Get(); ok {
+		return status, nil
 	}
-	if apiKey == "" {
-		return nil, fmt.Errorf("Vikunja API key not configured")
+	status, err := s.fetchStatus(ctx)
+	if err == nil {
+		s.status.Set(status)
 	}
+	return status, err
+}
 
-	tasks, err := s.fetchTasks(ctx, baseURL, apiKey)
+func (s *VikunjaService) fetchStatus(ctx context.Context) (*VikunjaStatus, error) {
+	tasks, err := s.fetchTasks(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	projects, _ := s.fetchProjects(ctx, baseURL, apiKey)
+	projects, _ := s.fetchProjects(ctx)
 	projectMap := make(map[int64]string)
 	for _, p := range projects {
 		projectMap[p.ID] = p.Title
@@ -205,30 +248,6 @@ func (s *VikunjaService) GetTasks(ctx context.Context) (*VikunjaStatus, error) {
 	return status, nil
 }
 
-type VikunjaProject struct {
-	ID    int64  `json:"id"`
-	Title string `json:"title"`
-}
-
-func (s *VikunjaService) GetProjects(ctx context.Context) ([]VikunjaProject, error) {
-	baseURL, apiKey := s.config()
-	if baseURL == "" {
-		return nil, fmt.Errorf("Vikunja URL not configured")
-	}
-	if apiKey == "" {
-		return nil, fmt.Errorf("Vikunja API key not configured")
-	}
-	internal, err := s.fetchProjects(ctx, baseURL, apiKey)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]VikunjaProject, len(internal))
-	for i, p := range internal {
-		out[i] = VikunjaProject{ID: p.ID, Title: p.Title}
-	}
-	return out, nil
-}
-
 type vikunjaAPITask struct {
 	StartDate   string          `json:"start_date"`
 	EndDate     string          `json:"end_date"`
@@ -258,6 +277,7 @@ func apiTaskToTask(t vikunjaAPITaskWithLabels) VikunjaTask {
 		DoneAt:      t.DoneAt,
 		Recurring:   t.RepeatAfter > 0 || t.RepeatMode == VikunjaMonthlyRepeatMode,
 		RepeatAfter: t.RepeatAfter,
+		Repeat:      repeatName(TaskRepeat{After: t.RepeatAfter, Mode: t.RepeatMode}),
 		RepeatMode:  t.RepeatMode,
 		EndDate:     t.EndDate,
 		Reminders:   t.Reminders,
@@ -292,8 +312,11 @@ func (s *VikunjaService) GetTask(ctx context.Context, taskID int64) (*VikunjaTas
 	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
 		return nil, fmt.Errorf("decode vikunja task: %w", err)
 	}
-	task := apiTaskToTask(raw)
-	return &task, nil
+	tasks, err := s.withWeekdays(ctx, []VikunjaTask{apiTaskToTask(raw)})
+	if err != nil {
+		return nil, err
+	}
+	return &tasks[0], nil
 }
 
 type vikunjaProject struct {
@@ -301,27 +324,44 @@ type vikunjaProject struct {
 	Title string `json:"title"`
 }
 
-func (s *VikunjaService) fetchTasks(ctx context.Context, baseURL, apiKey string) ([]VikunjaTask, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/v1/tasks?per_page=50", nil)
-	if err != nil {
-		return nil, err
+// fetchPages reads a list to its end. Servers cap a page (often at 50 items),
+// whatever size is asked for. more may stop early; nil reads everything.
+func fetchPages[T any](ctx context.Context, s *VikunjaService, path string, more func([]T) bool) ([]T, error) {
+	var all []T
+	for page := 1; ; page++ {
+		batch, totalPages, err := fetchPage[T](ctx, s, fmt.Sprintf("%s&page=%d", path, page))
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, batch...)
+		if page >= totalPages || len(batch) == 0 || (more != nil && !more(batch)) {
+			return all, nil
+		}
 	}
-	req.Header.Set("Authorization", "Bearer "+apiKey)
+}
 
-	resp, err := s.client.Do(req)
+func fetchPage[T any](ctx context.Context, s *VikunjaService, path string) ([]T, int, error) {
+	resp, err := s.doRequest(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return nil, fmt.Errorf("vikunja fetch failed: %w", err)
+		return nil, 0, fmt.Errorf("vikunja fetch tasks failed: %w", err)
 	}
 	defer resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("vikunja returned %d: %s", resp.StatusCode, string(body))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		return nil, 0, fmt.Errorf("vikunja tasks returned %d: %s", resp.StatusCode, string(body))
 	}
+	var batch []T
+	if err := json.NewDecoder(resp.Body).Decode(&batch); err != nil {
+		return nil, 0, fmt.Errorf("decode vikunja tasks: %w", err)
+	}
+	totalPages, _ := strconv.Atoi(resp.Header.Get("X-Pagination-Total-Pages"))
+	return batch, totalPages, nil
+}
 
-	var apiTasks []vikunjaAPITask
-	if err := json.NewDecoder(resp.Body).Decode(&apiTasks); err != nil {
-		return nil, fmt.Errorf("decode vikunja tasks: %w", err)
+func (s *VikunjaService) fetchTasks(ctx context.Context) ([]VikunjaTask, error) {
+	apiTasks, err := fetchPages[vikunjaAPITask](ctx, s, "/api/v1/tasks?per_page=200", nil)
+	if err != nil {
+		return nil, err
 	}
 
 	tasks := make([]VikunjaTask, 0, len(apiTasks))
@@ -344,147 +384,6 @@ func (s *VikunjaService) fetchTasks(ctx context.Context, baseURL, apiKey string)
 	return tasks, nil
 }
 
-func (s *VikunjaService) fetchProjects(ctx context.Context, baseURL, apiKey string) ([]vikunjaProject, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/v1/projects", nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+apiKey)
-
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("vikunja projects returned %d", resp.StatusCode)
-	}
-
-	var projects []vikunjaProject
-	json.NewDecoder(resp.Body).Decode(&projects)
-	return projects, nil
-}
-
-func (s *VikunjaService) CreateProject(ctx context.Context, title string, parentProjectID int64) (int64, error) {
-	resp, err := s.doRequest(ctx, http.MethodPut, "/api/v1/projects", map[string]any{
-		"title":             title,
-		"parent_project_id": parentProjectID,
-	})
-	if err != nil {
-		return 0, fmt.Errorf("vikunja create project failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		respBody, _ := io.ReadAll(resp.Body)
-		return 0, fmt.Errorf("vikunja create project returned %d: %s", resp.StatusCode, string(respBody))
-	}
-
-	var result struct {
-		ID int64 `json:"id"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return 0, fmt.Errorf("decode vikunja project response: %w", err)
-	}
-	return result.ID, nil
-}
-
-func (s *VikunjaService) UpdateProject(ctx context.Context, projectID int64, title string) error {
-	resp, err := s.doRequest(ctx, http.MethodPost, fmt.Sprintf("/api/v1/projects/%d", projectID), map[string]any{
-		"title": title,
-	})
-	if err != nil {
-		return fmt.Errorf("vikunja update project failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("vikunja update project returned %d: %s", resp.StatusCode, string(respBody))
-	}
-	return nil
-}
-
-func (s *VikunjaService) DeleteProject(ctx context.Context, projectID int64) error {
-	resp, err := s.doRequest(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/projects/%d", projectID), nil)
-	if err != nil {
-		return fmt.Errorf("vikunja delete project failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("vikunja delete project returned %d: %s", resp.StatusCode, string(respBody))
-	}
-	return nil
-}
-
-type CreateTaskParams struct {
-	StartDate   string
-	ProjectID   int64
-	Title       string
-	DueDate     string
-	RepeatAfter int64
-	RepeatMode  int
-	Labels      []string
-}
-
-func (s *VikunjaService) CreateTask(ctx context.Context, params CreateTaskParams) (int64, error) {
-	labels := make([]map[string]string, len(params.Labels))
-	for i, l := range params.Labels {
-		labels[i] = map[string]string{"title": l}
-	}
-
-	body := map[string]any{
-		"title":        params.Title,
-		"repeat_after": params.RepeatAfter,
-		"labels":       labels,
-	}
-	if params.StartDate != "" {
-		body["start_date"] = params.StartDate
-	}
-	if params.DueDate != "" {
-		body["due_date"] = params.DueDate
-	}
-	if params.RepeatMode != 0 {
-		body["repeat_mode"] = params.RepeatMode
-	}
-
-	resp, err := s.doRequest(ctx, http.MethodPut, fmt.Sprintf("/api/v1/projects/%d/tasks", params.ProjectID), body)
-	if err != nil {
-		return 0, fmt.Errorf("vikunja create task failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		respBody, _ := io.ReadAll(resp.Body)
-		return 0, fmt.Errorf("vikunja create task returned %d: %s", resp.StatusCode, string(respBody))
-	}
-
-	var result struct {
-		ID int64 `json:"id"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return 0, fmt.Errorf("decode vikunja task response: %w", err)
-	}
-	return result.ID, nil
-}
-
-func (s *VikunjaService) DeleteTask(ctx context.Context, taskID int64) error {
-	resp, err := s.doRequest(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/tasks/%d", taskID), nil)
-	if err != nil {
-		return fmt.Errorf("vikunja delete task failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("vikunja delete task returned %d: %s", resp.StatusCode, string(respBody))
-	}
-	return nil
-}
-
 type CompletedTask struct {
 	ID        int64    `json:"id"`
 	Title     string   `json:"title"`
@@ -494,19 +393,11 @@ type CompletedTask struct {
 	Labels    []string `json:"labels"`
 }
 
+// completedHistory covers the longest history any page shows (84 days).
+const completedHistory = 100 * 24 * time.Hour
+
 func (s *VikunjaService) GetCompletedTasks(ctx context.Context, projectID int64) ([]CompletedTask, error) {
-	resp, err := s.doRequest(ctx, http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/tasks?filter_done=true&per_page=200", projectID), nil)
-	if err != nil {
-		return nil, fmt.Errorf("vikunja fetch completed tasks failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("vikunja completed tasks returned %d: %s", resp.StatusCode, string(respBody))
-	}
-
-	var apiTasks []struct {
+	type completedTask struct {
 		ID        int64  `json:"id"`
 		Title     string `json:"title"`
 		Done      bool   `json:"done"`
@@ -517,8 +408,15 @@ func (s *VikunjaService) GetCompletedTasks(ctx context.Context, projectID int64)
 			Title string `json:"title"`
 		} `json:"labels"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&apiTasks); err != nil {
-		return nil, fmt.Errorf("decode vikunja completed tasks: %w", err)
+	oldest := time.Now().Add(-completedHistory)
+	path := fmt.Sprintf("/api/v1/projects/%d/tasks?filter_done=true&sort_by=done_at&order_by=desc&per_page=200", projectID)
+	apiTasks, err := fetchPages(ctx, s, path, func(batch []completedTask) bool {
+		last := batch[len(batch)-1]
+		doneAt, err := time.Parse(time.RFC3339, last.DoneAt)
+		return !last.Done || err != nil || doneAt.After(oldest)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("completed tasks: %w", err)
 	}
 
 	var tasks []CompletedTask
@@ -544,75 +442,6 @@ func (s *VikunjaService) GetCompletedTasks(ctx context.Context, projectID int64)
 	return tasks, nil
 }
 
-type ChoreTaskUpdate struct {
-	Title       string
-	RepeatAfter int64 // Negative preserves the existing repeat rule.
-	DueDate     string
-	Reopen      bool
-}
-
-func (s *VikunjaService) UpdateChoreTask(ctx context.Context, taskID int64, update ChoreTaskUpdate) (VikunjaTask, error) {
-	body := map[string]any{"title": update.Title}
-	if update.RepeatAfter >= 0 {
-		body["repeat_after"] = update.RepeatAfter
-		body["repeat_mode"] = 0
-	}
-	if update.DueDate != "" {
-		body["due_date"] = update.DueDate
-	}
-	if update.Reopen {
-		body["done"] = false
-	}
-	resp, err := s.doRequest(ctx, http.MethodPost, fmt.Sprintf("/api/v1/tasks/%d", taskID), body)
-	if err != nil {
-		return VikunjaTask{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return VikunjaTask{}, fmt.Errorf("Vikunja returned %d while updating the chore", resp.StatusCode)
-	}
-	var updated vikunjaAPITaskWithLabels
-	if err := json.NewDecoder(resp.Body).Decode(&updated); err != nil {
-		return VikunjaTask{}, fmt.Errorf("decode updated Vikunja chore: %w", err)
-	}
-	task := apiTaskToTask(updated)
-	if update.RepeatAfter >= 0 && (task.RepeatAfter != update.RepeatAfter || task.RepeatMode != 0) || update.Reopen && task.Done {
-		return VikunjaTask{}, fmt.Errorf("Vikunja did not apply the requested chore schedule")
-	}
-	return task, nil
-}
-
-func (s *VikunjaService) SetTaskDone(ctx context.Context, task VikunjaTask, done bool, schedule TaskSchedule) (VikunjaTask, error) {
-	body := map[string]any{
-		"done": done, "repeat_after": task.RepeatAfter, "repeat_mode": task.RepeatMode,
-		"start_date": vikunjaDateOrZero(schedule.Start), "due_date": vikunjaDateOrZero(schedule.Due),
-		"end_date": vikunjaDateOrZero(schedule.End),
-	}
-	if len(schedule.Reminders) > 0 {
-		body["reminders"] = schedule.Reminders
-	}
-	resp, err := s.doRequest(ctx, http.MethodPost, fmt.Sprintf("/api/v1/tasks/%d", task.ID), body)
-	if err != nil {
-		return VikunjaTask{}, fmt.Errorf("vikunja set task done failed: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return VikunjaTask{}, fmt.Errorf("vikunja set task done returned %d", resp.StatusCode)
-	}
-	var updated vikunjaAPITaskWithLabels
-	if err := json.NewDecoder(resp.Body).Decode(&updated); err != nil {
-		return VikunjaTask{}, fmt.Errorf("decode updated Vikunja task: %w", err)
-	}
-	return apiTaskToTask(updated), nil
-}
-
-func vikunjaDateOrZero(date string) string {
-	if date == "" {
-		return "0001-01-01T00:00:00Z"
-	}
-	return date
-}
-
 type vikunjaAPITaskWithLabels struct {
 	vikunjaAPITask
 	Labels []struct {
@@ -621,65 +450,50 @@ type vikunjaAPITaskWithLabels struct {
 }
 
 func (s *VikunjaService) GetTasksForProject(ctx context.Context, projectID int64) ([]VikunjaTask, error) {
-	tasks := []VikunjaTask{}
-	for page := 1; ; page++ {
-		batch, totalPages, err := s.getProjectTaskPage(ctx, projectID, page)
-		if err != nil {
+	tasks, err := s.tasks.get(ctx, projectID, func(ctx context.Context) ([]VikunjaTask, error) {
+		return s.fetchProjectTasks(ctx, projectID)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.withWeekdays(ctx, tasks)
+}
+
+// withWeekdays adds the days a chore was given in Horizon. Vikunja only knows
+// that it repeats daily.
+func (s *VikunjaService) withWeekdays(ctx context.Context, tasks []VikunjaTask) ([]VikunjaTask, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT link.vikunja_task_id, chore.weekdays FROM chore_templates chore
+		JOIN chore_template_tasks link ON link.template_id = chore.id WHERE chore.weekdays != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	days := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var weekdays string
+		if err := rows.Scan(&id, &weekdays); err != nil {
 			return nil, err
 		}
-		for _, task := range batch {
-			tasks = append(tasks, apiTaskToTask(task))
-		}
-		if page >= totalPages || len(batch) == 0 {
-			return tasks, nil
+		days[id] = weekdays
+	}
+	if len(days) > 0 {
+		tasks = slices.Clone(tasks) // The list is shared.
+		for i := range tasks {
+			tasks[i].Weekdays = days[tasks[i].ID]
 		}
 	}
+	return tasks, rows.Err()
 }
 
-func (s *VikunjaService) getProjectTaskPage(ctx context.Context, projectID int64, page int) ([]vikunjaAPITaskWithLabels, int, error) {
-	path := fmt.Sprintf("/api/v1/projects/%d/tasks?per_page=200&page=%d", projectID, page)
-	resp, err := s.doRequest(ctx, http.MethodGet, path, nil)
+func (s *VikunjaService) fetchProjectTasks(ctx context.Context, projectID int64) ([]VikunjaTask, error) {
+	batch, err := fetchPages[vikunjaAPITaskWithLabels](ctx, s, fmt.Sprintf("/api/v1/projects/%d/tasks?per_page=200", projectID), nil)
 	if err != nil {
-		return nil, 0, fmt.Errorf("vikunja fetch project tasks failed: %w", err)
+		return nil, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, 0, fmt.Errorf("vikunja project tasks returned %d: %s", resp.StatusCode, string(body))
+	tasks := make([]VikunjaTask, 0, len(batch))
+	for _, task := range batch {
+		tasks = append(tasks, apiTaskToTask(task))
 	}
-
-	var tasks []vikunjaAPITaskWithLabels
-	if err := json.NewDecoder(resp.Body).Decode(&tasks); err != nil {
-		return nil, 0, fmt.Errorf("decode vikunja project tasks: %w", err)
-	}
-	totalPages, _ := strconv.Atoi(resp.Header.Get("X-Pagination-Total-Pages"))
-	return tasks, totalPages, nil
-}
-
-func (s *VikunjaService) GetTaskLabels(ctx context.Context, projectID int64) (map[int64][]string, error) {
-	resp, err := s.doRequest(ctx, http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/tasks?per_page=50", projectID), nil)
-	if err != nil {
-		return nil, fmt.Errorf("vikunja fetch project tasks failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("vikunja project tasks returned %d: %s", resp.StatusCode, string(respBody))
-	}
-
-	var apiTasks []vikunjaAPITaskWithLabels
-	if err := json.NewDecoder(resp.Body).Decode(&apiTasks); err != nil {
-		return nil, fmt.Errorf("decode vikunja project tasks: %w", err)
-	}
-
-	result := make(map[int64][]string, len(apiTasks))
-	for _, t := range apiTasks {
-		var labels []string
-		for _, l := range t.Labels {
-			labels = append(labels, l.Title)
-		}
-		result[t.ID] = labels
-	}
-	return result, nil
+	return tasks, nil
 }

@@ -1,6 +1,11 @@
+import { MoneyInput } from '../ui/MoneyInput';
+import { display } from '../../lib/display';
 import { useState, useRef, useEffect } from 'react';
 import { api, type AccountWithMember } from '../../api/client';
 import { useCurrencyName } from '../../hooks/useCurrencyName';
+import { formatMoney, parseMoney } from '../../lib/money';
+import { getDateKey, useTimezone } from '../../lib/timezone';
+import { Dialog } from '../ui/Dialog';
 
 export interface RewardPreset {
   reason: string;
@@ -24,13 +29,14 @@ interface AwardModalProps {
 
 export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'earn' }: AwardModalProps) {
   const currencyName = useCurrencyName();
+  const today = getDateKey(new Date(), useTimezone());
   const [selectedKid, setSelectedKid] = useState<string | null>(accounts.length === 1 ? accounts[0].memberId : null);
   const [direction, setDirection] = useState<'earn' | 'subtract'>(defaultDirection);
   const [selectedPreset, setSelectedPreset] = useState<RewardPreset | null>(null);
   const [customAmount, setCustomAmount] = useState('');
   const [detail, setDetail] = useState('');
   const [customReason, setCustomReason] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(today);
   const [photos, setPhotos] = useState<{ file: File; preview: string }[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -48,7 +54,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
     }).catch(() => {});
   }, []);
 
-  const effectiveAmount = selectedPreset?.amount ?? Math.round((parseFloat(customAmount) || 0) * 100);
+  const effectiveAmount = selectedPreset?.amount ?? parseMoney(customAmount);
   const effectiveReason = customReason || (selectedPreset ? (detail ? `${selectedPreset.reason} — ${detail}` : selectedPreset.reason) : '');
 
   const selectedAccount = accounts.find((a) => a.memberId === selectedKid);
@@ -70,14 +76,12 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
         photoUrls.push(uploaded.url);
       }
 
-      const today = new Date().toISOString().slice(0, 10);
       const finalAmount = direction === 'subtract' ? -effectiveAmount : effectiveAmount;
       await api.post('/api/sanders-cash/transactions', {
         accountId: account.id,
         amount: finalAmount,
         type: direction === 'subtract' ? 'adjust' : 'earn',
         reason: effectiveReason,
-        awardedBy: '',
         photoUrls,
         date: date !== today ? date : '',
       });
@@ -91,25 +95,15 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-end sm:items-center justify-center p-4">
-      <div className="bg-surface rounded-2xl w-full max-w-md p-5 space-y-5 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-bold text-text-bright">{currencyName}</h2>
-          <button
-            onClick={onClose}
-            className="text-text-dim text-2xl leading-none p-2 -mr-2 -mt-2 min-w-[44px] min-h-[44px] flex items-center justify-center"
-          >
-            ×
-          </button>
-        </div>
-
+    <Dialog keepsTyping title={direction === 'earn' ? `Give ${currencyName}` : `Take away ${currencyName}`} onClose={onClose}>
+      <div className="space-y-5">
         {/* Direction */}
         <div className="flex gap-2">
           <button
             type="button"
             onClick={() => setDirection('earn')}
             className={`flex-1 py-3 rounded-xl font-semibold min-h-[48px] transition-colors ${
-              direction === 'earn' ? 'bg-accent-green text-bg' : 'bg-surface-light text-text-dim'
+              direction === 'earn' ? 'bg-positive text-canvas' : 'bg-panel-raised text-ink-muted'
             }`}
           >
             + Award
@@ -118,7 +112,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
             type="button"
             onClick={() => setDirection('subtract')}
             className={`flex-1 py-3 rounded-xl font-semibold min-h-[48px] transition-colors ${
-              direction === 'subtract' ? 'bg-accent-red text-white' : 'bg-surface-light text-text-dim'
+              direction === 'subtract' ? 'bg-negative text-white' : 'bg-panel-raised text-ink-muted'
             }`}
           >
             − Subtract
@@ -128,7 +122,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
         {/* Who */}
         {accounts.length > 1 && (
           <div>
-            <label className="block text-sm text-text-dim mb-2">Who</label>
+            <p className="block text-sm text-ink-muted mb-2">Who</p>
             <div className="flex gap-2 flex-wrap">
               {accounts.map((account) => (
                 <button
@@ -137,17 +131,17 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
                   onClick={() => setSelectedKid(account.memberId)}
                   className={`flex items-center gap-2 px-4 py-3 rounded-xl font-medium transition-all min-h-[48px] ${
                     selectedKid === account.memberId
-                      ? 'ring-2 ring-primary bg-primary/10'
-                      : 'bg-surface-light'
+                      ? 'ring-2 ring-brand bg-brand/10'
+                      : 'bg-panel-raised'
                   }`}
                 >
                   <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-bg"
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-canvas"
                     style={{ backgroundColor: account.memberColor }}
                   >
                     {account.memberName[0]}
                   </div>
-                  <span className="text-text-bright">{account.memberName}</span>
+                  <span className="text-ink">{account.memberName}</span>
                 </button>
               ))}
             </div>
@@ -156,7 +150,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
 
         {/* Reason presets */}
         <div>
-          <label className="block text-sm text-text-dim mb-2">Reason</label>
+          <p className="block text-sm text-ink-muted mb-2">Reason</p>
           <div className="flex gap-2 flex-wrap">
             {presets.map((p) => (
               <button
@@ -173,8 +167,8 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
                 }}
                 className={`px-3 py-2 rounded-xl text-sm transition-colors min-h-[44px] ${
                   selectedPreset?.reason === p.reason && !customReason
-                    ? 'bg-primary text-white'
-                    : 'bg-surface-light text-text-dim'
+                    ? 'bg-brand-strong text-white'
+                    : 'bg-panel-raised text-ink-muted'
                 }`}
               >
                 {p.reason}{direction === 'earn' && p.amount > 0 ? ` · $${(p.amount / 100).toFixed(2)}` : ''}
@@ -192,71 +186,68 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
                 setCustomReason(e.target.value);
               }
             }}
-            className="w-full mt-2 bg-surface-light text-text-bright rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+            className="w-full mt-2 bg-panel-raised text-ink rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
           />
           {selectedPreset && detail && (
-            <p className="text-text-dim text-xs mt-1">{selectedPreset.reason} — {detail}</p>
+            <p className="text-ink-muted text-xs mt-1">{selectedPreset.reason} — {detail}</p>
           )}
         </div>
 
         {/* Amount */}
         <div>
-          <label className="block text-sm text-text-dim mb-2">Amount</label>
+          <p className="block text-sm text-ink-muted mb-2">Amount</p>
           {selectedPreset && !customAmount ? (
             <div className="flex items-center gap-3">
-              <span className="text-text-bright font-bold text-lg">${(selectedPreset.amount / 100).toFixed(2)}</span>
-              <span className="text-text-dim text-sm">from preset</span>
+              <span className="text-ink font-bold text-lg">{formatMoney(selectedPreset.amount)}</span>
+              <span className="text-ink-muted text-sm">from preset</span>
               <button
                 type="button"
                 onClick={() => {
                   setCustomAmount((selectedPreset.amount / 100).toFixed(2));
                   setSelectedPreset({ ...selectedPreset, amount: 0 });
                 }}
-                className="text-primary-light text-sm ml-auto"
+                className="text-brand-soft text-sm ml-auto"
               >
                 Change
               </button>
             </div>
           ) : (
             <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-dim font-bold text-lg">$</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted font-bold text-lg">{display().currencySymbol}</span>
+              <MoneyInput
                 placeholder="0.00"
                 value={customAmount}
                 onChange={(e) => {
                   setCustomAmount(e.target.value);
                   if (selectedPreset) setSelectedPreset({ ...selectedPreset, amount: 0 });
                 }}
-                className="w-full bg-surface-light text-text-bright rounded-xl pl-7 pr-3 py-3 outline-none font-bold text-lg min-h-[48px] focus:ring-2 focus:ring-primary"
+                className="w-full bg-panel-raised text-ink rounded-xl pl-7 pr-3 py-3 outline-none font-bold text-lg min-h-[48px] focus:ring-2 focus:ring-brand"
               />
             </div>
           )}
           {selectedAccount && effectiveAmount > 0 && direction === 'subtract' && (
-            <p className="text-xs text-text-dim mt-1.5">
-              New balance: ${((selectedAccount.balance - effectiveAmount) / 100).toFixed(2)}
+            <p className="text-xs text-ink-muted mt-1.5">
+              New balance: {formatMoney(selectedAccount.balance - effectiveAmount)}
             </p>
           )}
         </div>
 
         {/* Date */}
         <div>
-          <label className="block text-sm text-text-dim mb-2">Date</label>
-          <input
+          <label htmlFor="award-modal-date" className="block text-sm text-ink-muted mb-2">Date</label>
+          <input id="award-modal-date"
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="w-full bg-surface-light text-text-bright rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+            className="w-full bg-panel-raised text-ink rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
           />
         </div>
 
         {/* Photos */}
         {direction === 'earn' && (
           <div>
-            <label className="block text-sm text-text-dim mb-2">Photos (optional)</label>
-            <input
+            <label htmlFor="award-modal-photos-optional" className="block text-sm text-ink-muted mb-2">Photos (optional)</label>
+            <input id="award-modal-photos-optional"
               ref={fileRef}
               type="file"
               accept="image/*"
@@ -277,7 +268,8 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
                   <button
                     type="button"
                     onClick={() => setPhotos(photos.filter((_, idx) => idx !== i))}
-                    className="absolute -top-1.5 -right-1.5 w-6 h-6 bg-surface-lighter border border-surface-lighter text-text-dim rounded-full text-xs flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-surface-light hover:text-text-bright"
+                    className="hz-photo-remove"
+                    aria-label="Remove photo"
                   >
                     ×
                   </button>
@@ -286,7 +278,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="w-20 h-20 flex flex-col items-center justify-center gap-1 bg-surface-light rounded-xl text-text-dim text-xs hover:bg-surface-lighter transition-colors"
+                className="w-20 h-20 flex flex-col items-center justify-center gap-1 bg-panel-raised rounded-xl text-ink-muted text-xs hover:bg-panel-hover transition-colors"
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <rect x="3" y="3" width="18" height="18" rx="2" />
@@ -299,14 +291,14 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
           </div>
         )}
 
-        {error && <p className="text-accent-red text-sm">{error}</p>}
+        {error && <p className="text-negative text-sm">{error}</p>}
 
         <button
           type="button"
           onClick={handleSubmit}
           disabled={submitting || effectiveAmount <= 0 || !selectedKid || !effectiveReason}
           className={`w-full font-bold py-4 rounded-xl text-lg min-h-[56px] active:scale-95 transition-transform disabled:opacity-50 ${
-            direction === 'subtract' ? 'bg-accent-red text-white' : 'bg-accent-green text-bg'
+            direction === 'subtract' ? 'bg-negative text-white' : 'bg-positive text-canvas'
           }`}
         >
           {submitting
@@ -316,6 +308,6 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
               : direction === 'subtract' ? 'Subtract' : 'Award'}
         </button>
       </div>
-    </div>
+    </Dialog>
   );
 }

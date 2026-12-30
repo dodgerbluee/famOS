@@ -192,7 +192,7 @@ func TestMusicIntegrationServerLifecycle(t *testing.T) {
 	// Updating with the masked echo keeps the stored token, and the trailing
 	// slash is normalised away on the way in.
 	rec = musicIntegrationRequest(t, router, http.MethodPut, "/api/music/servers/"+id,
-		map[string]any{"name": "Cabin 2", "url": "http://ma.cabin:8092", "token": musicTokenMask}, user)
+		map[string]any{"name": "Cabin 2", "url": "http://ma.cabin:8091", "token": musicTokenMask}, user)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("update = %d body=%s, want 200", rec.Code, rec.Body.String())
 	}
@@ -200,7 +200,7 @@ func TestMusicIntegrationServerLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.Name != "Cabin 2" || stored.URL != "http://ma.cabin:8092" || stored.Token != "cabin-token" {
+	if stored.Name != "Cabin 2" || stored.URL != "http://ma.cabin:8091" || stored.Token != "cabin-token" {
 		t.Fatalf("stored server after masked update = %+v", stored)
 	}
 

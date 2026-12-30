@@ -31,7 +31,7 @@ export function KidParticipation({ feature }: { feature: 'cashEnabled' | 'chores
     <section className="space-y-3 rounded-card border border-border-subtle bg-panel p-4">
       <div>
         <h3 className="font-semibold text-ink">{cash ? 'Cash participation' : 'Kids’ chore participation'}</h3>
-        <p className="text-sm text-ink-muted">{cash ? 'Pause Cash for a child and keep their balance and history.' : 'Pause a child’s chores in Horizon and keep their tasks in Vikunja.'}</p>
+        <p className="text-sm text-ink-muted">{cash ? 'Pause Cash for a child and keep their balance and history.' : 'Pause a child’s chores in Horizon and keep them for later.'}</p>
       </div>
       {(error || saveError) && <p role="alert" className="text-sm text-negative">{saveError || 'Could not load family members.'}</p>}
       {data && !kids.length && <p className="text-sm text-ink-muted">No kids in this family.</p>}

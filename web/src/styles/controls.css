@@ -1,0 +1,136 @@
+.note-color-wheel {
+  --wheel-lightness: 50%;
+  background:
+    radial-gradient(circle closest-side, hsl(0 0% var(--wheel-lightness)), transparent 100%),
+    conic-gradient(
+      hsl(0 100% var(--wheel-lightness)), hsl(60 100% var(--wheel-lightness)),
+      hsl(120 100% var(--wheel-lightness)), hsl(180 100% var(--wheel-lightness)),
+      hsl(240 100% var(--wheel-lightness)), hsl(300 100% var(--wheel-lightness)),
+      hsl(360 100% var(--wheel-lightness))
+    );
+}
+
+.weather-forecast {
+  background: linear-gradient(145deg, #101e30, #0b1624);
+}
+.weather-forecast-icon { color: #b5c5d7; }
+.weather-forecast-icon .horizon-icon { width: 1.375rem; height: 1.375rem; }
+.weather-forecast-icon [data-icon="sun"],
+.weather-forecast-icon [data-icon="partlyCloudy"] { color: #f3ce8b; }
+.weather-forecast-icon [data-icon="rain"] { color: #83caef; }
+.weather-forecast-icon [data-icon="storm"] { color: #c8b1fa; }
+.weather-forecast-icon [data-icon="snow"] { color: #d9eafd; }
+.weather-forecast-low { color: #afc6df; }
+.weather-forecast-high { color: #f4cb9c; }
+.weather-forecast-precip { color: #86d2f4; }
+.weather-forecast-track { background-color: #26374c; }
+.weather-forecast-range { background: linear-gradient(90deg, #74a9d3, #a59ad3, #e7b982); }
+
+.horizon-select {
+  appearance: none;
+  min-height: 2.75rem;
+  padding-inline-end: 2.25rem;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-panel-raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23acbacf' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 0.7rem center;
+  color: var(--color-ink);
+}
+.horizon-select:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.horizon-select:disabled { opacity: 0.55; }
+
+/* The volume slider is drawn rather than native: a native one keeps its own
+   grey groove, which reads as a foreign object beside the playback bar's
+   progress track. The filled length arrives as --range-progress from the page,
+   the only thing that knows what value the browser is showing. */
+.horizon-range {
+  appearance: none;
+  -webkit-appearance: none;
+  border-radius: 9999px;
+  background: transparent;
+}
+.horizon-range::-webkit-slider-runnable-track {
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: linear-gradient(to right, var(--color-brand) var(--range-progress, 50%), var(--color-panel-hover) var(--range-progress, 50%));
+}
+.horizon-range::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-top: -0.1875rem;
+  border-radius: 9999px;
+  background: var(--color-ink);
+}
+.horizon-range::-moz-range-track { height: 0.375rem; border-radius: 9999px; background: var(--color-panel-hover); }
+.horizon-range::-moz-range-progress { height: 0.375rem; border-radius: 9999px; background: var(--color-brand); }
+.horizon-range::-moz-range-thumb { width: 0.75rem; height: 0.75rem; border: 0; border-radius: 9999px; background: var(--color-ink); }
+.horizon-range:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.horizon-range:disabled { opacity: 0.55; }
+
+.horizon-dialog {
+  width: min(34rem, calc(100% - 1.5rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-dialog);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  box-shadow: 0 1.2rem 4rem rgb(0 0 0 / 0.5);
+}
+.horizon-dialog::backdrop { background: rgb(2 8 16 / 0.8); }
+.horizon-dialog-content { padding: clamp(0.85rem, 2vw, 1.35rem); }
+
+.horizon-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+@media (min-width: 60rem) {
+  .horizon-card-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.weather-current-icon .horizon-icon { width: 2rem; height: 2rem; }
+.weather-hourly {
+  position: relative; /* keeps the words for screen readers inside the scrolling part */
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(3.55rem, 1fr);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+button.horizon-select {
+  min-width: 0;
+  font-size: inherit;
+  text-align: left;
+}
+button.horizon-select > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.horizon-select-options {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-panel-raised);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.42);
+  padding: 0.28rem;
+  color: var(--color-ink);
+}
+.horizon-select-options button {
+  display: flex;
+  min-height: 2.6rem;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.45rem;
+  text-align: left;
+}
+.horizon-select-options button[aria-selected='true'] { background: rgb(162 138 255 / 0.13); color: var(--color-brand-soft); }
+.horizon-select-options button:is(:hover, :focus-visible) { background: var(--color-panel-hover); outline-offset: -2px; }
+.horizon-select-options button:disabled { opacity: 0.5; }

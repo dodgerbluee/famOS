@@ -1,6 +1,8 @@
 package caldav
 
 import (
+	"errors"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -136,8 +138,11 @@ func Expand(events []ParsedEvent, from, to time.Time) []ParsedEvent {
 				continue
 			}
 			inst := ev
-			inst.StartAt = occ
-			inst.EndAt = occ.Add(duration)
+			inst.StartAt = afterClockChange(ev.StartAt, occ)
+			inst.EndAt = inst.StartAt.Add(duration)
+			if ev.AllDay {
+				inst.EndAt = allDayEnd(ev, inst.StartAt)
+			}
 			inst.RecurrenceID = occ
 			if overlaps(inst.StartAt, inst.EndAt, from, to) {
 				out = append(out, inst)
@@ -181,11 +186,38 @@ func occurrenceCancelled(ev ParsedEvent, occ time.Time, cancelled map[instanceKe
 	return false
 }
 
+// afterClockChange moves a repeat whose time is skipped in spring to after the
+// skip. Go would give the hour before it.
+func afterClockChange(master, occ time.Time) time.Time {
+	loc := master.Location()
+	hour, minute, second := master.Clock()
+	year, month, day := occ.In(loc).Date()
+	planned := time.Date(year, month, day, hour, minute, second, 0, loc)
+	if h, m, _ := planned.Clock(); (h != hour || m != minute) && planned.Equal(occ) {
+		_, before := planned.Zone()
+		_, after := planned.Add(3 * time.Hour).Zone()
+		return planned.Add(time.Duration(after-before) * time.Second)
+	}
+	return occ
+}
+
+// maxRepeats is more than a century of days.
+const maxRepeats = 50_000
+
+// tooOften matches rules that repeat within a day. Nobody plans a family by the
+// second, and spelling out years of seconds would keep the server busy for good.
+var tooOften = regexp.MustCompile(`(?i)FREQ=(SECONDLY|MINUTELY|HOURLY)`)
+
+var errTooOften = errors.New("repeats more often than Horizon can show")
+
 func occurrenceStarts(ev ParsedEvent, from, to time.Time, duration time.Duration) ([]time.Time, error) {
 	set := rrule.Set{}
 	set.DTStart(ev.StartAt)
 	if strings.TrimSpace(ev.RecurrenceRule) != "" {
-		rule, err := rrule.StrToRRule(ev.RecurrenceRule)
+		if tooOften.MatchString(ev.RecurrenceRule) {
+			return nil, errTooOften
+		}
+		rule, err := rrule.StrToRRule(untilEndOfDay(ev.RecurrenceRule, ev.StartAt.Location()))
 		if err != nil {
 			return nil, err
 		}
@@ -203,7 +235,35 @@ func occurrenceStarts(ev ParsedEvent, from, to time.Time, duration time.Duration
 	if after.After(from) {
 		after = from.Add(-24 * time.Hour)
 	}
-	return set.Between(after, to, true), nil
+	var starts []time.Time
+	next := set.Iterator()
+	for range maxRepeats {
+		start, ok := next()
+		if !ok || start.After(to) {
+			return starts, nil
+		}
+		if !start.Before(after) {
+			starts = append(starts, start)
+		}
+	}
+	return nil, errTooOften
+}
+
+var untilDate = regexp.MustCompile(`UNTIL=(\d{8})(;|$)`)
+
+// untilEndOfDay reads an UNTIL without a time as that whole day where the event
+// is. Midnight UTC would drop the last repeat west of Greenwich.
+func untilEndOfDay(rule string, loc *time.Location) string {
+	found := untilDate.FindStringSubmatch(rule)
+	if found == nil {
+		return rule
+	}
+	day, err := time.ParseInLocation("20060102", found[1], loc)
+	if err != nil {
+		return rule
+	}
+	until := day.AddDate(0, 0, 1).Add(-time.Second).UTC().Format("20060102T150405Z")
+	return strings.Replace(rule, "UNTIL="+found[1], "UNTIL="+until, 1)
 }
 
 func alignToMasterStart(masterStart, t time.Time, allDay bool) time.Time {
@@ -224,11 +284,24 @@ func alignToMasterStart(masterStart, t time.Time, allDay bool) time.Time {
 func eventEnd(ev ParsedEvent) time.Time {
 	if ev.EndAt.IsZero() || !ev.EndAt.After(ev.StartAt) {
 		if ev.AllDay {
-			return ev.StartAt.Add(24 * time.Hour)
+			return ev.StartAt.AddDate(0, 0, 1)
 		}
 		return ev.StartAt.Add(time.Hour)
 	}
 	return ev.EndAt
+}
+
+// allDayEnd counts whole days, since the day of a clock change has 23 or 25 hours.
+func allDayEnd(master ParsedEvent, start time.Time) time.Time {
+	loc := master.StartAt.Location()
+	end := eventEnd(master).In(loc)
+	civil := func(t time.Time) time.Time {
+		y, m, d := t.Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	}
+	days := int(civil(end).Sub(civil(master.StartAt)) / (24 * time.Hour))
+	y, m, d := start.In(loc).Date()
+	return time.Date(y, m, d+days, end.Hour(), end.Minute(), end.Second(), 0, loc)
 }
 
 func overlaps(start, end, from, to time.Time) bool {

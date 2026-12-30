@@ -2,6 +2,10 @@ package api
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"github.com/sandershome/server/internal/auth"
+	"github.com/sandershome/server/internal/caldav"
 	"log"
 	"net/http"
 	"strings"
@@ -33,6 +37,12 @@ func (h *CalendarHandler) ListSources(w http.ResponseWriter, r *http.Request) {
 	if sources == nil {
 		sources = []service.CalendarSource{}
 	}
+	if user := auth.UserFromContext(r.Context()); user == nil || !auth.HasPermission(user, "calendar.edit") {
+		// A private calendar link is as good as a password.
+		for i := range sources {
+			sources[i].URL, sources[i].Username = "", ""
+		}
+	}
 	writeJSON(w, http.StatusOK, sources)
 }
 
@@ -51,12 +61,19 @@ func (h *CalendarHandler) CreateSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if req.Name == "" || req.URL == "" || req.Color == "" {
+	if req.Type == service.LocalCalendar {
+		req.URL, req.Username, req.Password = "", "", ""
+	}
+	if req.Name == "" || (req.URL == "" && req.Type != service.LocalCalendar) || req.Color == "" {
 		writeError(w, http.StatusBadRequest, "name, url, and color are required")
 		return
 	}
-	if req.Type != "caldav" && req.Type != "ics_url" && req.Type != "google_calendar" {
-		writeError(w, http.StatusBadRequest, "type must be 'caldav', 'ics_url', or 'google_calendar'")
+	if err := cleanSource(&req.Name, &req.URL, &req.Color); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.Type != service.LocalCalendar && req.Type != "caldav" && req.Type != "ics_url" && req.Type != "google_calendar" {
+		writeError(w, http.StatusBadRequest, "choose what kind of calendar this is")
 		return
 	}
 
@@ -72,7 +89,7 @@ func (h *CalendarHandler) CreateSource(w http.ResponseWriter, r *http.Request) {
 		count, err := h.svc.SyncSource(ctx, src.ID)
 		if err != nil {
 			log.Printf("initial sync for source %s failed: %v", src.ID, err)
-			h.hub.Broadcast("calendar_sync_error", map[string]string{"sourceId": src.ID, "error": err.Error()})
+			h.hub.Broadcast("calendar_sync_error", map[string]string{"sourceId": src.ID, "error": service.SyncProblem(err)})
 			return
 		}
 		h.hub.Broadcast("calendar_synced", map[string]any{"sourceId": src.ID, "eventCount": count})
@@ -99,10 +116,15 @@ func (h *CalendarHandler) UpdateSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.UpdateSource(id, req.Name, req.Type, req.URL, req.CalendarName, req.Username, req.Password, req.Color, req.Active, req.SyncInterval); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to update source")
+	if err := cleanSource(req.Name, req.URL, req.Color); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := h.svc.UpdateSource(id, req.Name, req.Type, req.URL, req.CalendarName, req.Username, req.Password, req.Color, req.Active, req.SyncInterval); err != nil {
+		writeSourceError(w, "save", err)
+		return
+	}
+	h.hub.Broadcast("calendar_synced", map[string]string{"status": "source_updated"})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
 }
 
@@ -110,7 +132,8 @@ func (h *CalendarHandler) ListRemoteCalendars(w http.ResponseWriter, r *http.Req
 	id := chi.URLParam(r, "id")
 	calendars, err := h.svc.ListRemoteCalendars(r.Context(), id)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to list remote calendars: "+err.Error())
+		log.Printf("list remote calendars: %v", err)
+		writeError(w, http.StatusBadGateway, "could not read the calendars in this account. Check its address and sign-in in Settings")
 		return
 	}
 	if calendars == nil {
@@ -122,9 +145,10 @@ func (h *CalendarHandler) ListRemoteCalendars(w http.ResponseWriter, r *http.Req
 func (h *CalendarHandler) DeleteSource(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := h.svc.DeleteSource(id); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to delete source")
+		writeSourceError(w, "remove", err)
 		return
 	}
+	h.hub.Broadcast("calendar_synced", map[string]string{"status": "source_deleted"})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
@@ -139,12 +163,16 @@ func (h *CalendarHandler) SyncSource(w http.ResponseWriter, r *http.Request) {
 		count, err := h.svc.SyncSource(ctx, id)
 		result := service.SyncResult{SourceID: id, SourceName: sourceName, EventCount: count}
 		if err != nil {
-			result.Error = err.Error()
+			log.Printf("sync %s: %v", sourceName, err)
+			result.Error = service.SyncProblem(err)
 		}
 		h.hub.Broadcast("calendar_synced", map[string]any{"status": "complete", "results": []service.SyncResult{result}})
 	}()
 	writeJSON(w, http.StatusOK, map[string]string{"status": "sync_started"})
 }
+
+// maxEventRange keeps one request from spelling out decades of repeats.
+const maxEventRange = 2 * 366 * 24 * time.Hour
 
 func (h *CalendarHandler) GetEvents(w http.ResponseWriter, r *http.Request) {
 	startStr := r.URL.Query().Get("start")
@@ -156,7 +184,7 @@ func (h *CalendarHandler) GetEvents(w http.ResponseWriter, r *http.Request) {
 	if startStr != "" {
 		start, err = time.Parse(time.RFC3339, startStr)
 		if err != nil {
-			start, err = time.Parse("2006-01-02", startStr)
+			start, err = time.ParseInLocation(time.DateOnly, startStr, h.location)
 		}
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid start date")
@@ -169,7 +197,7 @@ func (h *CalendarHandler) GetEvents(w http.ResponseWriter, r *http.Request) {
 	if endStr != "" {
 		end, err = time.Parse(time.RFC3339, endStr)
 		if err != nil {
-			end, err = time.Parse("2006-01-02", endStr)
+			end, err = time.ParseInLocation(time.DateOnly, endStr, h.location)
 		}
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid end date")
@@ -179,6 +207,10 @@ func (h *CalendarHandler) GetEvents(w http.ResponseWriter, r *http.Request) {
 		end = start.Add(24 * time.Hour)
 	}
 
+	if end.Sub(start).Abs() > maxEventRange {
+		writeError(w, http.StatusBadRequest, "ask for at most two years at a time")
+		return
+	}
 	events, err := h.svc.GetEvents(start, end)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to get events")
@@ -200,6 +232,8 @@ func (h *CalendarHandler) CreateEvent(w http.ResponseWriter, r *http.Request) {
 		StartAt      string `json:"startAt"`
 		EndAt        string `json:"endAt"`
 		AllDay       bool   `json:"allDay"`
+		Repeat       string `json:"repeat"`
+		RepeatUntil  string `json:"repeatUntil"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -212,24 +246,27 @@ func (h *CalendarHandler) CreateEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	start, err := time.Parse(time.RFC3339, req.StartAt)
+	if err := checkEventText(&req.Title, &req.Description, &req.Location); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	until, err := h.lastDay(req.RepeatUntil)
 	if err != nil {
-		start, err = time.ParseInLocation("2006-01-02T15:04", req.StartAt, h.location)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid startAt format")
-			return
-		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	start, err := timeInput(req.StartAt, h.location)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 
 	var end time.Time
 	if req.EndAt != "" {
-		end, err = time.Parse(time.RFC3339, req.EndAt)
+		end, err = timeInput(req.EndAt, h.location)
 		if err != nil {
-			end, err = time.ParseInLocation("2006-01-02T15:04", req.EndAt, h.location)
-			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid endAt format")
-				return
-			}
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
 		}
 	} else if req.AllDay {
 		end = start.Add(24 * time.Hour)
@@ -238,13 +275,17 @@ func (h *CalendarHandler) CreateEvent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !end.After(start) {
-		writeError(w, http.StatusBadRequest, "endAt must be after startAt")
+		writeError(w, http.StatusBadRequest, "the event must end after it starts")
+		return
+	}
+	if err := checkEventLength(start, end); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	ev, err := h.svc.CreateEvent(r.Context(), req.SourceID, strings.TrimSpace(req.CalendarName), req.Title, req.Description, strings.TrimSpace(req.Location), start, end, req.AllDay)
+	ev, err := h.svc.CreateEvent(r.Context(), req.SourceID, strings.TrimSpace(req.CalendarName), req.Title, req.Description, strings.TrimSpace(req.Location), start, end, req.AllDay, req.Repeat, until)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to create event: "+err.Error())
+		writeError(w, http.StatusBadRequest, "could not add this event: "+err.Error())
 		return
 	}
 	h.hub.Broadcast("calendar_synced", map[string]string{"status": "event_created"})
@@ -260,39 +301,72 @@ func (h *CalendarHandler) UpdateEvent(w http.ResponseWriter, r *http.Request) {
 		StartAt     *string `json:"startAt"`
 		EndAt       *string `json:"endAt"`
 		AllDay      *bool   `json:"allDay"`
+		// ShownStart is when the repeat that was opened starts, before the change.
+		ShownStart  *time.Time `json:"shownStart"`
+		Repeat      *string    `json:"repeat"`
+		RepeatUntil string     `json:"repeatUntil"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
+	if err := checkEventText(req.Title, req.Description, req.Location); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	until, err := h.lastDay(req.RepeatUntil)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	var startAt, endAt *time.Time
 	if req.StartAt != nil {
-		t, err := time.Parse(time.RFC3339, *req.StartAt)
+		t, err := timeInput(*req.StartAt, h.location)
 		if err != nil {
-			t, err = time.ParseInLocation("2006-01-02T15:04", *req.StartAt, h.location)
-			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid startAt")
-				return
-			}
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
 		}
 		startAt = &t
 	}
 	if req.EndAt != nil {
-		t, err := time.Parse(time.RFC3339, *req.EndAt)
+		t, err := timeInput(*req.EndAt, h.location)
 		if err != nil {
-			t, err = time.ParseInLocation("2006-01-02T15:04", *req.EndAt, h.location)
-			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid endAt")
-				return
-			}
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
 		}
 		endAt = &t
 	}
 
-	ev, err := h.svc.UpdateEvent(id, req.Title, req.Description, req.Location, startAt, endAt, req.AllDay)
+	if startAt != nil && endAt != nil {
+		if err := checkEventLength(*startAt, *endAt); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
+	if r.URL.Query().Get("repeats") == "one" {
+		repeat, err := openedRepeat(r)
+		if err != nil || req.Title == nil || startAt == nil || endAt == nil || endAt.Before(*startAt) {
+			writeError(w, http.StatusBadRequest, "a title and times are needed to change one repeat")
+			return
+		}
+		ev, err := h.svc.ChangeRepeat(r.Context(), id, repeat, *req.Title, valueOf(req.Description), valueOf(req.Location), *startAt, *endAt, req.AllDay != nil && *req.AllDay)
+		if err != nil {
+			writeCalendarError(w, "save", err)
+			return
+		}
+		h.hub.Broadcast("calendar_synced", map[string]string{"status": "event_updated"})
+		writeJSON(w, http.StatusOK, ev)
+		return
+	}
+
+	ev, err := h.svc.UpdateEvent(r.Context(), id, service.EventChange{
+		Title: req.Title, Description: req.Description, Location: req.Location,
+		Start: startAt, End: endAt, AllDay: req.AllDay, ShownStart: req.ShownStart, Repeat: req.Repeat, Until: until,
+	})
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to update event: "+err.Error())
+		writeCalendarError(w, "save", err)
 		return
 	}
 	h.hub.Broadcast("calendar_synced", map[string]string{"status": "event_updated"})
@@ -301,12 +375,52 @@ func (h *CalendarHandler) UpdateEvent(w http.ResponseWriter, r *http.Request) {
 
 func (h *CalendarHandler) DeleteEvent(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	if err := h.svc.DeleteEvent(id); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to delete event")
+	remove := func() error { return h.svc.DeleteEvent(r.Context(), id) }
+	if repeats := r.URL.Query().Get("repeats"); repeats == "one" || repeats == "following" {
+		repeat, err := openedRepeat(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "which repeat?")
+			return
+		}
+		remove = func() error { return h.svc.SkipRepeat(r.Context(), id, repeat) }
+		if repeats == "following" {
+			remove = func() error { return h.svc.EndRepeats(r.Context(), id, repeat) }
+		}
+	}
+	if err := remove(); err != nil {
+		writeCalendarError(w, "delete", err)
 		return
 	}
 	h.hub.Broadcast("calendar_synced", map[string]string{"status": "event_deleted"})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// lastDay reads the last day of a repeat, which may be left out.
+func (h *CalendarHandler) lastDay(value string) (time.Time, error) {
+	if value == "" {
+		return time.Time{}, nil
+	}
+	day, err := time.ParseInLocation(time.DateOnly, value, h.location)
+	if err != nil {
+		return day, errors.New("the last day is not a valid date")
+	}
+	return day, nil
+}
+
+func writeCalendarError(w http.ResponseWriter, action string, err error) {
+	var bad service.BadEvent
+	switch {
+	case errors.As(err, &bad):
+		writeError(w, http.StatusBadRequest, bad.Error())
+	case errors.Is(err, sql.ErrNoRows), errors.Is(err, caldav.ErrEventNotFound):
+		writeError(w, http.StatusNotFound, caldav.ErrEventNotFound.Error())
+	case errors.Is(err, service.ErrReadOnlyCalendar), errors.Is(err, service.ErrRepeatingEventTime), errors.Is(err, service.ErrNotRepeating),
+		errors.Is(err, service.ErrRepeatGone), errors.Is(err, service.ErrRepeatElsewhere):
+		writeError(w, http.StatusConflict, err.Error())
+	default:
+		log.Printf("%s calendar event: %v", action, err)
+		writeError(w, http.StatusBadGateway, "could not "+action+" this in your calendar, so nothing changed")
+	}
 }
 
 func (h *CalendarHandler) SyncNow(w http.ResponseWriter, r *http.Request) {
@@ -317,4 +431,30 @@ func (h *CalendarHandler) SyncNow(w http.ResponseWriter, r *http.Request) {
 		h.hub.Broadcast("calendar_synced", map[string]any{"status": "complete", "results": results})
 	}()
 	writeJSON(w, http.StatusOK, map[string]string{"status": "sync_started"})
+}
+
+// openedRepeat is the repeat in an event's address: the calendar lists a series
+// as /events/<id>/<start of the repeat>.
+func openedRepeat(r *http.Request) (time.Time, error) {
+	return time.Parse("20060102T150405Z", chi.URLParam(r, "repeat"))
+}
+
+func valueOf(text *string) string {
+	if text == nil {
+		return ""
+	}
+	return *text
+}
+
+func writeSourceError(w http.ResponseWriter, action string, err error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "this calendar no longer exists")
+		return
+	}
+	if errors.Is(err, service.ErrKeyNeeded) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	log.Printf("%s calendar: %v", action, err)
+	writeError(w, http.StatusInternalServerError, "could not "+action+" this calendar")
 }

@@ -81,23 +81,12 @@ func (s *MQTTSubscriber) Start() {
 
 	s.client = mqtt.NewClient(opts)
 
-	go func() {
-		for {
-			token := s.client.Connect()
-			token.Wait()
-			if token.Error() != nil {
-				log.Printf("MQTT connect failed: %v, retrying in 10s", token.Error())
-				time.Sleep(10 * time.Second)
-				continue
-			}
-			return
-		}
-	}()
+	s.client.Connect() // Tries again by itself until it works or Stop is called.
 }
 
 func (s *MQTTSubscriber) Stop() {
-	if s.client != nil && s.client.IsConnected() {
-		s.client.Disconnect(1000)
+	if s.client != nil {
+		s.client.Disconnect(250)
 	}
 }
 

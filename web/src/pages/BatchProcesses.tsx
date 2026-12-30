@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '../api/client';
 import { useWebSocket } from '../hooks/useWebSocket';
+import { toastError } from '../lib/toast';
 import { formatDate, formatTime, useTimezone } from '../lib/timezone';
 
 interface BatchRun {
@@ -19,9 +20,9 @@ const JOB_LABELS: Record<string, string> = {
 };
 
 const STATUS_STYLES: Record<string, string> = {
-  running: 'bg-accent-yellow/20 text-accent-yellow',
-  success: 'bg-accent-green/20 text-accent-green',
-  error: 'bg-accent-red/20 text-accent-red',
+  running: 'bg-warning/20 text-warning',
+  success: 'bg-positive/20 text-positive',
+  error: 'bg-negative/20 text-negative',
 };
 
 export function BatchProcesses() {
@@ -30,7 +31,7 @@ export function BatchProcesses() {
   const timezone = useTimezone();
 
   const load = useCallback(() => {
-    api.get<BatchRun[]>('/api/batch/runs').then(setRuns).catch(() => {});
+    api.get<BatchRun[]>('/api/batch/runs').then(setRuns).catch((error) => toastError(error, 'Could not load the run history.'));
   }, []);
 
   useEffect(() => {
@@ -51,55 +52,53 @@ export function BatchProcesses() {
     try {
       await api.post('/api/batch/trigger/briefing', {});
       setTimeout(load, 1000);
-    } catch {
-      /* ignored */
+    } catch (error) {
+      toastError(error, 'Could not start the briefing.');
     } finally {
       setTriggering(false);
     }
   };
 
-  const nextRun = getNextScheduledRun(timezone);
 
   return (
     <div className="space-y-4 p-[var(--page-gutter)]">
       <header className="horizon-page-header flex items-center justify-between pt-2">
         <div>
-          <h1 className="text-3xl font-bold text-text-bright">Batch Processes</h1>
-          <p className="text-text-dim text-sm">Automated background jobs</p>
+          <h1 className="text-3xl font-bold text-ink">Background jobs</h1>
+          <p className="text-ink-muted text-sm">Work Horizon does by itself</p>
         </div>
         <button
           onClick={triggerBriefing}
           disabled={triggering}
-          className="bg-primary text-white px-4 py-2 rounded-xl font-medium min-h-[44px] active:scale-95 transition-transform disabled:opacity-50"
+          className="bg-brand-strong text-white px-4 py-2 rounded-xl font-medium min-h-[44px] active:scale-95 transition-transform disabled:opacity-50"
         >
           {triggering ? 'Starting...' : 'Run Briefing Now'}
         </button>
       </header>
 
       {/* Scheduled jobs */}
-      <div className="bg-surface rounded-2xl p-5">
-        <h2 className="text-lg font-semibold text-text-bright mb-3">Scheduled Jobs</h2>
-        <div className="bg-surface-light rounded-xl p-4 flex items-center justify-between">
+      <div className="bg-panel rounded-2xl p-5">
+        <h2 className="text-lg font-semibold text-ink mb-3">Scheduled Jobs</h2>
+        <div className="bg-panel-raised rounded-xl p-4 flex items-center justify-between">
           <div>
-            <p className="text-text-bright font-medium">Daily AI Briefing</p>
-            <p className="text-text-dim text-sm">
-              Generates a family briefing with calendar, weather, and Sanders Cash data
+            <p className="text-ink font-medium">Daily AI Briefing</p>
+            <p className="text-ink-muted text-sm">
+              Writes the family summary on Home from the calendar, the weather and the kids’ cash
             </p>
           </div>
           <div className="text-right">
-            <p className="text-text-dim text-sm">Daily at 5:00 AM</p>
-            <p className="text-text-dim text-xs">Next: {nextRun}</p>
+            <p className="text-ink-muted text-sm">Morning, afternoon, evening and night</p>
+            <p className="text-ink-muted text-xs">Checked every hour</p>
           </div>
         </div>
       </div>
 
       {/* Run history */}
-      <div className="bg-surface rounded-2xl p-5">
-        <h2 className="text-lg font-semibold text-text-bright mb-3">Run History</h2>
+      <div className="bg-panel rounded-2xl p-5">
+        <h2 className="text-lg font-semibold text-ink mb-3">Run History</h2>
         {runs.length === 0 ? (
-          <p className="text-text-dim text-sm text-center py-8">
-            No batch runs yet. The daily briefing will run automatically at 5:00 AM, or trigger
-            one manually above.
+          <p className="text-ink-muted text-sm text-center py-8">
+            Nothing has run yet. The next briefing is written within an hour, or start one above.
           </p>
         ) : (
           <div className="space-y-2">
@@ -119,7 +118,7 @@ function RunCard({ run, timezone }: { run: BatchRun; timezone: string }) {
   return (
     <button
       onClick={() => setExpanded(!expanded)}
-      className="w-full text-left bg-surface-light rounded-xl p-4 active:scale-[0.99] transition-transform"
+      className="w-full text-left bg-panel-raised rounded-xl p-4 active:scale-[0.99] transition-transform"
     >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -128,12 +127,12 @@ function RunCard({ run, timezone }: { run: BatchRun; timezone: string }) {
           >
             {run.status}
           </span>
-          <span className="text-text-bright font-medium">
+          <span className="text-ink font-medium">
             {JOB_LABELS[run.jobName] || run.jobName}
           </span>
         </div>
         <div className="text-right">
-          <p className="text-text-dim text-sm">
+          <p className="text-ink-muted text-sm">
             {formatDate(run.startedAt, timezone, {
               month: 'short',
               day: 'numeric',
@@ -141,15 +140,15 @@ function RunCard({ run, timezone }: { run: BatchRun; timezone: string }) {
             {formatTime(run.startedAt, timezone)}
           </p>
           {run.durationMs > 0 && (
-            <p className="text-text-dim text-xs">{formatDuration(run.durationMs)}</p>
+            <p className="text-ink-muted text-xs">{formatDuration(run.durationMs)}</p>
           )}
         </div>
       </div>
 
       {expanded && (
-        <div className="mt-3 pt-3 border-t border-surface-lighter">
+        <div className="mt-3 pt-3 border-t border-panel-hover">
           {run.status === 'error' && run.errorMessage && (
-            <p className="text-accent-red text-sm mb-2">{run.errorMessage}</p>
+            <p className="text-negative text-sm mb-2">{run.errorMessage}</p>
           )}
           {run.status === 'success' && run.result && <ResultPreview result={run.result} />}
         </div>
@@ -158,29 +157,30 @@ function RunCard({ run, timezone }: { run: BatchRun; timezone: string }) {
   );
 }
 
-function ResultPreview({ result }: { result: string }) {
+interface BriefingResult { summary: string; highlights?: string[] }
+
+function readBriefing(result: string): BriefingResult | null {
   try {
-    const data = JSON.parse(result);
-    if (data.summary) {
-      return (
-        <div className="space-y-2">
-          <p className="text-text-bright text-sm">{data.summary}</p>
-          {data.highlights?.length > 0 && (
-            <ul className="space-y-0.5">
-              {data.highlights.map((h: string, i: number) => (
-                <li key={i} className="text-text-dim text-xs">
-                  {h}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      );
-    }
+    const data = JSON.parse(result) as Partial<BriefingResult> | null;
+    return data?.summary ? data as BriefingResult : null;
   } catch {
-    /* not JSON */
+    return null;
   }
-  return <p className="text-text-dim text-sm truncate">{result}</p>;
+}
+
+function ResultPreview({ result }: { result: string }) {
+  const briefing = readBriefing(result);
+  if (!briefing) return <p className="truncate text-sm text-ink-muted">{result}</p>;
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-ink">{briefing.summary}</p>
+      {!!briefing.highlights?.length && (
+        <ul className="space-y-0.5 text-xs text-ink-muted">
+          {briefing.highlights.map((highlight) => <li key={highlight}>{highlight}</li>)}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 function formatDuration(ms: number): string {
@@ -190,21 +190,4 @@ function formatDuration(ms: number): string {
   const minutes = Math.floor(seconds / 60);
   const remainSeconds = seconds % 60;
   return `${minutes}m ${remainSeconds}s`;
-}
-
-function getNextScheduledRun(timezone: string): string {
-  const now = new Date();
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    hour: 'numeric',
-    hour12: false,
-  });
-  const currentHour = parseInt(formatter.format(now), 10);
-
-  const next = new Date(now);
-  if (currentHour >= 5) {
-    next.setDate(next.getDate() + 1);
-  }
-
-  return formatDate(next, timezone, { weekday: 'short', month: 'short', day: 'numeric' }) + ' 5:00 AM';
 }

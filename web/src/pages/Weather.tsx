@@ -1,27 +1,41 @@
-import { useEffect, useState } from 'react';
-import { api, type WeatherData } from '../api/client';
+import { useQuery } from '../lib/query';
+import { LoadError } from '../components/ui/States';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
+import { api, ApiError, type WeatherData } from '../api/client';
 import { HorizonWeatherIcon } from '../components/dashboard/HorizonIcon';
-import { formatDate, formatTime, useTimezone } from '../lib/timezone';
+import { formatDate, formatTime, fromDateKey, useTimezone } from '../lib/timezone';
+import { useNow } from '../hooks/useNow';
+import { asOf, WEATHER_GONE, WEATHER_OLD } from '../lib/weatherAge';
 
 interface WeatherInsight { summary: string; alerts: string; suggestion: string }
 interface WeatherWithInsight { weather: WeatherData; insight: WeatherInsight }
 
 export function Weather() {
-  const [weather, setWeather] = useState<WeatherData | null>(null);
-  const [insight, setInsight] = useState<WeatherInsight | null>(null);
+  const { data: latest, error, refetch } = useQuery<WeatherData>('/api/weather', () => api.get('/api/weather'), { refetchInterval: 600_000 });
+  const { data: advice } = useQuery<WeatherWithInsight>('/api/ai/weather-insight', () => api.get('/api/ai/weather-insight'), { staleTime: 600_000 });
+  const { hasPermission } = useAuth();
+  const insight = advice?.insight ?? null;
   const timezone = useTimezone();
+  const now = useNow(60_000);
+  const { age, hours } = asOf(latest, now);
+  const weather = age > WEATHER_GONE ? undefined : latest;
 
-  useEffect(() => {
-    api.get<WeatherData>('/api/weather').then(setWeather).catch(() => {});
-    api.get<WeatherWithInsight>('/api/ai/weather-insight')
-      .then((d) => { setWeather(d.weather); setInsight(d.insight); })
-      .catch(() => {});
-  }, []);
-
+  if (!weather && error instanceof ApiError && error.status === 404) {
+    return (
+      <div className="space-y-3 p-[var(--page-gutter)]">
+        <h1 className="text-2xl font-bold">Weather</h1>
+        <p className="text-ink-muted">{hasPermission('settings.edit') ? <Link to="/settings?section=integrations&service=weather" className="underline">Add your location in Settings</Link> : 'A grown-up can add your location in Settings.'}</p>
+      </div>
+    );
+  }
+  if (!weather && error) {
+    return <div className="space-y-3 p-[var(--page-gutter)]"><h1 className="text-2xl font-bold">Weather</h1><LoadError what="the weather" onRetry={refetch} /></div>;
+  }
   if (!weather) {
     return (
       <div className="flex items-center justify-center h-full">
-        <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+        <div className="w-8 h-8 border-2 border-brand border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
@@ -29,9 +43,12 @@ export function Weather() {
   const dusk = weather.dusk || estimateDusk(weather.sunset);
   const aq = weather.airQuality;
 
+  const metric = weather.units === 'metric';
+  const wind = metric ? weather.windSpeed / 1.609 : weather.windSpeed;
   return (
     <div className="weather-page flex min-h-full flex-col gap-3 p-[var(--page-gutter)]">
       <h1 className="text-2xl font-bold tracking-tight">Weather</h1>
+      {age > WEATHER_OLD && <p role="status" className="text-sm text-ink-muted">The weather service is not answering. This forecast is from {formatDate(weather.fetchedAt, timezone, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.</p>}
       <section aria-labelledby="weather-today" className="overflow-hidden rounded-card border border-border-subtle bg-panel">
         <div className="grid items-stretch md:grid-cols-2">
           <div className="weather-now flex min-w-0 items-center gap-4 px-4 py-3 sm:px-5">
@@ -61,11 +78,11 @@ export function Weather() {
           </div>
         </div>
 
-        {weather.hourly?.length > 0 && (
+        {hours.length > 0 && (
           <div className="border-t border-border-subtle px-3 pt-2 sm:px-5">
             <h3 className="px-1 text-sm font-semibold text-ink">Hourly forecast</h3>
             <div className="weather-hourly py-2" tabIndex={0} role="region" aria-label="Hourly forecast">
-              {weather.hourly.slice(0, 24).map(hour => (
+              {hours.slice(0, 24).map(hour => (
                 <div key={hour.time} className="weather-hour flex min-w-0 flex-col items-center gap-1 border-r border-border-subtle/60 px-1 last:border-r-0">
                   <time dateTime={hour.time} className="whitespace-nowrap text-xs text-ink-muted">{formatDate(hour.time, timezone, { hour: 'numeric' })}</time>
                   <span title={hour.condition} className="weather-forecast-icon">
@@ -86,29 +103,29 @@ export function Weather() {
           <h2 id="weather-readings" className="text-sm font-semibold text-ink">Current conditions</h2>
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
             <ConditionTile label="Humidity" value={`${weather.humidity}%`} sub={weather.humidity > 70 ? 'Muggy' : weather.humidity < 30 ? 'Dry' : 'Comfortable'} />
-            <ConditionTile label="Wind" value={`${Math.round(weather.windSpeed)}`} unit="mph" sub={weather.windSpeed > 20 ? 'Gusty' : weather.windSpeed > 10 ? 'Moderate' : 'Light'} />
+            <ConditionTile label="Wind" value={`${Math.round(weather.windSpeed)}`} unit={metric ? 'km/h' : 'mph'} sub={wind > 20 ? 'Gusty' : wind > 10 ? 'Moderate' : 'Light'} />
             <ConditionTile
               label="UV Index"
               value={`${Math.round(weather.uvIndex)}`}
               sub={weather.uvIndex >= 8 ? 'Very High' : weather.uvIndex >= 6 ? 'High' : weather.uvIndex >= 3 ? 'Moderate' : 'Low'}
-              accent={weather.uvIndex >= 8 ? 'text-accent-red' : weather.uvIndex >= 6 ? 'text-accent-peach' : weather.uvIndex >= 3 ? 'text-accent-yellow' : undefined}
+              accent={weather.uvIndex >= 8 ? 'text-negative' : weather.uvIndex >= 6 ? 'text-accent-peach' : weather.uvIndex >= 3 ? 'text-warning' : undefined}
             />
-            <ConditionTile label="Precipitation" value={`${weather.precipProb}%`} sub={weather.precipProb >= 60 ? 'Likely' : weather.precipProb >= 30 ? 'Possible' : 'Unlikely'} accent={weather.precipProb >= 60 ? 'text-accent-blue' : undefined} />
+            <ConditionTile label="Precipitation" value={`${weather.precipProb}%`} sub={weather.precipProb >= 60 ? 'Likely' : weather.precipProb >= 30 ? 'Possible' : 'Unlikely'} accent={weather.precipProb >= 60 ? 'text-info' : undefined} />
             <ConditionTile label="Dew Point" value={`${Math.round(weather.dewPoint)}°`} sub="Moisture level" />
             <ConditionTile label="Pressure" value={`${Math.round(weather.pressure)}`} unit="hPa" sub="Barometric" />
             {aq ? (
               <>
                 <ConditionTile label="Air Quality" value={`${aq.aqi}`} sub={aq.level} accent={aqiColor(aq.aqi)} />
-                <ConditionTile label="PM2.5" value={aq.pm25.toFixed(1)} sub="Fine particles" accent={aq.pm25 > 35 ? 'text-accent-red' : aq.pm25 > 12 ? 'text-accent-yellow' : undefined} />
+                <ConditionTile label="PM2.5" value={aq.pm25.toFixed(1)} sub="Fine particles" accent={aq.pm25 > 35 ? 'text-negative' : aq.pm25 > 12 ? 'text-warning' : undefined} />
                 {aq.dust > 0 ? (
-                  <ConditionTile label="Dust" value={aq.dust.toFixed(1)} sub="µg/m³" accent={aq.dust > 100 ? 'text-accent-red' : aq.dust > 50 ? 'text-accent-yellow' : undefined} />
+                  <ConditionTile label="Dust" value={aq.dust.toFixed(1)} sub="µg/m³" accent={aq.dust > 100 ? 'text-negative' : aq.dust > 50 ? 'text-warning' : undefined} />
                 ) : (
-                  <ConditionTile label="PM10" value={aq.pm10.toFixed(1)} sub="Coarse particles" accent={aq.pm10 > 150 ? 'text-accent-red' : aq.pm10 > 54 ? 'text-accent-yellow' : undefined} />
+                  <ConditionTile label="PM10" value={aq.pm10.toFixed(1)} sub="Coarse particles" accent={aq.pm10 > 150 ? 'text-negative' : aq.pm10 > 54 ? 'text-warning' : undefined} />
                 )}
               </>
             ) : (
               <>
-                {weather.visibility > 0 && <ConditionTile label="Visibility" value={`${weather.visibility.toFixed(1)}`} unit="mi" sub="Distance" />}
+                {weather.visibility > 0 && <ConditionTile label="Visibility" value={`${weather.visibility.toFixed(1)}`} unit={metric ? 'km' : 'mi'} sub="Distance" />}
                 <InsightTile insight={insight} />
               </>
             )}
@@ -119,10 +136,10 @@ export function Weather() {
           <h2 id="weather-week" className="mb-1 text-sm font-semibold text-ink">7-day forecast</h2>
           <div className="divide-y divide-border-subtle/55">
             {(weather.daily || []).map((d) => {
-              const dayLabel = formatDate(d.date + 'T12:00', timezone, { weekday: 'short' });
+              const dayLabel = formatDate(fromDateKey(d.date, timezone), timezone, { weekday: 'short' });
               return (
                 <div key={d.date} className="weather-forecast-row flex items-center gap-2 py-1 sm:gap-3">
-                  <span className="w-9 shrink-0 text-sm font-medium text-text-bright">{dayLabel}</span>
+                  <span className="w-9 shrink-0 text-sm font-medium text-ink">{dayLabel}</span>
                   <span className="weather-forecast-icon grid size-6 shrink-0 place-items-center" title={d.condition}>
                     <HorizonWeatherIcon condition={d.condition} />
                     <span className="sr-only">{d.condition}</span>
@@ -131,7 +148,7 @@ export function Weather() {
                   <div aria-hidden="true" className="weather-forecast-track mx-1 h-1.5 flex-1 overflow-hidden rounded-full">
                     <div
                       className="weather-forecast-range h-full rounded-full"
-                      style={{ width: `${Math.min(100, Math.max(15, ((d.high - d.low) / 40) * 100))}%` }}
+                      style={{ width: `${Math.min(100, Math.max(15, ((d.high - d.low) / (metric ? 22 : 40)) * 100))}%` }}
                     />
                   </div>
                   <span className="weather-forecast-high w-8 shrink-0 text-sm font-medium tabular-nums"><span className="sr-only">High </span>{Math.round(d.high)}°</span>
@@ -151,13 +168,13 @@ export function Weather() {
 function ConditionTile({ label, value, unit, sub, accent }: { label: string; value: string; unit?: string; sub: string; accent?: string }) {
   return (
     <div className="weather-reading flex min-w-0 flex-col gap-1 rounded-control border border-border-subtle bg-panel-raised/50 px-3 py-2">
-      <p className="text-text-dim text-[11px] font-semibold uppercase tracking-widest">{label}</p>
+      <p className="text-ink-muted text-2xs font-semibold uppercase tracking-widest">{label}</p>
       <div>
-        <p className={`text-lg font-semibold leading-tight ${accent || 'text-text-bright'}`}>
+        <p className={`text-lg font-semibold leading-tight ${accent || 'text-ink'}`}>
           {value}
-          {unit && <span className="text-sm font-medium text-text-dim ml-1">{unit}</span>}
+          {unit && <span className="text-sm font-medium text-ink-muted ml-1">{unit}</span>}
         </p>
-        <p className="text-text-dim text-xs">{sub}</p>
+        <p className="text-ink-muted text-xs">{sub}</p>
       </div>
     </div>
   );
@@ -168,9 +185,9 @@ function InsightTile({ insight }: { insight: WeatherInsight | null }) {
     return null;
   }
   return (
-    <div className="rounded-2xl bg-surface-light border border-surface-lighter px-4 py-3 flex flex-col justify-between col-span-2">
-      <p className="text-text-dim text-[11px] font-semibold uppercase tracking-widest">Insight</p>
-      <p className="text-text-bright text-sm leading-relaxed line-clamp-3">{insight.summary}</p>
+    <div className="rounded-2xl bg-panel-raised border border-panel-hover px-4 py-3 flex flex-col justify-between col-span-2">
+      <p className="text-ink-muted text-2xs font-semibold uppercase tracking-widest">Insight</p>
+      <p className="text-ink text-sm leading-relaxed line-clamp-3">{insight.summary}</p>
     </div>
   );
 }
@@ -225,8 +242,8 @@ function estimateDusk(sunset: string) {
 }
 
 function aqiColor(aqi: number): string {
-  if (aqi <= 50) return 'text-accent-green';
-  if (aqi <= 100) return 'text-accent-yellow';
+  if (aqi <= 50) return 'text-positive';
+  if (aqi <= 100) return 'text-warning';
   if (aqi <= 150) return 'text-accent-peach';
-  return 'text-accent-red';
+  return 'text-negative';
 }

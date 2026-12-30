@@ -5,6 +5,10 @@ export interface NavItem {
   label: string;
   icon: (active: boolean) => ReactNode;
   permission: string;
+  /** The service this page shows. It stays out of the menu until that is connected. */
+  service?: string;
+  /** Left out of a kid's menu: it is about running the house's computers. */
+  grownUps?: boolean;
 }
 
 function strokeIcon(active: boolean, paths: ReactNode) {
@@ -46,7 +50,7 @@ export const navItems: NavItem[] = [
     )),
   },
   {
-    to: '/smart', label: 'Smart', permission: 'smart.view',
+    to: '/smart', label: 'Smart', permission: 'smart.view', service: 'smart',
     icon: (active) => strokeIcon(active, (
       <path d="M3 11 12 3l9 8v10H3zM8 13q4-4 8 0m-6 2.5q2-2 4 0M12 18h.01" />
     )),
@@ -83,7 +87,7 @@ export const navItems: NavItem[] = [
     )),
   },
   {
-    to: '/music', label: 'Music', permission: 'music.view',
+    to: '/music', label: 'Music', permission: 'music.view', service: 'music',
     icon: (active) => strokeIcon(active, (
       <>
         <path d="M9 18V5l12-2v13" />
@@ -93,7 +97,7 @@ export const navItems: NavItem[] = [
     )),
   },
   {
-    to: '/cameras', label: 'Cameras', permission: 'cameras.view',
+    to: '/cameras', label: 'Cameras', permission: 'cameras.view', service: 'cameras',
     icon: (active) => strokeIcon(active, (
       <>
         <path d="M23 7l-7 5 7 5V7z" />
@@ -111,7 +115,7 @@ export const navItems: NavItem[] = [
     )),
   },
   {
-    to: '/weather', label: 'Weather', permission: 'dashboard.view',
+    to: '/weather', label: 'Weather', permission: 'dashboard.view', service: 'weather',
     icon: (active) => strokeIcon(active, (
       <>
         <path d="M12 2v2M4.93 4.93l1.41 1.41M20 12h2M17.66 6.34l1.41-1.41M6.34 17.66l-1.41 1.41M2 12h2M4.93 19.07l1.41-1.41M17.66 17.66l1.41 1.41" />
@@ -120,7 +124,7 @@ export const navItems: NavItem[] = [
     )),
   },
   {
-    to: '/homelab', label: 'Homelab', permission: 'dashboard.view',
+    to: '/homelab', label: 'Homelab', permission: 'dashboard.view', service: 'homelab', grownUps: true,
     icon: (active) => strokeIcon(active, (
       <>
         <rect x="3" y="4" width="18" height="7" rx="2" />

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -18,18 +19,23 @@ import (
 const (
 	weatherCacheKey = "weather:current"
 	weatherFreshTTL = 30 * time.Minute
+	// After this, no forecast is more honest than an old one.
+	weatherUsableFor = 12 * time.Hour
 )
 
 type WeatherService struct {
-	db         *db.DB
-	client     *http.Client
-	defaultLat float64
-	defaultLon float64
-	tzLocation *time.Location
-	baseURL    string
-	airBaseURL string
+	db            *db.DB
+	client        *http.Client
+	defaultLat    float64
+	defaultLon    float64
+	tzLocation    *time.Location
+	baseURL       string
+	placesBaseURL string
+	airBaseURL    string
 
-	fetchMu sync.Mutex // single-flight: only one upstream fetch at a time
+	fetchMu  sync.Mutex // single-flight: only one upstream fetch at a time
+	failedAt time.Time
+	failure  error
 }
 
 func NewWeatherService(database *db.DB, lat, lon float64, timezone string) *WeatherService {
@@ -38,14 +44,23 @@ func NewWeatherService(database *db.DB, lat, lon float64, timezone string) *Weat
 		loc = time.UTC
 	}
 	return &WeatherService{
-		db:         database,
-		client:     &http.Client{Timeout: 15 * time.Second},
-		defaultLat: lat,
-		defaultLon: lon,
-		tzLocation: loc,
-		baseURL:    "https://api.open-meteo.com",
-		airBaseURL: "https://air-quality-api.open-meteo.com",
+		db:            database,
+		client:        &http.Client{Timeout: 15 * time.Second},
+		defaultLat:    lat,
+		defaultLon:    lon,
+		tzLocation:    loc,
+		baseURL:       "https://api.open-meteo.com",
+		placesBaseURL: "https://geocoding-api.open-meteo.com",
+		airBaseURL:    "https://air-quality-api.open-meteo.com",
 	}
+}
+
+// ErrNoLocation means nobody has said where the house is.
+var ErrNoLocation = errors.New("weather is not set up yet: add your location in Settings")
+
+func (s *WeatherService) HasLocation() bool {
+	lat, lon := s.userLocation()
+	return lat != 0 || lon != 0
 }
 
 func (s *WeatherService) userLocation() (float64, float64) {
@@ -77,6 +92,7 @@ type AirQuality struct {
 }
 
 type WeatherData struct {
+	Units         string          `json:"units"`
 	Temperature   float64         `json:"temperature"`
 	FeelsLike     float64         `json:"feelsLike"`
 	Condition     string          `json:"condition"`
@@ -159,12 +175,12 @@ type openMeteoResponse struct {
 
 // GetWeather returns the shared cached snapshot, refreshing upstream at most
 // once per weatherFreshTTL across all callers (single-flight). On upstream
-// failure it serves the last good snapshot instead of erroring, so client
-// retries can never turn into an open-meteo hammering loop.
+// failure it serves the last good snapshot for some hours instead of erroring,
+// so client retries can never turn into an open-meteo hammering loop.
 func (s *WeatherService) GetWeather(ctx context.Context) (*WeatherData, error) {
 	data, fetchedAt, cached := s.loadCache()
 	if cached && time.Since(fetchedAt) < weatherFreshTTL {
-		return data, nil
+		return s.asOf(data, fetchedAt, time.Now()), nil
 	}
 
 	s.fetchMu.Lock()
@@ -173,18 +189,84 @@ func (s *WeatherService) GetWeather(ctx context.Context) (*WeatherData, error) {
 	// Another caller may have refreshed while we waited for the lock.
 	data, fetchedAt, cached = s.loadCache()
 	if cached && time.Since(fetchedAt) < weatherFreshTTL {
-		return data, nil
+		return s.asOf(data, fetchedAt, time.Now()), nil
 	}
 
+	usable := cached && time.Since(fetchedAt) < weatherUsableFor
+	if time.Since(s.failedAt) < 30*time.Second {
+		if usable {
+			return s.asOf(data, fetchedAt, time.Now()), nil
+		}
+		return nil, s.failure
+	}
+	started := time.Now()
 	fresh, err := s.fetch(ctx)
+	if errors.Is(err, ErrNoLocation) {
+		return nil, err
+	}
 	if err != nil {
-		if cached {
+		if time.Since(started) > time.Second {
+			// Nobody else has to wait for a service that does not answer.
+			s.failedAt, s.failure = time.Now(), err
+		}
+		if usable {
 			log.Printf("weather: refresh failed, serving stale snapshot from %s: %v", fetchedAt.Format(time.RFC3339), err)
-			return data, nil
+			return s.asOf(data, fetchedAt, time.Now()), nil
 		}
 		return nil, err
 	}
-	return fresh, nil
+	return s.asOf(fresh, time.Now(), time.Now()), nil
+}
+
+// asOf is what a snapshot says about a later moment: without the hours and days
+// that are over, and with the forecast for this hour in place of an old reading.
+// Every time gets the offset of the household, so any device reads it right.
+func (s *WeatherService) asOf(snapshot *WeatherData, fetchedAt, now time.Time) *WeatherData {
+	data := *snapshot
+	now = now.In(s.tzLocation)
+	today := now.Format(time.DateOnly)
+
+	data.Daily = make([]DailyForecast, 0, len(snapshot.Daily))
+	for _, day := range snapshot.Daily {
+		if day.Date >= today {
+			day.Sunrise, day.Sunset, day.Dusk = s.withOffset(day.Sunrise), s.withOffset(day.Sunset), s.withOffset(day.Dusk)
+			data.Daily = append(data.Daily, day)
+		}
+	}
+	data.Sunrise, data.Sunset, data.Dusk = s.withOffset(data.Sunrise), s.withOffset(data.Sunset), s.withOffset(data.Dusk)
+	if len(data.Daily) > 0 && fetchedAt.In(s.tzLocation).Format(time.DateOnly) != today {
+		day := data.Daily[0]
+		data.High, data.Low, data.UVIndex, data.PrecipProb = day.High, day.Low, day.UVIndex, day.PrecipProb
+		data.Sunrise, data.Sunset, data.Dusk = day.Sunrise, day.Sunset, day.Dusk
+	}
+
+	data.Hourly = make([]HourlyWeather, 0, len(snapshot.Hourly))
+	for _, hour := range snapshot.Hourly {
+		at, err := s.localTime(hour.Time)
+		if err != nil || !at.Add(time.Hour).After(now) {
+			continue
+		}
+		hour.Time = at.Format(time.RFC3339)
+		data.Hourly = append(data.Hourly, hour)
+	}
+	if len(data.Hourly) > 0 && now.Sub(fetchedAt) > time.Hour {
+		hour := data.Hourly[0]
+		data.Temperature, data.FeelsLike, data.Condition = hour.Temperature, hour.FeelsLike, hour.Condition
+		data.Humidity, data.WindSpeed = hour.Humidity, hour.WindSpeed
+	}
+	return &data
+}
+
+func (s *WeatherService) localTime(value string) (time.Time, error) {
+	return time.ParseInLocation("2006-01-02T15:04", value, s.tzLocation)
+}
+
+func (s *WeatherService) withOffset(value string) string {
+	at, err := s.localTime(value)
+	if err != nil {
+		return value
+	}
+	return at.Format(time.RFC3339)
 }
 
 // Refresh forces an upstream fetch and updates the cache; used by the
@@ -205,6 +287,12 @@ func (s *WeatherService) loadCache() (*WeatherData, time.Time, bool) {
 	if err := json.Unmarshal([]byte(content), &data); err != nil {
 		return nil, time.Time{}, false
 	}
+	if data.Units == "" {
+		data.Units = "imperial"
+	}
+	if data.Units != LoadDisplay(s.db).Units {
+		return nil, time.Time{}, false
+	}
 	fetchedAt, err := time.Parse(time.RFC3339, data.FetchedAt)
 	if err != nil {
 		return &data, time.Time{}, true
@@ -215,17 +303,24 @@ func (s *WeatherService) loadCache() (*WeatherData, time.Time, bool) {
 func (s *WeatherService) fetch(ctx context.Context) (*WeatherData, error) {
 	lat, lon := s.userLocation()
 	if lat == 0 && lon == 0 {
-		return nil, fmt.Errorf("location not configured — set latitude and longitude in Settings")
+		return nil, ErrNoLocation
 	}
 
+	units := LoadDisplay(s.db).Units
+	// Open-Meteo sends visibility in feet with inches, and in meters otherwise.
+	unitQuery, visibilityUnit := "&temperature_unit=fahrenheit&windspeed_unit=mph&precipitation_unit=inch", 5280.0
+	if units == "metric" {
+		unitQuery, visibilityUnit = "&temperature_unit=celsius&windspeed_unit=kmh&precipitation_unit=mm", 1000.0
+	}
 	forecastURL := fmt.Sprintf(
 		"%s/v1/forecast?latitude=%.4f&longitude=%.4f"+
 			"&current_weather=true"+
 			"&hourly=temperature_2m,apparent_temperature,precipitation,precipitation_probability,weathercode,relativehumidity_2m,windspeed_10m,dewpoint_2m,visibility,surface_pressure"+
 			"&daily=temperature_2m_max,temperature_2m_min,uv_index_max,precipitation_probability_max,precipitation_sum,weathercode,sunrise,sunset"+
-			"&temperature_unit=fahrenheit&windspeed_unit=mph&precipitation_unit=inch&timezone=%s&forecast_days=7",
+			"%s&timezone=%s&forecast_days=7",
 		s.baseURL,
 		lat, lon,
+		unitQuery,
 		url.QueryEscape(s.tzLocation.String()),
 	)
 
@@ -251,6 +346,7 @@ func (s *WeatherService) fetch(ctx context.Context) (*WeatherData, error) {
 	}
 
 	data := &WeatherData{
+		Units:         units,
 		Temperature:   omResp.CurrentWeather.Temperature,
 		Condition:     weatherCodeToCondition(omResp.CurrentWeather.WeatherCode),
 		WindSpeed:     omResp.CurrentWeather.WindSpeed,
@@ -293,7 +389,7 @@ func (s *WeatherService) fetch(ctx context.Context) (*WeatherData, error) {
 				data.DewPoint = omResp.Hourly.DewPoint[i]
 			}
 			if i < len(omResp.Hourly.Visibility) {
-				data.Visibility = omResp.Hourly.Visibility[i] / 5280 // meters to miles
+				data.Visibility = omResp.Hourly.Visibility[i] / visibilityUnit
 			}
 			if i < len(omResp.Hourly.Pressure) {
 				data.Pressure = omResp.Hourly.Pressure[i]
