@@ -42,6 +42,10 @@ func (h *InviteHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "role must be admin, parent, or kid")
 		return
 	}
+	if req.Role == "admin" && user.Role != "admin" {
+		writeError(w, http.StatusForbidden, "only an admin can invite an admin")
+		return
+	}
 
 	tokenBytes := make([]byte, 32)
 	rand.Read(tokenBytes)
@@ -78,9 +82,9 @@ func (h *InviteHandler) List(w http.ResponseWriter, r *http.Request) {
 		`SELECT i.id, i.token, i.role, i.expires_at, i.created_at, m.name as created_by_name
 		FROM invite_links i
 		JOIN family_members m ON m.id = i.created_by
-		WHERE i.family_id = ? AND i.used_by IS NULL AND i.expires_at > ?
+		WHERE i.family_id = ? AND i.used_at IS NULL AND i.expires_at > ? AND (i.role != 'admin' OR ? = 'admin')
 		ORDER BY i.created_at DESC`,
-		user.FamilyID, time.Now(),
+		user.FamilyID, time.Now(), user.Role,
 	)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -116,8 +120,8 @@ func (h *InviteHandler) Revoke(w http.ResponseWriter, r *http.Request) {
 
 	id := chi.URLParam(r, "id")
 	_, err := h.db.Exec(
-		`DELETE FROM invite_links WHERE id = ? AND family_id = ? AND used_by IS NULL`,
-		id, user.FamilyID,
+		`DELETE FROM invite_links WHERE id = ? AND family_id = ? AND used_at IS NULL AND (role != 'admin' OR ? = 'admin')`,
+		id, user.FamilyID, user.Role,
 	)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -138,8 +142,8 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
-	if req.Token == "" || req.Name == "" || req.Username == "" || req.Password == "" {
-		writeError(w, http.StatusBadRequest, "token, name, username, and password are required")
+	if err := firstError(cleanTitle(&req.Name, "your name"), cleanTitle(&req.Username, "a username"), checkColor(&req.Color)); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if req.Color == "" {
@@ -149,7 +153,7 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 	var inviteID, role, familyID string
 	var expiresAt time.Time
 	err := h.db.QueryRow(
-		`SELECT id, role, family_id, expires_at FROM invite_links WHERE token = ? AND used_by IS NULL`,
+		`SELECT id, role, family_id, expires_at FROM invite_links WHERE token = ? AND used_at IS NULL`,
 		req.Token,
 	).Scan(&inviteID, &role, &familyID, &expiresAt)
 	if err != nil {
@@ -161,13 +165,15 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var existing int
-	h.db.QueryRow(`SELECT COUNT(*) FROM family_members WHERE username = ?`, req.Username).Scan(&existing)
-	if existing > 0 {
+	if usernameTaken(h.db, req.Username, "") {
 		writeError(w, http.StatusConflict, "username already in use")
 		return
 	}
 
+	if err := auth.CheckNewPassword(req.Password, role); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	passwordHash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to hash password")
@@ -183,23 +189,45 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
-	tx.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		memberID, req.Name, role, req.Color, familyID, req.Username, passwordHash)
-
-	if role == "kid" {
-		tx.Exec(`INSERT INTO sanders_cash_accounts (id, member_id, balance) VALUES (?, ?, 0)`,
-			uuid.New().String(), memberID)
+	// Claiming the invite first means two people cannot use it at once.
+	claimed, err := tx.Exec(`UPDATE invite_links SET used_at = ? WHERE id = ? AND used_by IS NULL AND used_at IS NULL`, time.Now(), inviteID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not accept the invite")
+		return
+	}
+	if n, _ := claimed.RowsAffected(); n == 0 {
+		writeError(w, http.StatusNotFound, "invite not found or already used")
+		return
+	}
+	if _, err := tx.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		memberID, req.Name, role, req.Color, familyID, req.Username, passwordHash); err != nil {
+		if db.IsDuplicate(err) {
+			writeError(w, http.StatusConflict, "username already in use")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "could not create the account")
+		return
 	}
 
-	tx.Exec(`UPDATE invite_links SET used_by = ?, used_at = ? WHERE id = ?`,
-		memberID, time.Now(), inviteID)
+	if role == "kid" {
+		if _, err := tx.Exec(`INSERT INTO sanders_cash_accounts (id, member_id, balance) VALUES (?, ?, 0)`,
+			uuid.New().String(), memberID); err != nil {
+			writeError(w, http.StatusInternalServerError, "could not create the cash account")
+			return
+		}
+	}
+
+	if _, err := tx.Exec(`UPDATE invite_links SET used_by = ? WHERE id = ?`, memberID, inviteID); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not accept the invite")
+		return
+	}
 
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	ensureVikunjaProject(r.Context(), h.db, h.vikunja, memberID, req.Name, role)
+	ensureTaskList(r.Context(), h.db, h.vikunja, memberID, req.Name, role)
 
 	token, err := auth.CreateSession(h.db, h.cfg.SessionSecret, memberID, "user")
 	if err != nil {
@@ -207,7 +235,7 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	setSessionCookie(w, r, token, 30*24*time.Hour)
+	auth.SetSessionCookie(w, r, token, "")
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"memberId": memberID,

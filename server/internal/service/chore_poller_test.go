@@ -49,7 +49,7 @@ func TestPoller_AwardsSandersCashOnCompletion(t *testing.T) {
 		{ID: 10, Title: "Make your bed", DoneAt: "2026-08-08T10:00:00Z", ProjectID: 100, Labels: []string{"template:tmpl1"}},
 	}
 
-	err := svc.Poll(context.Background())
+	_, err := svc.Poll(context.Background())
 	if err != nil {
 		t.Fatalf("Poll returned error: %v", err)
 	}
@@ -117,7 +117,8 @@ func TestPoller_DoesNotDeadlockWhenFetcherReadsDB(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- svc.Poll(context.Background())
+		_, err := svc.Poll(context.Background())
+		done <- err
 	}()
 
 	select {

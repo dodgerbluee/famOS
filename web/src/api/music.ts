@@ -12,6 +12,8 @@
 // here may name a command, a remote stream or a speaker the server has not
 // approved.
 
+import { musicErrorMessage, musicIsNotConfigured } from './musicErrors.ts';
+
 export const MUSIC_LIBRARY_PATH = '/api/music/library';
 export const MUSIC_NOW_PLAYING_PATH = '/api/music/now-playing';
 export const MUSIC_PLAY_PATH = '/api/music/play';
@@ -66,15 +68,6 @@ export const MUSIC_FAVORITES_LIMIT = 200;
  * this long; a drag posts it the moment the finger lifts.
  */
 export const MUSIC_VOLUME_COMMIT_MS = 400;
-
-/**
- * How old a saved library may be and still paint on an offline reload. The
- * collection changes rarely, so a day is generous but not forever.
- */
-export const MUSIC_PERSISTED_LIBRARY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-
-/** Where the last library for each request is kept between reloads. */
-export const MUSIC_LIBRARY_STORAGE_PREFIX = 'famos.music.library.';
 
 /**
  * One touch-target size for every music control. The literal class lives here
@@ -216,31 +209,6 @@ export function musicAlbumOverridePath(uri: string): string | null {
 export function musicAlbumListingKey(key: string): boolean {
   return key.startsWith(`${MUSIC_LIBRARY_PATH}?section=albums&`) || key === `${MUSIC_LIBRARY_PATH}?section=albums` ||
     key.startsWith(`${MUSIC_LIBRARY_PATH}?section=favorites&`) || key === `${MUSIC_LIBRARY_PATH}?section=favorites`;
-}
-
-function storedLibraryPrefix(familyId: string, connection: string) {
-  return `${MUSIC_LIBRARY_STORAGE_PREFIX}v2/${encodeURIComponent(familyId)}/${encodeURIComponent(connection)}/`;
-}
-
-export function readStoredMusicConnection(familyId: string): string {
-  try { return familyId ? window.localStorage.getItem(storedLibraryPrefix(familyId, '') + 'connection') ?? '' : ''; }
-  catch { return ''; }
-}
-
-export function writeStoredMusicConnection(familyId: string, connection: string): void {
-  try { if (familyId) window.localStorage.setItem(storedLibraryPrefix(familyId, '') + 'connection', connection); }
-  catch { /* Offline storage is optional. */ }
-}
-
-export function clearStoredAlbumListings(familyId: string, connection: string): void {
-  try {
-    const storage = window.localStorage;
-    const prefix = storedLibraryPrefix(familyId, connection);
-    for (let index = storage.length - 1; index >= 0; index--) {
-      const key = storage.key(index);
-      if (key?.startsWith(prefix) && musicAlbumListingKey(key.slice(prefix.length))) storage.removeItem(key);
-    }
-  } catch { /* Offline storage is optional. */ }
 }
 
 export function musicNowPlayingPath(playerId: string): string {
@@ -607,126 +575,4 @@ export function musicHasNextPage(
   const total = searching || section === 'favorites' ? null : view.totals[section] ?? null;
   if (total === null) return filled >= limit;
   return (page + 1) * limit < total;
-}
-
-interface StoredLibrary {
-  savedAt: number;
-  data: MusicLibraryResponse;
-}
-
-function isStoredLibraryItem(item: unknown): item is MusicLibraryItem {
-  const value = item as Partial<MusicLibraryItem> | null;
-  return value !== null && typeof value === 'object' && typeof value.uri === 'string' && value.uri !== '' && typeof value.name === 'string' && value.name !== '';
-}
-
-function isStoredPlayerRef(item: unknown): item is MusicPlayerRef {
-  const value = item as Partial<MusicPlayerRef> | null;
-  return value !== null && typeof value === 'object' && typeof value.id === 'string' && value.id !== '' && typeof value.name === 'string';
-}
-
-/**
- * Reads a saved library envelope. Anything malformed, hand-edited or older
- * than the reuse window is dropped rather than trusted.
- */
-export function parseStoredLibrary(
-  raw: string,
-  now: number = Date.now(),
-  maxAgeMs: number = MUSIC_PERSISTED_LIBRARY_MAX_AGE_MS,
-): MusicLibraryResponse | null {
-  let parsed: Partial<StoredLibrary> | null;
-  try {
-    parsed = JSON.parse(raw) as Partial<StoredLibrary> | null;
-  } catch {
-    return null;
-  }
-  if (!parsed || typeof parsed.savedAt !== 'number' || !Number.isFinite(parsed.savedAt)) return null;
-  const age = now - parsed.savedAt;
-  if (age < 0 || age > maxAgeMs) return null;
-  const data = parsed.data;
-  if (!data || !Array.isArray(data.playlists) || !Array.isArray(data.artists) || !Array.isArray(data.players)) return null;
-  // An envelope written by an older build holds no albums and no counts. Those
-  // are additions to the library rather than the library itself, so a saved
-  // copy without them still paints instead of being thrown away.
-  return {
-    playlists: data.playlists.filter(isStoredLibraryItem),
-    albums: Array.isArray(data.albums) ? data.albums.filter(isStoredLibraryItem) : [],
-    artists: data.artists.filter(isStoredLibraryItem),
-    players: data.players.filter(isStoredPlayerRef),
-    totals: parseStoredTotals(data.totals),
-    ...(data.albumsTruncated === true ? { albumsTruncated: true } : {}),
-  };
-}
-
-/**
- * The saved counts, with anything that is not a whole number left out. A count
- * that is missing or corrupt stays absent, which is how the page tells "the
- * server never counted this" from "this collection is empty".
- */
-function parseStoredTotals(value: unknown): MusicLibraryTotals | undefined {
-  const totals = value as Partial<MusicLibraryTotals> | null;
-  if (totals === null || typeof totals !== 'object') return undefined;
-  const stored: MusicLibraryTotals = {};
-  for (const kind of ['playlists', 'albums', 'artists'] as const) {
-    const total = totals[kind];
-    if (typeof total === 'number' && Number.isInteger(total) && total >= 0) stored[kind] = total;
-  }
-  return Object.keys(stored).length === 0 ? undefined : stored;
-}
-
-/** The last library this exact request returned, for an offline reload. */
-export function readStoredLibrary(key: string, familyId: string, connection: string): MusicLibraryResponse | null {
-  if (!familyId || !connection) return null;
-  try {
-    const raw = window.localStorage.getItem(storedLibraryPrefix(familyId, connection) + key);
-    return raw === null ? null : parseStoredLibrary(raw);
-  } catch {
-    return null;
-  }
-}
-
-export function writeStoredLibrary(key: string, data: MusicLibraryResponse, familyId: string, connection: string): void {
-  if (!familyId || !connection) return;
-  try {
-    const envelope: StoredLibrary = { savedAt: Date.now(), data };
-    window.localStorage.setItem(storedLibraryPrefix(familyId, connection) + key, JSON.stringify(envelope));
-  } catch {
-    // A private browser keeps the library for this page visit only.
-  }
-}
-
-/** The server's own messages, kept as constants so the page can explain them. */
-const MUSIC_ERROR_GUIDANCE: { readonly match: string; readonly message: string }[] = [
-  { match: 'music is not configured', message: 'Music is switched off for this household. An adult has to point FamOS at Music Assistant.' },
-  { match: 'music service unavailable', message: 'Music Assistant is not answering. Check that the server is running, then try again.' },
-  { match: 'music assistant unreachable', message: 'FamOS could not reach Music Assistant. Check that the server is running, then try again.' },
-  { match: 'no music player is configured', message: 'No speaker has been approved for music yet. Add the living-room player to the allowlist.' },
-  { match: 'that music player is not available', message: 'That speaker is not one of the household players, so it was not selected.' },
-  { match: 'music is not available for this session', message: 'This device is not allowed to control the household speakers.' },
-  { match: 'request must come from the app', message: 'The music request was not accepted. Reload FamOS and try again.' },
-  { match: 'uri must name a library playlist, album or artist', message: 'That item is not a library playlist, album or artist, so it cannot be played.' },
-  { match: 'volume must be between 0 and 100', message: 'Volume has to stay between 0 and 100.' },
-  { match: 'action must be play, pause, stop, next or previous', message: 'That playback action is not available.' },
-  { match: 'session expired', message: 'Your session expired. Sign in again to control the speakers.' },
-  { match: 'request timed out', message: 'Music Assistant took too long to answer. Try again.' },
-];
-
-/**
- * Turns a failed music request into something a family member can act on. The
- * server already strips upstream internals, and anything it does not recognise
- * is passed through rather than dressed up as a guess.
- */
-export function musicErrorMessage(error: unknown): string {
-  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  const key = raw.trim().toLowerCase();
-  if (!key) return 'Music is unavailable right now.';
-  for (const guidance of MUSIC_ERROR_GUIDANCE) {
-    if (key.includes(guidance.match)) return guidance.message;
-  }
-  return raw;
-}
-
-/** True when the household has no usable Music Assistant target at all. */
-export function musicIsNotConfigured(error: unknown): boolean {
-  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  return raw.trim().toLowerCase().includes('music is not configured');
 }

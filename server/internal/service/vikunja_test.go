@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/sandershome/server/internal/db"
 )
@@ -25,7 +28,7 @@ func setupVikunjaTest(t *testing.T, handler http.Handler) (*VikunjaService, *htt
 	database.Exec(`INSERT INTO app_settings (key, value) VALUES ('vikunja_url', ?)`, `"`+ts.URL+`"`)
 	database.Exec(`INSERT INTO app_settings (key, value) VALUES ('vikunja_api_key', ?)`, `"test-api-key"`)
 
-	svc := NewVikunjaService(database)
+	svc := NewVikunjaService(database, time.UTC)
 	t.Cleanup(func() {
 		ts.Close()
 		database.Close()
@@ -269,5 +272,50 @@ func TestUpdateChoreTaskSendsRepeatRuleAndReopensTask(t *testing.T) {
 	})
 	if err != nil || task.Done || !task.Recurring {
 		t.Fatalf("expected a reopened repeating task, got %+v, %v", task, err)
+	}
+}
+
+// pagedTasks serves 120 finished tasks, one a day, 50 to a page like a real server.
+func pagedTasks(pages *[]string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/tasks") {
+			w.Write([]byte("[]"))
+			return
+		}
+		*pages = append(*pages, r.URL.Query().Get("page"))
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		tasks := []map[string]any{}
+		for i := (page - 1) * 50; i < min(page*50, 120); i++ {
+			tasks = append(tasks, map[string]any{"id": i + 1, "title": "Task", "project_id": 42,
+				"done": strings.Contains(r.URL.RawQuery, "filter_done"), "done_at": time.Now().AddDate(0, 0, -3*i).Format(time.RFC3339)})
+		}
+		w.Header().Set("X-Pagination-Total-Pages", "3")
+		json.NewEncoder(w).Encode(tasks)
+	})
+}
+
+func TestTaskListsReadEveryPage(t *testing.T) {
+	var pages []string
+	svc, _ := setupVikunjaTest(t, pagedTasks(&pages))
+	tasks, err := svc.GetTasksForProject(context.Background(), 42)
+	if err != nil || len(tasks) != 120 {
+		t.Fatalf("project: %d tasks, err %v; want 120", len(tasks), err)
+	}
+	status, err := svc.GetTasks(context.Background())
+	if err != nil || status.Total != 120 {
+		t.Fatalf("summary: %+v, err %v; want 120 open", status, err)
+	}
+}
+
+func TestCompletedTasksStopAtTheOldestDayShown(t *testing.T) {
+	var pages []string
+	svc, _ := setupVikunjaTest(t, pagedTasks(&pages))
+	tasks, err := svc.GetCompletedTasks(context.Background(), 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Page one already reaches back 147 days, past the 100 that are kept.
+	if len(tasks) != 50 || len(pages) != 1 {
+		t.Fatalf("%d tasks from pages %v; want 50 from one page", len(tasks), pages)
 	}
 }

@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -14,16 +16,18 @@ import (
 type SeerrService struct {
 	db     *db.DB
 	client *http.Client
-	cache  *TTLCache[*SeerrStatus]
+	cache  StatusCache[*SeerrStatus]
 }
 
 func NewSeerrService(database *db.DB) *SeerrService {
 	return &SeerrService{
 		db:     database,
 		client: &http.Client{Timeout: 10 * time.Second},
-		cache:  NewTTLCache[*SeerrStatus](20 * time.Second),
 	}
 }
+
+// ErrNoSeerr means there is no media server to ask.
+var ErrNoSeerr = errors.New("media requests are not set up")
 
 type SeerrConfig struct {
 	URL    string
@@ -33,14 +37,14 @@ type SeerrConfig struct {
 func (s *SeerrService) getConfig() (*SeerrConfig, error) {
 	var url, apiKey string
 	err := s.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'seerr_url'`).Scan(&url)
-	if err != nil || strings.TrimSpace(url) == "" {
-		return nil, fmt.Errorf("seerr URL not configured — add it in Settings")
+	if err != nil || cleanSetting(url) == "" {
+		return nil, ErrNoSeerr
 	}
 	s.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'seerr_api_key'`).Scan(&apiKey)
 
 	return &SeerrConfig{
-		URL:    strings.Trim(strings.TrimSpace(url), `"`),
-		APIKey: strings.Trim(strings.TrimSpace(apiKey), `"`),
+		URL:    cleanSetting(url),
+		APIKey: cleanSetting(apiKey),
 	}, nil
 }
 
@@ -77,15 +81,14 @@ type SeerrStatus struct {
 }
 
 func (s *SeerrService) GetRequests(ctx context.Context) (*SeerrStatus, error) {
-	if cached, ok := s.cache.Get(); ok {
-		return cached, nil
-	}
-
 	cfg, err := s.getConfig()
 	if err != nil {
 		return nil, err
 	}
+	return s.cache.Get(ctx, cfg.URL+" "+cfg.APIKey, func(ctx context.Context) (*SeerrStatus, error) { return s.fetch(ctx, cfg) })
+}
 
+func (s *SeerrService) fetch(ctx context.Context, cfg *SeerrConfig) (*SeerrStatus, error) {
 	total, approvedCount, err := s.fetchRequestCounts(ctx, cfg)
 	if err != nil {
 		// Older or restricted integrations can still provide the existing breakdown.
@@ -121,7 +124,6 @@ func (s *SeerrService) GetRequests(ctx context.Context) (*SeerrStatus, error) {
 		Approved:     approvedCount,
 		PendingItems: items,
 	}
-	s.cache.Set(status)
 	return status, nil
 }
 
@@ -174,7 +176,8 @@ func (s *SeerrService) fetchRequests(ctx context.Context, cfg *SeerrConfig, filt
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("seerr unreachable: %w", err)
+		log.Printf("seerr: %v", err)
+		return nil, fmt.Errorf("Seerr is not answering")
 	}
 	defer resp.Body.Close()
 

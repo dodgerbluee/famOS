@@ -114,7 +114,7 @@ func TestMusicAlbumOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	replacement := newMusicAssistantFixture(t)
-	if _, err := svc.UpdateServer(server.ID, musicFamilyID, "", replacement.server.URL, "", false, false); err != nil {
+	if _, err := svc.UpdateServer(server.ID, musicFamilyID, "", replacement.server.URL, "another-token", false, false); err != nil {
 		t.Fatal(err)
 	}
 	put("parent", musicAppOrigin, map[string]any{"serverId": serverID, "hidden": true}, http.StatusConflict)

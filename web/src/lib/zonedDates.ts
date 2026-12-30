@@ -1,0 +1,134 @@
+import { firstWeekday } from './display.ts';
+import { formatter } from './formatter.ts';
+
+type DateLike = Date | string | number;
+
+const dateKeys = new Map<string, string>();
+
+/** The calendar day of a moment. Times that arrive as text are remembered, because every view asks again for each event and day. */
+export function getDateKey(value: DateLike, timezone: string): string {
+  if (typeof value !== 'string') return dateKeyOf(value, timezone);
+  const id = `${timezone}|${value}`;
+  let key = dateKeys.get(id);
+  if (key === undefined) {
+    key = dateKeyOf(value, timezone);
+    if (dateKeys.size > 5_000) dateKeys.clear();
+    dateKeys.set(id, key);
+  }
+  return key;
+}
+
+function dateKeyOf(value: DateLike, timezone: string) {
+  const parts = formatter('en-CA', timezone, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(toDate(value));
+
+  const year = parts.find((part) => part.type === 'year')?.value ?? '0000';
+  const month = parts.find((part) => part.type === 'month')?.value ?? '01';
+  const day = parts.find((part) => part.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}
+
+export function getHour(value: DateLike, timezone: string) {
+  const parts = formatter('en-US', timezone, {
+    hour: 'numeric',
+    hour12: false,
+  }).formatToParts(toDate(value));
+
+  return Number(parts.find((part) => part.type === 'hour')?.value ?? '0');
+}
+
+export function getDateParts(value: DateLike, timezone: string) {
+  const parts = formatter('en-US', timezone, {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+  }).formatToParts(toDate(value));
+
+  return {
+    year: Number(parts.find((part) => part.type === 'year')?.value ?? '0'),
+    month: Number(parts.find((part) => part.type === 'month')?.value ?? '1'),
+    day: Number(parts.find((part) => part.type === 'day')?.value ?? '1'),
+  };
+}
+
+export function todayInTimezone(timezone: string) {
+  return fromDateKey(getDateKey(new Date(), timezone), timezone);
+}
+
+export function fromDateKey(dateKey: string, timezone: string, hour = 12) {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return makeZonedDate(year, month, day, timezone, hour);
+}
+
+export function addDaysInTimezone(value: DateLike, days: number, timezone: string) {
+  const { year, month, day } = getDateParts(value, timezone);
+  const shifted = new Date(Date.UTC(year, month - 1, day + days, 12));
+  return fromDateKey(getDateKey(shifted, 'UTC'), timezone);
+}
+
+export function addMonthsInTimezone(value: DateLike, months: number, timezone: string) {
+  const { year, month, day } = getDateParts(value, timezone);
+  const shifted = new Date(Date.UTC(year, month - 1 + months, day, 12));
+  return fromDateKey(getDateKey(shifted, 'UTC'), timezone);
+}
+
+export function startOfDayInTimezone(value: DateLike, timezone: string) {
+  const { year, month, day } = getDateParts(value, timezone);
+  return makeZonedDate(year, month, day, timezone, 0, 0, 0, 0);
+}
+
+export function endOfDayInTimezone(value: DateLike, timezone: string) {
+  const { year, month, day } = getDateParts(value, timezone);
+  return makeZonedDate(year, month, day, timezone, 23, 59, 59, 999);
+}
+
+export function startOfWeekInTimezone(value: DateLike, timezone: string) {
+  const weekday = (getWeekdayIndex(value, timezone) - firstWeekday() + 7) % 7;
+  return startOfDayInTimezone(addDaysInTimezone(value, -weekday, timezone), timezone);
+}
+
+export function endOfWeekInTimezone(value: DateLike, timezone: string) {
+  return endOfDayInTimezone(addDaysInTimezone(startOfWeekInTimezone(value, timezone), 6, timezone), timezone);
+}
+
+export function startOfMonthInTimezone(value: DateLike, timezone: string) {
+  const { year, month } = getDateParts(value, timezone);
+  return makeZonedDate(year, month, 1, timezone, 0, 0, 0, 0);
+}
+
+export function endOfMonthInTimezone(value: DateLike, timezone: string) {
+  const nextMonthStart = startOfMonthInTimezone(addMonthsInTimezone(value, 1, timezone), timezone);
+  return new Date(nextMonthStart.getTime() - 1);
+}
+
+export function makeZonedDate(year: number, month: number, day: number, timezone: string, hour = 12, minute = 0, second = 0, millisecond = 0) {
+  const utcGuess = Date.UTC(year, month - 1, day, hour, minute, second, millisecond);
+  const offsetMinutes = getTimeZoneOffsetMinutes(new Date(utcGuess), timezone);
+  return new Date(utcGuess - offsetMinutes * 60_000);
+}
+
+function getWeekdayIndex(value: DateLike, timezone: string) {
+  const weekday = formatter('en-US', timezone, { weekday: 'short' }).format(toDate(value));
+  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  return Math.max(0, days.indexOf(weekday));
+}
+
+function getTimeZoneOffsetMinutes(value: Date, timezone: string) {
+  const parts = formatter('en-US', timezone, {
+    timeZoneName: 'shortOffset',
+  }).formatToParts(value);
+  const offset = parts.find((part) => part.type === 'timeZoneName')?.value ?? 'GMT+0';
+  const match = offset.match(/^GMT([+-])(\d{1,2})(?::?(\d{2}))?$/);
+  if (!match) return 0;
+  const sign = match[1] === '-' ? -1 : 1;
+  const hours = Number(match[2]);
+  const minutes = Number(match[3] ?? '0');
+  return sign * (hours * 60 + minutes);
+}
+
+function toDate(value: DateLike) {
+  return value instanceof Date ? value : new Date(value);
+}

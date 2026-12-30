@@ -49,6 +49,7 @@ func TestSmartAccessAndConnection(t *testing.T) {
 		}
 	}
 	admin := session("admin", "user")
+	adminFamily := lastFamily
 	id := uuid.NewString()
 	if _, err := database.Exec("INSERT INTO family_members(id,family_id,name,role,color,username) VALUES(?,?,'Screen','kiosk','#888',?)", id, lastFamily, id); err != nil {
 		t.Fatal(err)
@@ -221,7 +222,35 @@ func TestSmartAccessAndConnection(t *testing.T) {
 	request(kiosk, "POST", "volume", volume, 200)
 	request(kiosk, "POST", "control", play, 200)
 	request(kiosk, "GET", camera, "", 200)
+	// A person with permission is a guest too, but the choice for wall screens
+	// does not apply to them.
+	parentID := uuid.NewString()
+	if _, err := database.Exec("INSERT INTO family_members(id,family_id,name,role,color,username) VALUES(?,?,'Dad','parent','#888',?)", parentID, adminFamily, parentID); err != nil {
+		t.Fatal(err)
+	}
+	parent, err := auth.CreateSession(database, "test-secret", parentID, "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	may := func(permission string) {
+		t.Helper()
+		if _, err := database.Exec("INSERT INTO permission_overrides(id,member_id,permission,allowed) VALUES(?,?,?,TRUE)", uuid.NewString(), parentID, permission); err != nil {
+			t.Fatal(err)
+		}
+	}
+	request(parent, "GET", "dashboard", "", 403)
+	may("smart.view")
+	if !strings.Contains(request(parent, "GET", "dashboard", "", 200), `"mode":"view"`) {
+		t.Fatal("a person who may only look was offered the switches")
+	}
+	request(parent, "GET", "settings", "", 403)
+	request(parent, "POST", "control", off, 403)
+	may("smart.control")
+	request(parent, "POST", "control", off, 200)
+	request(parent, "PUT", "bindings", "{}", 403)
+
 	request(admin, "PUT", "access", `{"mode":"view"}`, 200)
+	request(parent, "POST", "control", off, 200)
 	request(kiosk, "POST", "volume", volume, 403)
 	request(kiosk, "GET", camera, "", 200)
 	request(kiosk, "POST", "control", play, 403)

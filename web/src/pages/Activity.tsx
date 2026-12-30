@@ -2,16 +2,17 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Select } from '../components/ui/Select';
 import { Dialog } from '../components/ui/Dialog';
-import { useActivity } from '../components/chores/RecentActivity';
+import { useActivity } from '../hooks/useActivity';
 import { addDaysInTimezone, formatDate, getDateKey, todayInTimezone, useTimezone } from '../lib/timezone';
 
 type Kind = 'chore' | 'task';
 
-function statusClass(total: number, completed: number) {
-  if (total === 0) return 'bg-white/[0.045] border-white/[0.035]';
-  if (completed >= total) return 'bg-emerald-500 border-emerald-300/40';
-  if (completed > 0) return 'bg-amber-400 border-amber-200/40';
-  return 'bg-rose-500 border-rose-300/40';
+function statusClass(total: number, completed: number, today: boolean) {
+  if (total === 0) return 'text-ink-muted bg-white/[0.045] border-white/[0.035]';
+  if (completed >= total) return 'text-canvas bg-emerald-500 border-emerald-300/40';
+  if (completed > 0) return 'text-canvas bg-amber-400 border-amber-200/40';
+  if (today) return 'text-ink bg-white/[0.12] border-brand-soft/70';
+  return 'text-canvas bg-rose-500 border-rose-300/40';
 }
 
 export function Activity({ kind }: { kind: Kind }) {
@@ -20,6 +21,7 @@ export function Activity({ kind }: { kind: Kind }) {
   const [period, setPeriod] = useState(0);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(() => getDateKey(new Date(), timezone));
+  const today = getDateKey(new Date(), timezone);
   const { data = [], error } = useActivity(kind);
   const chores = kind === 'chore';
 
@@ -66,23 +68,25 @@ export function Activity({ kind }: { kind: Kind }) {
 
       <section className="rounded-card border border-border-subtle bg-panel p-2.5 sm:p-3">
         <div className="mb-2 flex items-center justify-between gap-1">
-          <button type="button" aria-label="Older activity" disabled={period === 2} onClick={() => setPeriod(period + 1)} className="grid size-9 place-items-center rounded-control border border-border-subtle text-lg text-ink disabled:opacity-35">‹</button>
+          <button type="button" aria-label="Older activity" disabled={period === 2} onClick={() => setPeriod(period + 1)} className="grid size-11 place-items-center rounded-control border border-border-subtle text-lg text-ink disabled:opacity-35">‹</button>
           <h2 className="text-center text-sm font-semibold text-ink">{period ? `${formatDate(`${dates[0]}T12:00:00Z`, 'UTC', { month: 'short', day: 'numeric' })} – ${formatDate(`${dates[27]}T12:00:00Z`, 'UTC', { month: 'short', day: 'numeric' })}` : 'Last 4 weeks'}</h2>
-          <button type="button" aria-label="Newer activity" disabled={period === 0} onClick={() => setPeriod(period - 1)} className="grid size-9 place-items-center rounded-control border border-border-subtle text-lg text-ink disabled:opacity-35">›</button>
+          <button type="button" aria-label="Newer activity" disabled={period === 0} onClick={() => setPeriod(period - 1)} className="grid size-11 place-items-center rounded-control border border-border-subtle text-lg text-ink disabled:opacity-35">›</button>
         </div>
         {error ? <p className="p-3 text-center text-sm text-negative">Could not load activity.</p> : (
           <div className="grid grid-cols-7 gap-1" aria-label={`${kind} completion calendar`}>
+            {dates.slice(0, 7).map(dateKey => <span key={dateKey} aria-hidden="true" className="text-center text-xs font-medium text-ink-muted">{formatDate(`${dateKey}T12:00:00Z`, 'UTC', { weekday: 'short' })}</span>)}
             {dates.map(dateKey => {
               const count = totals.get(dateKey) ?? { total: 0, completed: 0 };
-              const label = `${dateKey}: ${count.completed} of ${count.total} complete`;
-              return <button key={dateKey} type="button" title={label} aria-label={label} aria-pressed={selectedDay === dateKey} onClick={() => setSelectedDate(dateKey)} className={`grid min-h-7 place-items-center rounded-md border text-xs font-semibold text-canvas focus:outline-none focus:ring-2 focus:ring-brand aria-pressed:ring-2 aria-pressed:ring-brand-soft sm:min-h-9 ${statusClass(count.total, count.completed)} ${!count.total ? 'text-ink-muted' : ''}`}>{Number(dateKey.slice(-2))}</button>;
+              const label = `${Number(dateKey.slice(-2))}, ${formatDate(`${dateKey}T12:00:00Z`, 'UTC', { weekday: 'long', month: 'long' })}: ${count.completed} of ${count.total} complete`;
+              return <button key={dateKey} type="button" title={label} aria-label={label} aria-pressed={selectedDay === dateKey} onClick={() => setSelectedDate(dateKey)} className={`grid min-h-11 place-items-center rounded-md border text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-brand aria-pressed:ring-2 aria-pressed:ring-brand-soft ${statusClass(count.total, count.completed, dateKey === today)}`}>{Number(dateKey.slice(-2))}</button>;
             })}
           </div>
         )}
-        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[0.69rem] text-ink-muted">
+        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-2xs text-ink-muted">
           <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm bg-emerald-500" />All done</span>
           <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm bg-amber-400" />Some</span>
-          <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm bg-rose-500" />Missing</span>
+          <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm bg-rose-500" />Missed</span>
+          <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm border border-brand-soft/70 bg-white/[0.12]" />Today, not started</span>
         </div>
       </section>
 
@@ -91,7 +95,7 @@ export function Activity({ kind }: { kind: Kind }) {
           <h2 className="text-sm font-semibold text-ink">{formatDate(`${selectedDay}T12:00:00Z`, 'UTC', { weekday: 'short', month: 'short', day: 'numeric' })}</h2>
           <p className="text-xs text-ink-muted">{selectedTotal ? `${selectedCompleted} of ${selectedTotal} complete` : 'Nothing recorded'}</p>
         </div>
-        {selectedRows.length > 0 && <button type="button" onClick={() => setDetailsOpen(true)} className="min-h-9 rounded-control border border-border px-3 text-xs font-semibold text-brand-soft">Day details</button>}
+        {selectedRows.length > 0 && <button type="button" onClick={() => setDetailsOpen(true)} className="min-h-11 rounded-control border border-border px-3 text-xs font-semibold text-brand-soft">Day details</button>}
       </section>
 
       {detailsOpen && (

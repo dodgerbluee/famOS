@@ -2,6 +2,7 @@ package api
 
 import (
 	"database/sql"
+	"github.com/sandershome/server/internal/service"
 	"net/http"
 	"net/url"
 	"strings"
@@ -39,17 +40,17 @@ type oauthProviderRow struct {
 
 func shapeProvider(row oauthProviderRow) map[string]any {
 	return map[string]any{
-		"id":             row.ID,
-		"name":           row.Name,
-		"displayName":    row.DisplayName,
-		"providerType":   row.ProviderType,
-		"clientId":       row.ClientID,
-		"issuerUrl":      row.IssuerURL,
-		"scopes":         row.Scopes,
-		"autoRegister":   row.AutoRegister,
-		"enabled":        row.Enabled,
-		"createdAt":      row.CreatedAt,
-		"updatedAt":      row.UpdatedAt,
+		"id":              row.ID,
+		"name":            row.Name,
+		"displayName":     row.DisplayName,
+		"providerType":    row.ProviderType,
+		"clientId":        row.ClientID,
+		"issuerUrl":       row.IssuerURL,
+		"scopes":          row.Scopes,
+		"autoRegister":    row.AutoRegister,
+		"enabled":         row.Enabled,
+		"createdAt":       row.CreatedAt,
+		"updatedAt":       row.UpdatedAt,
 		"hasClientSecret": row.ClientSecret != "",
 	}
 }
@@ -126,7 +127,7 @@ func (h *OAuthAdminHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	autoRegister := true
+	autoRegister := false
 	if req.AutoRegister != nil {
 		autoRegister = *req.AutoRegister
 	}
@@ -208,6 +209,12 @@ func (h *OAuthAdminHandler) Update(w http.ResponseWriter, r *http.Request) {
 		issuerURL = strings.TrimSpace(*req.IssuerURL)
 		if _, err := url.ParseRequestURI(issuerURL); err != nil {
 			writeError(w, http.StatusBadRequest, "issuerUrl must be a valid URL")
+			return
+		}
+	}
+	if clientSecret == existing.ClientSecret && (req.ClientSecret == nil || *req.ClientSecret == "") {
+		if err := service.CheckKeptKey(clientSecret, existing.IssuerURL, issuerURL); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}

@@ -22,43 +22,47 @@ export function Cameras() {
     setSelectedCamera(camera);
   };
 
-  useEffect(() => {
-    const cameraName = searchParams.get('camera');
-    if (!cameraName) {
-      return;
+  // An alert opens one camera through the address, which then goes back to normal.
+  const requested = searchParams.get('camera');
+  const [opened, setOpened] = useState<string | null>(null);
+  if (requested !== opened) {
+    setOpened(requested);
+    if (requested) {
+      setView('grid');
+      setSelectedCamera({
+        name: requested,
+        snapshotUrl: `/api/cameras/${requested}/snapshot`,
+        streamUrl: `/api/cameras/${requested}/stream`,
+      });
     }
-
-    setView('grid');
-    setSelectedCamera({
-      name: cameraName,
-      snapshotUrl: `/api/cameras/${cameraName}/snapshot`,
-      streamUrl: `/api/cameras/${cameraName}/stream`,
-    });
+  }
+  useEffect(() => {
+    if (!requested) return;
     setSearchParams((params) => {
       const next = new URLSearchParams(params);
       next.delete('camera');
       return next;
     }, { replace: true });
-  }, [searchParams, setSearchParams]);
+  }, [requested, setSearchParams]);
 
   return (
     <div className="space-y-4 p-[var(--page-gutter)]">
       <div className="horizon-page-header flex items-center justify-between gap-3 flex-wrap">
-        <h1 className="text-2xl font-bold text-text-bright">Cameras</h1>
+        <h1 className="text-2xl font-bold text-ink">Cameras</h1>
         <div className="flex items-center gap-3">
           <a
             href="/api/cameras/frigate/open"
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-[44px] items-center rounded-xl bg-surface-light px-4 py-2 text-sm font-medium text-text-bright"
+            className="inline-flex min-h-[44px] items-center rounded-xl bg-panel-raised px-4 py-2 text-sm font-medium text-ink"
           >
             Open Frigate
           </a>
-          <div className="flex bg-surface-light rounded-xl overflow-hidden">
+          <div className="flex bg-panel-raised rounded-xl overflow-hidden">
             <button
               onClick={() => setView('grid')}
               className={`px-4 py-2 text-sm font-medium min-h-[44px] transition-colors ${
-                view === 'grid' ? 'bg-primary text-white' : 'text-text-dim'
+                view === 'grid' ? 'bg-brand-strong text-white' : 'text-ink-muted'
               }`}
             >
               Live
@@ -66,7 +70,7 @@ export function Cameras() {
             <button
               onClick={() => setView('timeline')}
               className={`px-4 py-2 text-sm font-medium min-h-[44px] transition-colors ${
-                view === 'timeline' ? 'bg-primary text-white' : 'text-text-dim'
+                view === 'timeline' ? 'bg-brand-strong text-white' : 'text-ink-muted'
               }`}
             >
               Events
@@ -86,8 +90,8 @@ export function Cameras() {
             onToggleScreensaverLock={() => setScreensaverLocked((locked) => !locked)}
           />
         ) : (
-          <div className="bg-surface rounded-2xl p-4">
-            <h2 className="text-lg font-semibold text-text-bright mb-3">Recent Events</h2>
+          <div className="bg-panel rounded-2xl p-4">
+            <h2 className="text-lg font-semibold text-ink mb-3">Recent Events</h2>
             <EventTimeline limit={30} />
           </div>
         )}

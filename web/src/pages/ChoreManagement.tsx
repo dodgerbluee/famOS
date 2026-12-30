@@ -1,3 +1,4 @@
+import { askConfirm } from '../lib/confirm';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, type ChoreTemplate, type FamilyMember } from '../api/client';
@@ -7,7 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useCurrencyName } from '../hooks/useCurrencyName';
 import { invalidateQueriesWithPrefix, useQuery } from '../lib/query';
 import { addDaysInTimezone, formatDate, fromDateKey, getDateKey, useTimezone } from '../lib/timezone';
-import { ChoreForm } from './Chores';
+import { ChoreForm } from '../components/chores/ChoreForm';
 
 interface Assignment {
   memberId: string;
@@ -85,7 +86,7 @@ export function ChoreManagement() {
   };
 
   const removeChore = async () => {
-    if (!chore || !window.confirm(`Remove ${chore.title} from the active chores list?`)) return;
+    if (!chore || !(await askConfirm(`Remove ${chore.title} from the active chores list?`, 'Remove'))) return;
     try {
       await api.delete(`/api/chore-templates/${encodeURIComponent(chore.id)}`);
       refresh();
@@ -95,7 +96,7 @@ export function ChoreManagement() {
   };
 
   return (
-    <main className="mx-auto max-w-5xl space-y-4 px-[var(--page-gutter)] py-4">
+    <div className="mx-auto max-w-5xl space-y-4 px-[var(--page-gutter)] py-4">
       <header>
         <Link to="/chores" className="inline-flex min-h-8 items-center text-sm font-medium text-brand-soft">← Chores</Link>
         <h1 className="text-2xl font-bold text-ink">Manage chores</h1>
@@ -103,7 +104,7 @@ export function ChoreManagement() {
       {!canManage ? <p className="text-ink-muted">You need permission to manage chores.</p> : <>
         {catalog.loading && <p role="status" className="text-ink-muted">Loading chores…</p>}
         {catalog.error && <p role="alert" className="text-negative">Could not load the chore list.</p>}
-        {failures && failures.length > 0 && <p role="status" className="rounded-control border border-border-subtle bg-panel p-3 text-sm text-ink-muted">Vikunja project unavailable for {failures.join(', ')}. Saved check-offs are shown where Horizon has a task link.</p>}
+        {failures && failures.length > 0 && <p role="status" className="rounded-control border border-border-subtle bg-panel p-3 text-sm text-ink-muted">Could not reach the list of {failures.join(', ')}. Saved check-offs are still shown.</p>}
         {chores.length > 0 && (
           <label className="flex flex-col gap-1 text-sm font-medium text-ink-muted sm:max-w-lg">
             Chore
@@ -123,20 +124,18 @@ export function ChoreManagement() {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2 className="text-lg font-semibold text-ink">{chore.icon} {chore.title}</h2>
-                <p className="text-sm text-ink-muted">{chore.active ? 'Active' : 'Archived'} · Configured frequency {frequencyLabels[chore.recurrence] || chore.recurrence}</p>
+                <p className="text-sm text-ink-muted">{chore.active ? 'Active' : 'Archived'} · {frequencyLabels[chore.recurrence] || chore.recurrence}</p>
               </div>
               {chore.active && <button type="button" className={control} onClick={() => { setActionError(''); setEditing(true); }}>{needsRepair ? 'Review and repair' : 'Edit chore'}</button>}
             </div>
-            {needsRepair && <p className="rounded-control border border-border-subtle bg-panel-raised p-3 text-sm text-ink">Some assignments need attention. Review and save the chore to sync its frequency and recreate missing task links for the selected children.</p>}
+            {needsRepair && <p className="rounded-control border border-border-subtle bg-panel-raised p-3 text-sm text-ink">Some assignments need attention. Review and save the chore to sync its frequency and put back what is missing for the selected kids.</p>}
             <ul className="divide-y divide-border-subtle">
               {chore.assignments.map(assignment => <li key={`${assignment.memberId}-${assignment.taskId}`} className="py-2 text-sm">
                 <p className="font-medium text-ink">{assignment.memberName} <span className="font-normal text-ink-muted">· {assignment.state}</span></p>
                 <p className="text-ink-muted">
                   {[
-                    assignment.schedule && `Vikunja frequency ${assignment.schedule}`,
-                    assignment.nextDue && `Vikunja date ${formatDate(assignment.nextDue, timezone, dateOptions)}`,
-                    assignment.projectId && `Project #${assignment.projectId}`,
-                    assignment.taskId && `Task #${assignment.taskId}`,
+                    assignment.schedule && `Repeats: ${assignment.schedule}`,
+                    assignment.nextDue && `Next: ${formatDate(assignment.nextDue, timezone, dateOptions)}`,
                   ].filter(Boolean).join(' · ')}
                 </p>
                 {assignment.scheduleMismatch && <p className="text-sm font-medium text-negative">Schedule needs repair</p>}
@@ -160,7 +159,7 @@ export function ChoreManagement() {
             </div>
             <p className="text-sm text-ink-muted">Past dates come from saved check-offs and the current schedule. A missing check-off can mean the chore was skipped or that no record is available.</p>
             {detail.data?.entries.length ? (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto" role="region" aria-label="Chore history" tabIndex={0}>
                 <table className="w-full text-left text-sm">
                   <thead className="text-ink-muted"><tr className="border-b border-border-subtle">
                     <th scope="col" className="px-2 py-2">Chore date</th>
@@ -183,7 +182,7 @@ export function ChoreManagement() {
             ) : <p className="text-sm text-ink-muted">No recorded or scheduled occurrences in this date range.</p>}
           </section>
         </>}
-        {editing && chore && <Dialog title="Edit chore" onClose={() => setEditing(false)}>
+        {editing && chore && <Dialog keepsTyping title="Edit chore" onClose={() => setEditing(false)}>
           {actionError && <p role="alert" className="mb-3 text-sm text-negative">{actionError}</p>}
           <ChoreForm
             kids={members.filter(member => member.role === 'kid' && member.choresEnabled !== false)}
@@ -196,6 +195,6 @@ export function ChoreManagement() {
           />
         </Dialog>}
       </>}
-    </main>
+    </div>
   );
 }

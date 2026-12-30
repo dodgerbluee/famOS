@@ -1,3 +1,4 @@
+import { Dialog } from '../ui/Dialog';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 const PREVIEW_SIZE = 300;
@@ -208,13 +209,8 @@ function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading, erro
   };
 
   return (
-    <div className="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-label="Adjust photo" aria-modal="true" className="bg-surface rounded-2xl w-full max-w-sm max-h-full overflow-y-auto p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-text-bright">Adjust Photo</h3>
-          <button type="button" onClick={onClose} disabled={uploading} aria-label="Close photo editor" className="text-text-dim text-2xl leading-none min-w-[44px] min-h-[44px] flex items-center justify-center">×</button>
-        </div>
-
+    <Dialog title="Adjust photo" onClose={() => { if (!uploading) onClose(); }}>
+      <div className="space-y-4">
         <div
           ref={containerRef}
           className="relative mx-auto aspect-square max-w-full touch-none select-none overflow-hidden rounded-xl bg-black/30"
@@ -246,8 +242,8 @@ function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading, erro
 
         <div>
           <div className="flex items-center justify-between mb-1">
-            <label htmlFor={zoomId} className="text-sm text-text-dim font-medium">Zoom</label>
-            <span className="text-sm text-primary font-semibold">{Math.round(zoom * 100)}%</span>
+            <label htmlFor={zoomId} className="text-sm text-ink-muted font-medium">Zoom</label>
+            <span className="text-sm text-brand font-semibold">{Math.round(zoom * 100)}%</span>
           </div>
           <input
             type="range"
@@ -260,9 +256,9 @@ function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading, erro
               const value = event.target.valueAsNumber;
               adjustZoom(() => value);
             }}
-            className="w-full accent-primary"
+            className="w-full accent-brand"
           />
-          <p className="text-text-dim text-xs mt-1">Drag to reposition. Scroll or slide to zoom.</p>
+          <p className="text-ink-muted text-xs mt-1">Drag to reposition. Scroll or slide to zoom.</p>
         </div>
 
         {error && <p role="alert" className="text-sm text-negative">{error}</p>}
@@ -271,15 +267,15 @@ function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading, erro
             type="button"
             onClick={handleSave}
             disabled={uploading}
-            className="flex-1 bg-accent-green text-bg font-bold py-3 rounded-xl min-h-[48px] disabled:opacity-50"
+            className="flex-1 bg-positive text-canvas font-bold py-3 rounded-xl min-h-[48px] disabled:opacity-50"
           >
             {uploading ? 'Uploading...' : 'Save Avatar'}
           </button>
-          <button type="button" onClick={onClose} disabled={uploading} className="px-4 py-3 rounded-xl text-text-dim font-medium min-h-[48px]">
+          <button type="button" onClick={onClose} disabled={uploading} className="px-4 py-3 rounded-xl text-ink-muted font-medium min-h-[48px]">
             Cancel
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

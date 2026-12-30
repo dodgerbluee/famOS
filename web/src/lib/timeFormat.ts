@@ -1,22 +1,28 @@
+import { display } from './display.ts';
+import { formatter } from './formatter.ts';
+
 type DateLike = Date | string | number;
+
+// Callers that ask for hour12 or hourCycle themselves are filling a form field.
+function clockOptions(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormatOptions {
+  if (options.hour12 !== undefined || options.hourCycle !== undefined) return {};
+  return display().clock === '24' ? { hourCycle: 'h23' } : { hour12: true };
+}
 
 export function formatDate(value: DateLike, timezone: string, options: Intl.DateTimeFormatOptions) {
   const hourRequested = options.hour != null || options.timeStyle != null;
-  const hour12 = hourRequested && options.hour12 === undefined && options.hourCycle === undefined;
-  return new Intl.DateTimeFormat('en-US', {
-    ...(hour12 ? { hour12: true } : {}),
+  return formatter('en-US', timezone, {
+    ...(hourRequested ? clockOptions(options) : {}),
     ...options,
-    timeZone: timezone,
   }).format(toDate(value));
 }
 
 export function formatTime(value: DateLike, timezone: string, options: Intl.DateTimeFormatOptions = {}) {
-  return new Intl.DateTimeFormat('en-US', {
+  return formatter('en-US', timezone, {
     hour: 'numeric',
     minute: '2-digit',
-    hour12: true,
+    ...clockOptions(options),
     ...options,
-    timeZone: timezone,
   }).format(toDate(value));
 }
 

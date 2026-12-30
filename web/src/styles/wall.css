@@ -1,0 +1,32 @@
+/* Read from across a room: nothing on Home may be smaller than about 16px. */
+@media (min-width: 100rem) and (min-height: 50rem) {
+  .fixed-horizon-home :is(.dashboard-eyebrow, .horizon-event small, .horizon-event time, .horizon-week-date, .horizon-week-event, .horizon-week-day time,
+    .horizon-week-day > i, .horizon-week-day > small, .horizon-person b, .horizon-person small, .horizon-person-avatar, .horizon-inline-empty,
+    .horizon-timer b, .horizon-timer small, .horizon-timer-actions button, .horizon-timer-collapsed small, .horizon-empty-timers p, .horizon-empty-state p,
+    .horizon-weather-details, .horizon-weather-now p, .horizon-hourly small, .horizon-hourly span, .horizon-hourly b,
+    .fixed-horizon-heading :is(button, a), .fixed-horizon-cash > span, .fixed-horizon-cash strong, .fixed-horizon-empty-copy, .horizon-period-nav button) { font-size: 1rem; }
+  .fixed-horizon-home :is(.horizon-event b, .horizon-week-event span, .horizon-person b, .horizon-empty-state b, .horizon-empty-timers b, .horizon-timer-collapsed b, .fixed-horizon-cash > span) { font-size: 1.125rem; }
+  .fixed-horizon-top .briefing-summary :is(p, span, .dashboard-eyebrow, .text-ink, .text-ink-muted) { font-size: 1.125rem; }
+  .fixed-horizon-lower :is(.horizon-countdowns, a.horizon-empty-state) :is(p, small, span, time) { font-size: max(1rem, 1em); }
+  .fixed-horizon-week-band .horizon-week-event { padding-block: 0.2rem; }
+  .fixed-horizon-week-band .horizon-week-event { min-height: 0; }
+  .fixed-horizon-week-band .horizon-week-day { padding-bottom: 0.8rem; }
+  .fixed-horizon-week-band .horizon-week-grid { min-height: 13.5rem; }
+  .fixed-horizon-home > .fixed-horizon-week-band { max-height: 13.7rem; }
+  /* Four or more people: two to a row, so names stay whole. */
+  .fixed-horizon-family .horizon-people:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fixed-horizon-family .horizon-people:has(> :nth-child(4)) { gap: 0.25rem 0.4rem; }
+  .fixed-horizon-family .horizon-people:has(> :nth-child(4)) .horizon-person { padding-block: 0.22rem; }
+  /* The count beside the name says the same. */
+  .fixed-horizon-family .horizon-people:has(> :nth-child(4)) .horizon-person small { display: none; }
+  .fixed-horizon-family .horizon-family-stack:has(.horizon-people > :nth-child(4)) { gap: 0.3rem; }
+  .fixed-horizon-family .horizon-family-stack:has(.horizon-people > :nth-child(4)) h3 { margin-block: 0.1rem 0.25rem; }
+  .fixed-horizon-family .horizon-family-stack:has(.horizon-people > :nth-child(4)) .horizon-person { padding-block: 0.22rem; }
+  .fixed-horizon-cash > span { padding-block: 0.32rem; }
+  .fixed-horizon-family .horizon-people--two:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fixed-horizon-family .horizon-people--two:has(> :nth-child(3):last-child) .horizon-person small { display: none; }
+  .fixed-horizon-home { --day-height: 10rem; }
+  .fixed-horizon-band { grid-template-columns: 11rem minmax(0, 1fr); }
+  .horizon-more-events { font-size: 1rem; }
+  .horizon-person-avatar { width: 2.1rem; height: 2.1rem; }
+}

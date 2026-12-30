@@ -14,6 +14,7 @@ var (
 	ErrNoAccount     = errors.New("no account found for this identity")
 	ErrNeedsSetup    = errors.New("complete household setup before using SSO")
 	ErrLinkedOther   = errors.New("already linked to a different SSO provider")
+	ErrOtherIdentity = errors.New("this username is linked to another sign-in. An admin can set a password for it in Settings, which allows linking it again")
 	ErrUsernameTaken = errors.New("an account with this username already exists and is linked to a different SSO provider")
 )
 
@@ -121,6 +122,10 @@ func ResolveUser(database *db.DB, providerName string, user NormalizedUser, auto
 		}
 		if byUsername.OAuthProvider != "" && byUsername.OAuthProvider != providerName {
 			return nil, false, fmt.Errorf("%w (%s)", ErrUsernameTaken, byUsername.OAuthProvider)
+		}
+		if byUsername.OAuthProviderID != "" {
+			// Someone else can hold this username at the provider by now.
+			return nil, false, ErrOtherIdentity
 		}
 		if err := LinkMember(database, byUsername.ID, providerName, user.ID); err != nil {
 			return nil, false, err

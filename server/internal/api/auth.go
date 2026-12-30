@@ -3,7 +3,7 @@ package api
 import (
 	"log"
 	"net/http"
-	"time"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/auth"
@@ -13,10 +13,18 @@ import (
 )
 
 type AuthHandler struct {
-	db      *db.DB
-	cfg     *config.Config
-	vikunja *service.VikunjaService
+	applyTimezone func()
+	db            *db.DB
+	cfg           *config.Config
+	vikunja       *service.VikunjaService
+	logins        *signInLimiter
 }
+
+// A bcrypt hash of a random value nobody can type.
+var unknownUserHash = func() string {
+	hash, _ := auth.HashPassword(uuid.New().String())
+	return hash
+}()
 
 func (h *AuthHandler) SetupStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{
@@ -36,19 +44,25 @@ func (h *AuthHandler) Setup(w http.ResponseWriter, r *http.Request) {
 		Username   string `json:"username"`
 		Password   string `json:"password"`
 		Color      string `json:"color"`
+		Timezone   string `json:"timezone"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
-	if req.FamilyName == "" || req.Name == "" || req.Username == "" || req.Password == "" {
-		writeError(w, http.StatusBadRequest, "familyName, name, username, and password are required")
+	if err := firstError(cleanTitle(&req.FamilyName, "a family name"), cleanTitle(&req.Name, "your name"),
+		cleanTitle(&req.Username, "a username"), checkColor(&req.Color)); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if req.Color == "" {
 		req.Color = "#89b4fa"
 	}
 
+	if err := auth.CheckNewPassword(req.Password, "admin"); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	passwordHash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to hash password")
@@ -65,16 +79,43 @@ func (h *AuthHandler) Setup(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
-	tx.Exec(`INSERT INTO families (id, name) VALUES (?, ?)`, familyID, req.FamilyName)
-	tx.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES (?, ?, 'admin', ?, ?, ?, ?)`,
-		memberID, req.Name, req.Color, familyID, req.Username, passwordHash)
+	// Checked again here: hashing the password left time for another setup.
+	created, err := tx.Exec(`INSERT INTO families (id, name) SELECT ?, ?
+		WHERE NOT EXISTS (SELECT 1 FROM family_members WHERE role IN ('admin', 'parent', 'kid'))`, familyID, req.FamilyName)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not create the family")
+		return
+	}
+	if count, _ := created.RowsAffected(); count == 0 {
+		writeError(w, http.StatusForbidden, "already initialized")
+		return
+	}
+	if _, err := tx.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES (?, ?, 'admin', ?, ?, ?, ?)`,
+		memberID, req.Name, req.Color, familyID, req.Username, passwordHash); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not create the first account")
+		return
+	}
+	if _, err := tx.Exec(`INSERT INTO calendar_sources (id, name, type, url, color) VALUES (?, 'Family', ?, '', '#7c83ff')`, uuid.New().String(), service.LocalCalendar); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not create the family calendar")
+		return
+	}
+	// The browser knows where the family is; a container usually says UTC.
+	if req.Timezone != "" && service.CheckDisplaySetting("display_timezone", req.Timezone) == nil {
+		if err := service.SaveTimezone(tx, h.cfg.Timezone, req.Timezone); err != nil {
+			writeError(w, http.StatusInternalServerError, "could not save the timezone")
+			return
+		}
+	}
 
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	ensureVikunjaProject(r.Context(), h.db, h.vikunja, memberID, req.Name, "admin")
+	ensureTaskList(r.Context(), h.db, h.vikunja, memberID, req.Name, "admin")
+	if h.applyTimezone != nil {
+		h.applyTimezone()
+	}
 
 	token, err := auth.CreateSession(h.db, h.cfg.SessionSecret, memberID, "user")
 	if err != nil {
@@ -82,7 +123,7 @@ func (h *AuthHandler) Setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	setSessionCookie(w, r, token, 30*24*time.Hour)
+	auth.SetSessionCookie(w, r, token, "")
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"memberId": memberID,
@@ -104,25 +145,23 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("LOGIN ATTEMPT: username=%q", req.Username)
-	var count int
-	h.db.QueryRow(`SELECT COUNT(*) FROM family_members`).Scan(&count)
-	var dbUsername, dbHash string
-	h.db.QueryRow(`SELECT COALESCE(username,''), COALESCE(password_hash,'') FROM family_members LIMIT 1`).Scan(&dbUsername, &dbHash)
-	log.Printf("LOGIN DEBUG: total_members=%d first_member_username=%q hash_len=%d", count, dbUsername, len(dbHash))
+	req.Username = strings.TrimSpace(req.Username)
+	account := strings.ToLower(req.Username)
+	if !h.logins.take(r, account) {
+		writeTooManyTries(w)
+		return
+	}
 	memberID, passwordHash, _, err := auth.FindMemberByUsername(h.db, req.Username)
-	if err != nil {
-		log.Printf("LOGIN FAIL: FindMemberByUsername error: %v", err)
+	if err != nil || passwordHash == "" {
+		passwordHash = unknownUserHash // Spend the same time whether or not the name exists.
+	}
+	if !auth.CheckPassword(passwordHash, req.Password) || err != nil {
+		log.Printf("sign-in failed from %s", clientIP(r, h.cfg.TrustedProxies))
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
-	log.Printf("LOGIN: found member=%s, hash_len=%d", memberID, len(passwordHash))
-
-	if passwordHash == "" || !auth.CheckPassword(passwordHash, req.Password) {
-		log.Printf("LOGIN FAIL: password check failed (hash empty: %v)", passwordHash == "")
-		writeError(w, http.StatusUnauthorized, "invalid credentials")
-		return
-	}
+	h.logins.reset(r, account)
+	h.logins.remember(w, r, account)
 
 	token, err := auth.CreateSession(h.db, h.cfg.SessionSecret, memberID, "user")
 	if err != nil {
@@ -130,7 +169,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	setSessionCookie(w, r, token, 30*24*time.Hour)
+	auth.SetSessionCookie(w, r, token, "")
 
 	var name, role, familyID, color, username string
 	h.db.QueryRow(`SELECT name, role, family_id, color, COALESCE(username, '') FROM family_members WHERE id = ?`, memberID).
@@ -182,53 +221,5 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		"sessionId":   user.SessionID,
 		"sessionType": user.SessionType,
 		"permissions": permissions,
-	})
-}
-
-func (h *AuthHandler) PinVerify(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		MemberID string `json:"memberId"`
-		Pin      string `json:"pin"`
-	}
-	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request")
-		return
-	}
-
-	user := auth.UserFromContext(r.Context())
-	if user == nil {
-		writeError(w, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	var pinHash, role string
-	err := h.db.QueryRow(`SELECT pin_hash, role FROM family_members WHERE id = ? AND family_id = ?`,
-		req.MemberID, user.FamilyID).Scan(&pinHash, &role)
-	if err != nil || pinHash == "" {
-		writeError(w, http.StatusUnauthorized, "invalid credentials")
-		return
-	}
-
-	if !auth.CheckPin(pinHash, req.Pin) {
-		writeError(w, http.StatusUnauthorized, "invalid credentials")
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"valid":    true,
-		"memberId": req.MemberID,
-		"role":     role,
-	})
-}
-
-func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxAge time.Duration) {
-	secure := r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
-	http.SetCookie(w, &http.Cookie{
-		Name:     "session",
-		Value:    token,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   secure,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   int(maxAge / time.Second),
 	})
 }

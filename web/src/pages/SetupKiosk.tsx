@@ -76,25 +76,25 @@ export function SetupKiosk() {
     <div className="horizon-entry flex items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6 text-center">
         <div>
-          <h1 className="text-2xl font-bold text-text-bright">Set up this kiosk</h1>
-          <p className="text-text-dim mt-2">Scan with a signed-in adult phone. This device stays signed in until an adult logs it out in Settings.</p>
+          <h1 className="text-2xl font-bold text-ink">Set up this kiosk</h1>
+          <p className="text-ink-muted mt-2">Scan with a signed-in adult phone. This device stays signed in until an adult logs it out in Settings.</p>
         </div>
 
-        {error && <p className="text-accent-red text-sm">{error}</p>}
+        {error && <p className="text-negative text-sm">{error}</p>}
 
         {token && !error && (
           <>
             <PairingQr value={approveUrl} />
-            <p className="text-text-dim text-sm">Waiting for an adult to approve...</p>
+            <p className="text-ink-muted text-sm">Waiting for an adult to approve...</p>
             {expiresAt && (
-              <p className="text-text-dim text-xs">Expires {new Date(expiresAt).toLocaleTimeString()}</p>
+              <p className="text-ink-muted text-xs">Expires {new Date(expiresAt).toLocaleTimeString()}</p>
             )}
           </>
         )}
 
-        {!token && !error && <p className="text-text-dim">Preparing pairing code...</p>}
+        {!token && !error && <p className="text-ink-muted">Preparing pairing code...</p>}
 
-        <button onClick={() => navigate('/login')} className="text-primary text-sm underline">Back to sign in</button>
+        <button onClick={() => navigate('/login')} className="text-brand text-sm underline">Back to sign in</button>
       </div>
     </div>
   );

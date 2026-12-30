@@ -3,6 +3,7 @@ package caldav
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -49,7 +50,11 @@ func (t *basicAuthTransport) RoundTrip(req *http.Request) (*http.Response, error
 	return t.transport.RoundTrip(req)
 }
 
-func (c *CalDAVClient) FetchCalDAV(ctx context.Context, endpoint, username, password, calendarName, sourceName string) ([]ParsedEvent, error) {
+// ErrPartial comes with the events of the calendars that did answer.
+var ErrPartial = errors.New("some calendars in this account did not answer")
+
+// FetchCalDAV reads every event that happens between from and to.
+func (c *CalDAVClient) FetchCalDAV(ctx context.Context, endpoint, username, password, calendarName, sourceName string, from, to time.Time) ([]ParsedEvent, error) {
 	client, paths, err := c.resolveCalendars(ctx, endpoint, username, password, calendarName, sourceName)
 	if err != nil {
 		return nil, err
@@ -63,17 +68,13 @@ func (c *CalDAVClient) FetchCalDAV(ctx context.Context, endpoint, username, pass
 		},
 	}
 
-	now := time.Now()
-	start := now.AddDate(0, -6, 0)
-	end := now.AddDate(0, 6, 0)
-
 	query := &caldav.CalendarQuery{
 		CompFilter: caldav.CompFilter{
 			Name: "VCALENDAR",
 			Comps: []caldav.CompFilter{{
 				Name:  "VEVENT",
-				Start: start,
-				End:   end,
+				Start: from,
+				End:   to,
 			}},
 		},
 	}
@@ -96,6 +97,7 @@ func (c *CalDAVClient) FetchCalDAV(ctx context.Context, endpoint, username, pass
 			if obj.Data == nil {
 				continue
 			}
+			resolveZones(obj.Data, c.location)
 			method, _ := obj.Data.Props.Text(ical.PropMethod)
 			for _, comp := range obj.Data.Children {
 				if comp.Name != ical.CompEvent {
@@ -121,6 +123,9 @@ func (c *CalDAVClient) FetchCalDAV(ctx context.Context, endpoint, username, pass
 		}
 		return nil, fmt.Errorf("no calendars queried")
 	}
+	if queryErr != nil {
+		return allEvents, fmt.Errorf("%w: %v", ErrPartial, queryErr)
+	}
 
 	return allEvents, nil
 }
@@ -141,7 +146,7 @@ func (c *CalDAVClient) FetchICSURL(ctx context.Context, url string) ([]ParsedEve
 		return nil, fmt.Errorf("ICS fetch returned %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
 		return nil, fmt.Errorf("read ICS body: %w", err)
 	}
@@ -149,7 +154,7 @@ func (c *CalDAVClient) FetchICSURL(ctx context.Context, url string) ([]ParsedEve
 	return ParseICS(string(body), c.location)
 }
 
-func (c *CalDAVClient) CreateCalDAVEvent(ctx context.Context, endpoint, username, password, calendarName, sourceName, title, description, location string, startAt, endAt time.Time, allDay bool) (ParsedEvent, error) {
+func (c *CalDAVClient) CreateCalDAVEvent(ctx context.Context, endpoint, username, password, calendarName, sourceName, title, description, location string, startAt, endAt time.Time, allDay bool, rule string) (ParsedEvent, error) {
 	client, paths, err := c.resolveCalendars(ctx, endpoint, username, password, calendarName, sourceName)
 	if err != nil {
 		return ParsedEvent{}, err
@@ -158,7 +163,7 @@ func (c *CalDAVClient) CreateCalDAVEvent(ctx context.Context, endpoint, username
 
 	uid := uuid.NewString()
 	calendar := ical.NewCalendar()
-	calendar.Props.SetText(ical.PropProductID, "-//SandersHome//Calendar//EN")
+	calendar.Props.SetText(ical.PropProductID, "-//Horizon//Calendar//EN")
 	calendar.Props.SetText(ical.PropVersion, "2.0")
 
 	event := ical.NewEvent()
@@ -171,19 +176,13 @@ func (c *CalDAVClient) CreateCalDAVEvent(ctx context.Context, endpoint, username
 	if location != "" {
 		event.Props.SetText(ical.PropLocation, location)
 	}
-	if allDay {
-		event.Props.SetDate(ical.PropDateTimeStart, startAt)
-		// Horizon sends the selected final date with an inclusive end time.
-		// CalDAV DATE values use an exclusive DTEND.
-		exclusiveEnd := endAt
-		if hour, minute, second := endAt.Clock(); hour != 0 || minute != 0 || second != 0 || endAt.Nanosecond() != 0 {
-			exclusiveEnd = endAt.AddDate(0, 0, 1)
-		}
-		event.Props.SetDate(ical.PropDateTimeEnd, exclusiveEnd)
-	} else {
-		event.Props.SetDateTime(ical.PropDateTimeStart, startAt.UTC())
-		event.Props.SetDateTime(ical.PropDateTimeEnd, endAt.UTC())
+	if rule != "" {
+		prop := ical.NewProp(ical.PropRecurrenceRule)
+		prop.SetValueType(ical.ValueRecurrence)
+		prop.Value = rule
+		event.Props.Set(prop)
 	}
+	setEventTimes(event.Component, startAt, endAt, allDay, zoneFor(calendar, event.Component, startAt, c.location))
 	calendar.Children = append(calendar.Children, event.Component)
 
 	objectPath, err := buildCalendarObjectPath(calendarPath, uid)
@@ -215,7 +214,7 @@ func (c *CalDAVClient) CreateCalDAVEvent(ctx context.Context, endpoint, username
 		StartAt:        startAt,
 		EndAt:          endAt,
 		AllDay:         allDay,
-		RecurrenceRule: "",
+		RecurrenceRule: rule,
 	}, nil
 }
 

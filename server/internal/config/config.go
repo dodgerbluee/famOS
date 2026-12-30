@@ -1,17 +1,23 @@
 package config
 
 import (
+	"log"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	_ "time/tzdata" // the container images need not ship timezone data
 )
 
 type Config struct {
 	Port          int
 	DatabasePath  string
 	SessionSecret string
+	// TrustedProxies are the networks whose X-Forwarded-For is believed.
+	TrustedProxies []netip.Prefix
 
 	// AI
 	AIProvider  string
@@ -30,8 +36,6 @@ type Config struct {
 	MQTTClientID        string
 
 	// Home Assistant
-	HAURL   string
-	HAToken string
 
 	// Music Assistant
 	//
@@ -67,20 +71,25 @@ type Config struct {
 }
 
 func Load() *Config {
-	legacyBroker := envStr("MQTT_BROKER", "tcp://localhost:1883")
-	mqttHost, mqttPort := ParseLegacyMQTTBroker(legacyBroker)
+	legacyBroker := envStr("MQTT_BROKER", "")
+	mqttHost, mqttPort := "", 1883
+	if legacyBroker != "" {
+		mqttHost, mqttPort = ParseLegacyMQTTBroker(legacyBroker)
+	}
 	timezone := envTimezone("TZ", "UTC")
 
 	return &Config{
 		Port:          envInt("PORT", 8080),
 		DatabasePath:  envStr("DATABASE_PATH", "./data/sandershome.db"),
-		SessionSecret: envStr("SESSION_SECRET", "change-me-in-production"),
+		SessionSecret: envStr("SESSION_SECRET", ""),
+		// This machine and Docker's own networks, where the bundled nginx runs.
+		TrustedProxies: envNetworks("TRUSTED_PROXIES", "127.0.0.0/8,::1/128,172.16.0.0/12"),
 
 		AIProvider:  envStr("AI_PROVIDER", "ollama"),
 		OllamaURL:   envStr("OLLAMA_URL", "http://localhost:11434"),
 		OllamaModel: envStr("OLLAMA_MODEL", "llama3.1"),
 
-		FrigateURL:          envStr("FRIGATE_URL", "http://localhost:5000"),
+		FrigateURL:          envStr("FRIGATE_URL", ""),
 		MQTTBroker:          legacyBroker,
 		MQTTHost:            envStr("MQTT_HOST", mqttHost),
 		MQTTPort:            envInt("MQTT_PORT", mqttPort),
@@ -89,9 +98,6 @@ func Load() *Config {
 		MQTTDiscoveryPrefix: envStr("MQTT_DISCOVERY_PREFIX", "homeassistant"),
 		MQTTBaseTopic:       envStr("MQTT_BASE_TOPIC", "frigate"),
 		MQTTClientID:        envStr("MQTT_CLIENT_ID", "sandershome"),
-
-		HAURL:   envStr("HA_URL", "http://localhost:8123"),
-		HAToken: envStr("HA_TOKEN", ""),
 
 		MusicAssistantAllowDevOrigins: envBool("MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS", false),
 
@@ -108,7 +114,7 @@ func Load() *Config {
 		OAuthIssuerURL:       envStr("OAUTH_ISSUER_URL", ""),
 		OAuthScopes:          envStr("OAUTH_SCOPES", "openid,profile,email"),
 		OAuthDisplayName:     envStr("OAUTH_DISPLAY_NAME", ""),
-		OAuthAutoRegister:    envBool("OAUTH_AUTO_REGISTER", true),
+		OAuthAutoRegister:    envBool("OAUTH_AUTO_REGISTER", false),
 		OAuthAllowLocalLogin: envBool("OAUTH_ALLOW_LOCAL_LOGIN", true),
 	}
 }
@@ -178,8 +184,28 @@ func envBool(key string, fallback bool) bool {
 
 func envTimezone(key, fallback string) string {
 	value := envStr(key, fallback)
-	if _, err := time.LoadLocation(value); err == nil {
-		return value
+	if _, err := time.LoadLocation(value); err != nil {
+		log.Printf("warning: %s=%q is not a known timezone, so times are shown in %s", key, value, fallback)
+		return fallback
 	}
-	return fallback
+	return value
+}
+
+// envNetworks reads addresses and networks separated by commas.
+func envNetworks(key, fallback string) []netip.Prefix {
+	var networks []netip.Prefix
+	for _, part := range strings.Split(envStr(key, fallback), ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if address, err := netip.ParseAddr(part); err == nil {
+			networks = append(networks, netip.PrefixFrom(address, address.BitLen()))
+		} else if network, err := netip.ParsePrefix(part); err == nil {
+			networks = append(networks, network)
+		} else {
+			log.Printf("%s: %q is not an address or a network, so it is ignored", key, part)
+		}
+	}
+	return networks
 }

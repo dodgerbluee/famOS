@@ -4,5 +4,12 @@
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+  },
+  "overrides": [
+    {
+      // A provider and the hook that reads it belong together.
+      "files": ["src/contexts/*.tsx", "src/lib/timezone.tsx"],
+      "rules": { "react/only-export-components": "off" }
+    }
+  ]
 }

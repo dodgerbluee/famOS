@@ -2,7 +2,7 @@
 
 Sign in as an admin and open **Smart → Connect**. After connecting, use **Settings → Connection** to change the server or import a floor plan.
 
-Kiosks can view and control devices by default. In **Settings → Access**, admins can limit kiosks to viewing or restrict the whole tab to admins. Parent and kid sessions have no Smart access.
+Kiosks can view and control devices by default. In **Settings → Access**, admins can limit kiosks to viewing or restrict the whole tab to admins. Parents and kids have no Smart access at first. An admin can give one person **See the Smart home page** and **Switch lights and devices** under **Settings → Family → Edit**; they get what a kiosk gets, never the connection or private icons.
 
 1. Enter the Home Assistant base URL as seen from the famOS server. Use HTTPS when available. In a container, localhost refers to that container.
 2. In Home Assistant, open your profile's Security tab and create a long-lived access token. Paste it into Smart and select **Test and connect**. The connection must support the [REST API](https://developers.home-assistant.io/docs/api/rest/) including template rendering.

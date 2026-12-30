@@ -2,30 +2,130 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
+	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/db"
 	"github.com/sandershome/server/internal/frigate"
 	"github.com/sandershome/server/internal/service"
 )
 
 type SettingsHandler struct {
-	db       *db.DB
-	frigate  *frigate.Client
-	currency *service.CurrencyService
-	vikunja  *service.VikunjaService
+	timezone      string
+	applyTimezone func()
+	applyMQTT     func()
+	frigateURL    string // Used when no setting is saved.
+	db            *db.DB
+	frigate       *frigate.Client
+	currency      *service.CurrencyService
+	vikunja       *service.VikunjaService
+	hub           *Hub
+}
+
+const secretMask = "********"
+
+// isSecretSetting goes by name, so a new integration's credential is masked
+// from the day it is added instead of after someone remembers to list it.
+func isSecretSetting(key string) bool {
+	for _, suffix := range []string{"_password", "_api_key", "_token", "_secret"} {
+		if strings.HasSuffix(key, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// keyOf names the key that is sent to each address.
+var keyOf = map[string]string{
+	"frigate_url": "frigate_password", "mqtt_host": "mqtt_password", "seerr_url": "seerr_api_key", "vikunja_url": "vikunja_api_key",
+}
+
+func brokerAddress(host string) string {
+	if host = strings.TrimSpace(host); host == "" {
+		return ""
+	}
+	return "tcp://" + host
 }
 
 func (h *SettingsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	settings, err := loadSettingsMap(h.db, h.currency)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, http.StatusInternalServerError, "could not read or save the settings")
 		return
 	}
+	hideServiceSettings(settings, auth.UserFromContext(r.Context()))
 	writeJSON(w, http.StatusOK, settings)
+}
+
+// everydaySettings shape the pages everyone sees. The rest name services inside
+// the home, so only people who may open Settings get them.
+var everydaySettings = map[string]bool{
+	"family_name": true, "currency_name": true, "currency_name_resolved": true, "sanders_cash_presets": true,
+	"screensaver_timeout": true, "screensaver_style": true, "camera_order": true, "camera_fit_modes": true,
+	"display_units": true, "display_clock": true, "display_week_start": true, "display_currency_symbol": true, "display_timezone": true, "display_christmas": true,
+}
+
+var serviceSettings = map[string]bool{
+	"frigate_url": true, "frigate_username": true, "frigate_password": true,
+	"mqtt_host": true, "mqtt_port": true, "mqtt_username": true, "mqtt_password": true,
+	"mqtt_discovery_prefix": true, "mqtt_base_topic": true, "mqtt_client_id": true,
+	"motion_alert_labels": true, "motion_alert_cameras": true, "location_lat": true, "location_lon": true,
+	"gatus_url": true, "seerr_url": true, "seerr_api_key": true,
+	"vikunja_url": true, "vikunja_api_key": true, "vikunja_excluded_projects": true, "vikunja_family_project_id": true,
+}
+
+func checkSetting(key, value string) error {
+	if !everydaySettings[key] && !serviceSettings[key] {
+		return fmt.Errorf("there is no setting named %q", key)
+	}
+	if len(value) > 100_000 {
+		return errors.New("that is too long")
+	}
+	switch key {
+	case "family_name":
+		return cleanTitle(&value, "a family name")
+	case "location_lat", "location_lon":
+		limit := map[string]float64{"location_lat": 90, "location_lon": 180}[key]
+		if degrees, err := strconv.ParseFloat(strings.TrimSpace(value), 64); value != "" && (err != nil || !(math.Abs(degrees) <= limit)) {
+			return fmt.Errorf("that must be a number from -%g to %g", limit, limit)
+		}
+	case "screensaver_timeout":
+		if seconds, err := strconv.Atoi(value); value != "" && (err != nil || seconds < 0 || seconds > 86400) {
+			return errors.New("the screensaver time must be from 0 to 86400 seconds, which is a day")
+		}
+	case "screensaver_style":
+		if value != "" && value != "photos" && value != "clock" {
+			return errors.New("the screensaver shows photos or a clock")
+		}
+	case "frigate_url", "gatus_url", "seerr_url", "vikunja_url":
+		if parsed, err := url.Parse(strings.TrimSpace(value)); value != "" && (err != nil || parsed.Host == "" || parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return errors.New("the address must start with https:// or http://")
+		}
+	case "mqtt_port":
+		if port, err := strconv.Atoi(value); value != "" && (err != nil || port < 1 || port > 65535) {
+			return errors.New("the MQTT port must be a number from 1 to 65535")
+		}
+	}
+	return nil
+}
+
+func hideServiceSettings(settings map[string]string, user *auth.UserInfo) {
+	if user != nil && auth.HasPermission(user, "settings.view") {
+		return
+	}
+	for key := range settings {
+		if !everydaySettings[key] {
+			delete(settings, key)
+		}
+	}
 }
 
 func loadSettingsMap(database *db.DB, currency *service.CurrencyService) (map[string]string, error) {
@@ -43,8 +143,8 @@ func loadSettingsMap(database *db.DB, currency *service.CurrencyService) (map[st
 		if err := json.Unmarshal([]byte(raw), &s); err != nil {
 			s = raw
 		}
-		if (key == "frigate_password" || key == "mqtt_password" || key == "immich_api_key") && s != "" {
-			s = "********"
+		if isSecretSetting(key) && s != "" {
+			s = secretMask
 		}
 		settings[key] = s
 	}
@@ -68,21 +168,50 @@ func (h *SettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	for key, value := range updates {
+		if err := errors.Join(checkSetting(key, value), service.CheckDisplaySetting(key, value)); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
+	for address, secret := range keyOf {
+		next, changed := updates[address]
+		if key, given := updates[secret]; !changed || given && key != secretMask {
+			continue
+		}
+		before := h.getSetting(address)
+		if address == "mqtt_host" {
+			before, next = brokerAddress(before), brokerAddress(next)
+		}
+		if err := service.CheckKeptKey(h.getSetting(secret), before, next); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
 	tx, err := h.db.Begin()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, http.StatusInternalServerError, "could not read or save the settings")
 		return
 	}
 	defer tx.Rollback()
 
 	for key, value := range updates {
-		if (key == "frigate_password" || key == "mqtt_password" || key == "immich_api_key") && value == "********" {
+		if isSecretSetting(key) && value == secretMask {
 			continue
 		}
 		if key == "family_name" {
 			_, err := tx.Exec(`UPDATE families SET name = ? WHERE id = (SELECT id FROM families LIMIT 1)`, value)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				writeError(w, http.StatusInternalServerError, "could not read or save the settings")
+				return
+			}
+			continue
+		}
+		if key == "display_timezone" && value != "" {
+			if err := service.SaveTimezone(tx, h.timezone, value); err != nil {
+				writeError(w, http.StatusInternalServerError, "could not save the timezone")
 				return
 			}
 			continue
@@ -93,16 +222,34 @@ func (h *SettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 			key, string(encoded),
 		)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(w, http.StatusInternalServerError, "could not read or save the settings")
 			return
 		}
 	}
 
+	_, latitude := updates["location_lat"]
+	_, longitude := updates["location_lon"]
+	if latitude || longitude {
+		if err := service.ForgetWeather(tx); err != nil {
+			writeError(w, http.StatusInternalServerError, "could not read or save the settings")
+			return
+		}
+	}
 	if err := tx.Commit(); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, http.StatusInternalServerError, "could not read or save the settings")
 		return
 	}
 
+	if _, changed := updates["display_timezone"]; changed && h.applyTimezone != nil {
+		h.applyTimezone()
+	}
+	for key := range updates {
+		if strings.HasPrefix(key, "mqtt_") && h.applyMQTT != nil {
+			h.applyMQTT()
+			break
+		}
+	}
+	h.hub.Broadcast("settings_updated", nil)
 	h.reloadFrigate()
 	if h.vikunja != nil {
 		if _, ok := updates["vikunja_url"]; ok {
@@ -128,6 +275,13 @@ func (h *SettingsHandler) TestMQTT(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if payload.Password == secretMask {
+		payload.Password = h.getSetting("mqtt_password")
+		if err := service.CheckKeptKey(payload.Password, brokerAddress(h.getSetting("mqtt_host")), brokerAddress(payload.Host)); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	if payload.Host == "" {
 		writeError(w, http.StatusBadRequest, "MQTT host is required")
 		return
@@ -145,10 +299,7 @@ func (h *SettingsHandler) TestMQTT(w http.ResponseWriter, r *http.Request) {
 
 	clientID := payload.ClientID
 	if clientID == "" {
-		clientID = "sandershome-test"
-		if time.Now().UnixNano() != 0 {
-			clientID = clientID + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-		}
+		clientID = "horizon-test-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	}
 
 	opts := mqtt.NewClientOptions().
@@ -179,13 +330,16 @@ func (h *SettingsHandler) reloadFrigate() {
 	if h.frigate == nil {
 		return
 	}
-	url := h.getSetting("frigate_url")
+	address := h.getSetting("frigate_url")
+	if address == "" {
+		address = h.frigateURL
+	}
 	user := h.getSetting("frigate_username")
 	pass := h.getSetting("frigate_password")
-	if pass == "********" {
+	if pass == secretMask {
 		pass = ""
 	}
-	h.frigate.Configure(url, user, pass)
+	h.frigate.Configure(address, user, pass)
 }
 
 func (h *SettingsHandler) getSetting(key string) string {

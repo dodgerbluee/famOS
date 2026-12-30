@@ -21,7 +21,8 @@ export function Select({ value, onValueChange, children, className = '', disable
   const [open, setOpen] = useState(false);
   const options = Children.toArray(children).flatMap(child => {
     if (!isValidElement<OptionProps>(child) || child.type !== 'option') return [];
-    return [{ ...child.props, value: child.props.value ?? String(child.props.children) }];
+    const text = Children.toArray(child.props.children).join('');
+    return [{ ...child.props, value: child.props.value ?? text, label: text }];
   });
   const selected = options.find(option => option.value === value);
 
@@ -98,7 +99,7 @@ export function Select({ value, onValueChange, children, className = '', disable
         ref={trigger}
         type="button"
         className={`horizon-select ${className}`}
-        aria-label={label}
+        aria-label={label && `${label}: ${selected?.label ?? 'nothing chosen'}`}
         aria-haspopup="listbox"
         aria-controls={listId}
         aria-expanded={open}

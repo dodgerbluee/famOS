@@ -1,3 +1,4 @@
+import { noteServerTime } from '../lib/serverClock';
 import { toJpegFile } from '../lib/toJpeg';
 
 const BASE_URL = import.meta.env.VITE_API_URL || '';
@@ -8,51 +9,65 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler;
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
+/** A refusal from the server. Anything else thrown means it could not be reached. */
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, options?: RequestInit, timeoutMs = 10_000): Promise<T> {
   const ctrl = new AbortController();
-  const timeout = window.setTimeout(() => ctrl.abort(), 10000);
+  const timeout = window.setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(`${BASE_URL}${path}`, {
       ...options,
       headers: {
-        'Content-Type': 'application/json',
+        ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
         ...options?.headers,
       },
       credentials: 'include',
       signal: options?.signal ?? ctrl.signal,
     });
 
+    noteServerTime(res.headers.get('Date'));
     if (!res.ok) {
       if (res.status === 401 && !path.includes('/api/auth/') && !path.includes('/api/setup/') && !path.includes('/api/kiosks/')) {
         unauthorizedHandler?.();
-        throw new Error('Session expired');
+        throw new ApiError('Session expired', 401);
       }
       const body = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(body.error || res.statusText);
+      throw new ApiError(body.error || res.statusText || 'Something went wrong', res.status);
     }
 
     return res.json();
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error('Request timed out');
+      throw new Error('Horizon took too long to answer. Try again.');
     }
+    if (err instanceof TypeError) throw new Error('Could not reach Horizon. Try again when it is back.');
     throw err;
   } finally {
     window.clearTimeout(timeout);
   }
 }
 
+/** A calendar account can take a while to accept a change. */
+export const CALENDAR_TIMEOUT = 45_000;
+
 export const api = {
   get: <T>(path: string) => request<T>(path),
 
-  post: <T>(path: string, body: unknown) =>
-    request<T>(path, { method: 'POST', body: JSON.stringify(body) }),
+  post: <T>(path: string, body: unknown, timeoutMs?: number) =>
+    request<T>(path, { method: 'POST', body: JSON.stringify(body) }, timeoutMs),
 
-  put: <T>(path: string, body: unknown) =>
-    request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
+  put: <T>(path: string, body: unknown, timeoutMs?: number) =>
+    request<T>(path, { method: 'PUT', body: JSON.stringify(body) }, timeoutMs),
 
-  delete: <T>(path: string) =>
-    request<T>(path, { method: 'DELETE' }),
+  delete: <T>(path: string, timeoutMs?: number) =>
+    request<T>(path, { method: 'DELETE' }, timeoutMs),
 
   upload: async (path: string, file: File, fieldName = 'photo'): Promise<{ url: string }> => {
     let jpeg: File;
@@ -63,16 +78,7 @@ export const api = {
     }
     const form = new FormData();
     form.append(fieldName, jpeg);
-    const res = await fetch(`${BASE_URL}${path}`, {
-      method: 'POST',
-      body: form,
-      credentials: 'include',
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(body.error || res.statusText);
-    }
-    return res.json();
+    return request<{ url: string }>(path, { method: 'POST', body: form }, 60_000);
   },
 };
 
@@ -101,7 +107,8 @@ export interface FamilyNote {
   createdByName: string;
   pinned: boolean;
   archived: boolean;
-  assigneeIds: string[];
+  /** Everyone in the family who can open Notes sees it. */
+  shared: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -197,6 +204,30 @@ export interface TransactionWithNames {
   awardedByName: string;
 }
 
+export interface CashGoal {
+  id: string;
+  memberId: string;
+  name: string;
+  emoji: string;
+  target: number;
+}
+
+export interface CashInsight {
+  memberId: string;
+  earnedThisWeek: number;
+  spentThisWeek: number;
+  lifetime: number;
+  /** Oldest first; the last entry is the current seven days. */
+  weeklyEarned: number[];
+  choreStreak: number;
+}
+
+export interface CheckOffResult {
+  status: string;
+  payout?: { amount: number; balance: number };
+  payoutFailed?: boolean;
+}
+
 export interface Reward {
   id: string;
   name: string;
@@ -215,18 +246,26 @@ export interface Redemption {
   requestedAt: string;
   resolvedAt: string;
   resolvedBy: string;
+  /** The account that asked, which can be a wall screen. */
+  requestedBy: string;
+  rewardName: string;
+  rewardCost: number;
+  memberName: string;
+  memberColor: string;
 }
 
 export interface CalendarSource {
   id: string;
   name: string;
-  type: 'caldav' | 'ics_url' | 'google_calendar';
+  type: 'local' | 'caldav' | 'ics_url' | 'google_calendar';
   url: string;
   calendarName: string;
   username: string;
   color: string;
   syncIntervalMin: number;
   lastSyncedAt: string;
+  /** What went wrong the last time, or empty. */
+  lastError: string;
   active: boolean;
 }
 
@@ -252,6 +291,9 @@ export interface CalendarEvent {
   sourceName: string;
   sourceCalendarName: string;
   sourceCalendarColor: string;
+  sourceType?: string;
+  /** False for events that only come in through a subscribed link. */
+  editable?: boolean;
 }
 
 export interface AirQuality {
@@ -263,6 +305,7 @@ export interface AirQuality {
 }
 
 export interface WeatherData {
+  units?: 'imperial' | 'metric';
   temperature: number;
   feelsLike: number;
   condition: string;
@@ -282,6 +325,7 @@ export interface WeatherData {
   hourly: HourlyWeather[];
   daily: DailyForecast[];
   airQuality?: AirQuality;
+  fetchedAt: string;
 }
 
 export interface HourlyWeather {
@@ -386,6 +430,8 @@ export interface ChoreTemplate {
   title: string;
   icon: string;
   recurrence: string;
+  /** Days a daily chore is meant for, '0' is Sunday. Empty or missing is every day. */
+  weekdays?: string;
   scheduleLabel?: string;
   rewardAmount: number;
   isShared: boolean;
@@ -404,6 +450,8 @@ export function memberTasksPath(memberId: string) {
 
 export interface VikunjaTaskSimple {
   id: number;
+  /** none, daily, weekly, biweekly, monthly, or custom for a schedule made in Vikunja. */
+  repeat?: string;
   recurring?: boolean;
   title: string;
   description?: string;
@@ -483,7 +531,6 @@ export interface DashboardPayload {
   briefing: DailyBriefing | null;
   gatus: GatusStatus | null;
   seerr: SeerrStatus | null;
-  vikunja: VikunjaStatus | null;
   ai: { provider: string; available: boolean };
   errors: Record<string, string>;
 }

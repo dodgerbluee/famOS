@@ -248,6 +248,9 @@ func musicConfigMessage(err error) string {
 	if strings.Contains(err.Error(), "URL") {
 		return "the server address is not valid"
 	}
+	if errors.Is(err, service.ErrKeyNeeded) {
+		return err.Error()
+	}
 	return "could not save the music server"
 }
 

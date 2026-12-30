@@ -15,6 +15,8 @@ type holidayDefinition struct {
 	day     int
 	weekday time.Weekday
 	week    int
+	// easter counts days from Easter Sunday.
+	easter *int
 }
 
 var holidayDefinitions = []holidayDefinition{
@@ -29,7 +31,30 @@ var holidayDefinitions = []holidayDefinition{
 	{holidayOption: holidayOption{"veterans-day", "Veterans Day", "🎖️", true}, month: time.November, day: 11},
 	{holidayOption: holidayOption{"thanksgiving", "Thanksgiving", "🦃", true}, month: time.November, weekday: time.Thursday, week: 4},
 	{holidayOption: holidayOption{"christmas", "Christmas Day", "🎄", true}, month: time.December, day: 25},
+	{holidayOption: holidayOption{"valentines-day", "Valentine's Day", "💝", false}, month: time.February, day: 14},
+	{holidayOption: holidayOption{"st-patricks-day", "St. Patrick's Day", "🍀", false}, month: time.March, day: 17},
+	{holidayOption: holidayOption{"good-friday", "Good Friday", "🕯️", false}, easter: days(-2)},
+	{holidayOption: holidayOption{"easter", "Easter", "🐣", false}, easter: days(0)},
+	{holidayOption: holidayOption{"easter-monday", "Easter Monday", "🐰", false}, easter: days(1)},
+	{holidayOption: holidayOption{"mothers-day", "Mother's Day", "💐", false}, month: time.May, weekday: time.Sunday, week: 2},
+	{holidayOption: holidayOption{"fathers-day", "Father's Day", "👔", false}, month: time.June, weekday: time.Sunday, week: 3},
+	{holidayOption: holidayOption{"canada-day", "Canada Day", "🍁", false}, month: time.July, day: 1},
+	{holidayOption: holidayOption{"christmas-eve", "Christmas Eve", "🎅", false}, month: time.December, day: 24},
+	{holidayOption: holidayOption{"boxing-day", "Boxing Day", "🎁", false}, month: time.December, day: 26},
+	{holidayOption: holidayOption{"new-years-eve", "New Year's Eve", "🥂", false}, month: time.December, day: 31},
 	{holidayOption: holidayOption{"halloween", "Halloween", "🎃", false}, month: time.October, day: 31},
+}
+
+func days(count int) *int { return &count }
+
+// easterSunday is the Gregorian computus (Meeus, Jones and Butcher).
+func easterSunday(year int, loc *time.Location) time.Time {
+	a, b, c := year%19, year/100, year%100
+	h := (19*a + b - b/4 - (b-(b+8)/25+1)/3 + 15) % 30
+	l := (32 + 2*(b%4) + 2*(c/4) - h - c%4) % 7
+	m := (a + 11*h + 22*l) / 451
+	n := h + l - 7*m + 114
+	return time.Date(year, time.Month(n/31), n%31+1, 0, 0, 0, 0, loc)
 }
 
 func holidayOptions() []holidayOption {
@@ -50,6 +75,9 @@ func holidayDefinitionFor(key string) (holidayDefinition, bool) {
 }
 
 func (holiday holidayDefinition) date(year int, loc *time.Location) (time.Time, bool) {
+	if holiday.easter != nil {
+		return easterSunday(year, loc).AddDate(0, 0, *holiday.easter), false
+	}
 	if holiday.week < 0 {
 		last := time.Date(year, holiday.month+1, 0, 0, 0, 0, 0, loc)
 		back := (int(last.Weekday()) - int(holiday.weekday) + 7) % 7

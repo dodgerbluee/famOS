@@ -1,3 +1,4 @@
+import { askConfirm } from '../../lib/confirm';
 import { Dialog } from '../ui/Dialog';
 import { usePressHold } from '../../hooks/usePressHold';
 import { Select } from '../ui/Select';
@@ -131,7 +132,7 @@ function PersonForm({ person, members, onCancel, onSaved }: {
   }
 
   async function remove() {
-    if (!person || !window.confirm(`Remove ${person.name} from Friends and Family?`)) return;
+    if (!person || !(await askConfirm(`Remove ${person.name} from Friends and Family?`, 'Remove'))) return;
     setPending(true);
     setError('');
     try {

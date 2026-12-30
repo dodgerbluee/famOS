@@ -7,9 +7,7 @@ import {
   MUSIC_LIBRARY_CACHE_MS,
   MUSIC_PAGE_SIZE,
   MUSIC_LIBRARY_PATH,
-  MUSIC_LIBRARY_STORAGE_PREFIX,
   MUSIC_NOW_PLAYING_PATH,
-  MUSIC_PERSISTED_LIBRARY_MAX_AGE_MS,
   MUSIC_PLAY_PATH,
   MUSIC_SEARCH_DEBOUNCE_MS,
   MUSIC_SEARCH_MAX_CHARS,
@@ -28,13 +26,11 @@ import {
   musicCardSubtitle,
   musicCountLabel,
   musicControlsDisabled,
-  musicErrorMessage,
   musicErrorPanel,
   musicFavorites,
   musicHasNextPage,
   musicGridFit,
   musicSliderConfirmed,
-  musicIsNotConfigured,
   musicIsPlaying,
   musicLibraryPath,
   musicNowPlayingLines,
@@ -48,11 +44,10 @@ import {
   musicVolumeBody,
   musicVolumeReadout,
   musicVolumeSliderValue,
-  parseStoredLibrary,
-  readStoredLibrary,
   selectMusicPlayerId,
-  writeStoredLibrary,
 } from '../src/api/music.ts';
+import { MUSIC_LIBRARY_STORAGE_PREFIX, MUSIC_PERSISTED_LIBRARY_MAX_AGE_MS, parseStoredLibrary, readStoredLibrary, writeStoredLibrary } from '../src/api/musicStorage.ts';
+import { musicErrorMessage, musicIsNotConfigured } from '../src/api/musicErrors.ts';
 
 // The same speaker ids the server's own tests use: the living room is always
 // first and always implied, the kitchen is an approved alternative, and the
@@ -115,6 +110,11 @@ function viewFor(overrides = {}) {
 function sourceOf(path) {
   return readFileSync(new URL(path, import.meta.url), 'utf8');
 }
+
+function musicPageSource() {
+  return ['../src/pages/Music.tsx', '../src/components/music/MusicParts.tsx', '../src/hooks/useMusicSlider.ts'].map(sourceOf).join('\n');
+}
+const styles = () => sourceOf('../src/index.css').matchAll(/@import "\.\/(styles\/[^"]+)"/g).map(([, file]) => sourceOf(`../src/${file}`)).toArray().join('\n');
 
 test('library and now-playing requests only ever name a server route', () => {
   assert.equal(MUSIC_LIBRARY_PATH, '/api/music/library');
@@ -270,7 +270,7 @@ test('a failed favorites request reads as an error, not as an empty section', ()
   // The page renders that message instead of letting the empty section speak
   // for itself, and takes it from the favorites request rather than the browse
   // one, so a browse failure cannot silence it and vice versa.
-  const page = sourceOf('../src/pages/Music.tsx');
+  const page = musicPageSource();
   assert.match(page, /favoritesError: section === 'favorites' \? library\.error : null/);
   assert.match(page, /view\.favoritesError \|\| musicErrorMessage\(library\.error\)/);
 });
@@ -355,7 +355,7 @@ test('controls are disabled offline, unconfigured, or mid-command', () => {
   assert.equal(musicControlsDisabled(viewFor(), 'volume'), true);
   assert.equal(musicControlsDisabled(viewFor({ online: false }), ''), true);
 
-  const page = sourceOf('../src/pages/Music.tsx');
+  const page = musicPageSource();
   assert.match(page, /musicControlsDisabled\(view, busyKey\)/);
   assert.match(page, /disabled=\{controlsDisabled\}/);
   assert.match(page, /disabled=\{disabled \|\| starting\}/);
@@ -505,7 +505,7 @@ test('the page paints the saved library without a render-phase cache write', () 
   // during render - a render-phase seed mutated an external store on the
   // render path, which is the pattern src/lib/query.ts warns about, and
   // nothing tested it.
-  const page = sourceOf('../src/pages/Music.tsx');
+  const page = musicPageSource();
   assert.doesNotMatch(page, /seedQueryData/);
   assert.match(page, /persistLibrary[^\n]+\? readStoredLibrary\(libraryKey, familyId, connection\) : null/);
   assert.match(page, /const libraryData = library\.data \?\? storedLibrary;/);
@@ -577,7 +577,7 @@ test('paging turns one page at a time and stops at the end of the collection', (
   // server's own tests prove it forwards, and sends no offset at all for the
   // first page - the request the server defaults to, and the one an older
   // saved library was cached under.
-  const pageSource = sourceOf('../src/pages/Music.tsx');
+  const pageSource = musicPageSource();
   assert.match(pageSource, /\.\.\.\(offset > 0 && section !== 'favorites' \? \{ offset \} : \{\}\)/);
   assert.doesNotMatch(pageSource, /offset: MUSIC_PAGE_SIZE \* \(extraPages/);
   // The order is asked for on every page, or the walk drifts: the server pages
@@ -591,7 +591,7 @@ test('paging turns one page at a time and stops at the end of the collection', (
 });
 
 test('a page belongs to the tab, term and order it was fetched under', () => {
-  const pageSource = sourceOf('../src/pages/Music.tsx');
+  const pageSource = musicPageSource();
   assert.match(pageSource, /setSearchQuery\(term\);\s*setPage\(0\)/);
   assert.match(pageSource, /setSection\(entry.id\); setPage\(0\)/);
   assert.match(pageSource, /setSort\(value as MusicSort\); setPage\(0\)/);
@@ -615,7 +615,7 @@ test('the Sort control only ever offers the orders the server accepts', () => {
   assert.doesNotMatch(musicLibraryPath({ limit: MUSIC_PAGE_SIZE }), /sort/);
   assert.doesNotMatch(musicLibraryPath({ limit: MUSIC_PAGE_SIZE, sort: '' }), /sort/);
 
-  const page = sourceOf('../src/pages/Music.tsx');
+  const page = musicPageSource();
   assert.match(page, /MUSIC_SORTS\.map/);
   assert.match(page, /useState<MusicSort>\('added'\)/);
 });
@@ -723,8 +723,8 @@ test('the collection is reused briefly while playback state keeps polling', () =
 
 test('the music page is routed', () => {
   const app = sourceOf('../src/App.tsx');
-  assert.match(app, /const Music = lazy\(\(\) => import\('\.\/pages\/Music'\)/);
-  assert.match(app, /<Route path="\/music" element=\{<Music \/>\} \/>/);
+  assert.match(app, /const Music = lazyPage\(\(\) => import\('\.\/pages\/Music'\)/);
+  assert.match(app, /<Route path="\/music" element=\{<Allowed to="music\.view"><Music \/><\/Allowed>\} \/>/);
 });
 
 test('the music permissions gate the dock, the routes, and the writes', () => {
@@ -760,18 +760,18 @@ test('the music permissions gate the dock, the routes, and the writes', () => {
   }
   // The page greys its controls from the same permission the server enforces,
   // rather than guessing from the role.
-  const page = sourceOf('../src/pages/Music.tsx');
+  const page = musicPageSource();
   assert.match(page, /hasPermission\('music\.control'\)/);
 });
 
 test('the music helpers need no accommodations in the app client', () => {
   // The music surface is what this test file imports, so it is written to load
-  // as it is: no imports, no import.meta.env, no DOM at module scope. That is
+  // as it is: imports only of plain neighbours, no import.meta.env, no DOM at module scope. That is
   // why it is its own module instead of the bottom of client.ts - the
   // alternative was bending a production client around the node:test runner.
   const music = sourceOf('../src/api/music.ts');
   const musicCode = music.replace(/^\s*\/\/.*$/gm, '');
-  assert.doesNotMatch(musicCode, /^import\s/m);
+  for (const [line] of musicCode.matchAll(/^import .*$/gm)) assert.match(line, /from '\.\/music\w+\.ts';$/);
   assert.doesNotMatch(musicCode, /import\.meta\.env/);
   // The client is back to what Vite expects, with nothing left in it for the
   // test runner's benefit.
@@ -782,7 +782,7 @@ test('the music helpers need no accommodations in the app client', () => {
   assert.doesNotMatch(client, /import\.meta\.env\?/);
   // And the page takes its music contract from the music module: the client
   // import line names nothing but the fetch helper.
-  const page = sourceOf('../src/pages/Music.tsx');
+  const page = musicPageSource();
   assert.match(page, /^import \{ api \} from '\.\.\/api\/client';$/m);
   assert.match(page, /^} from '\.\.\/api\/music';$/m);
 });
@@ -858,7 +858,7 @@ function parseLovelaceView(source) {
 }
 
 test('the music page renders the library, favorites and a persistent player', () => {
-  const page = sourceOf('../src/pages/Music.tsx');
+  const page = musicPageSource();
   assert.match(page, /export function Music\(\)/);
   // The four tabs come from one list, so a tab cannot appear on the screen
   // without its listing being named in the same place.
@@ -873,7 +873,7 @@ test('the music page renders the library, favorites and a persistent player', ()
   assert.match(page, /staleTime: MUSIC_LIBRARY_CACHE_MS/);
   assert.match(page, /refetchInterval: MUSIC_STATUS_POLL_MS/);
   assert.match(page, /aria-label="Now playing"/);
-  const css = sourceOf('../src/index.css');
+  const css = styles();
   assert.match(page, /className="music-page"/);
   assert.match(css, /\.music-page \{[^}]*height: 100%/);
   assert.match(css, /\.music-library-page \{[^}]*overflow: clip/);
@@ -894,7 +894,7 @@ test('the music page renders the library, favorites and a persistent player', ()
   // grey groove, a foreign object beside the progress track the mockup draws
   // the same slider next to.
   assert.match(page, /horizon-range/);
-  assert.match(sourceOf('../src/index.css'), /\.horizon-range::-webkit-slider-thumb/);
+  assert.match(styles(), /\.horizon-range::-webkit-slider-thumb/);
   // The section header quotes how many items the collection holds, and the
   // line under the grid says which slice of them is on screen.
   assert.match(page, /musicSectionCount\(section, view, favorites \? view\.favorites\.length : items\.length, searching\)/);
@@ -927,7 +927,7 @@ test('the music page renders the library, favorites and a persistent player', ()
 
 // Tailwind v4 resolves the spacing scale from --spacing, which this project
 // never overrides, so one scale unit is 0.25rem and rem resolves against the
-// root font size. src/index.css raises that root size to 18px only inside a
+// root font size. src/styles/theme.css raises that root size to 18px only inside a
 // (min-width: 120rem) media query, so the kitchen kiosk gets the browser
 // default of 16px - which is the number that decides whether w-12 clears the
 // 48 px AC11 asks for.
@@ -974,7 +974,7 @@ function flooredControls(source) {
         .split(/\s+/)
         .filter(Boolean),
     );
-  const occurrences = (source.match(/MUSIC_TOUCH_TARGET_CLASS/g) ?? []).length - 1; // minus the import
+  const occurrences = source.split('\n').filter((line) => line.includes('MUSIC_TOUCH_TARGET_CLASS') && !/^import |^  MUSIC_TOUCH_TARGET_CLASS,$/.test(line)).length;
   assert.equal(
     sites.length,
     occurrences,
@@ -984,7 +984,7 @@ function flooredControls(source) {
 }
 
 test('every music control measures at least 48 px in both dimensions', () => {
-  const css = sourceOf('../src/index.css');
+  const css = styles();
   // The scale the measurements below resolve against, checked rather than
   // assumed: an overridden --spacing or a raised root font size would change
   // what w-12 means, and the floor would stop meaning 48 px.
@@ -992,7 +992,7 @@ test('every music control measures at least 48 px in both dimensions', () => {
   assert.doesNotMatch(css, /^html \{ font-size/m);
   assert.match(css, /@media \(min-width: 120rem\)[\s\S]{0,80}html \{ font-size: 18px; \}/);
 
-  const page = sourceOf('../src/pages/Music.tsx');
+  const page = musicPageSource();
   const controls = flooredControls(page);
   // Transport buttons, speaker picker, search field, volume slider, the two
   // pager arrows, Try again and the favorite tiles: AC11's list plus everything
@@ -1026,7 +1026,7 @@ test('every music control measures at least 48 px in both dimensions', () => {
 });
 
 test('unavailable music explains itself and never reaches Music Assistant directly', () => {
-  const page = sourceOf('../src/pages/Music.tsx');
+  const page = musicPageSource();
   assert.match(page, /musicErrorMessage\(library\.error\)/);
   assert.match(page, /musicErrorMessage\(status\.error\)/);
   assert.match(page, /musicErrorMessage\(err\)/);

@@ -20,11 +20,11 @@ export function EventTimeline({ limit = 20 }: EventTimelineProps) {
   }, [load]);
 
   if (error) {
-    return <p className="text-text-dim text-sm">{error}</p>;
+    return <p className="text-ink-muted text-sm">{error}</p>;
   }
 
   if (events.length === 0) {
-    return <p className="text-text-dim text-sm">No recent events</p>;
+    return <p className="text-ink-muted text-sm">No recent events</p>;
   }
 
   return (
@@ -36,7 +36,7 @@ export function EventTimeline({ limit = 20 }: EventTimelineProps) {
         return (
           <div
             key={ev.id}
-            className="flex items-center gap-3 bg-surface-light rounded-xl p-3"
+            className="flex items-center gap-3 bg-panel-raised rounded-xl p-3"
           >
             {ev.thumbnailUrl && (
               <img
@@ -46,16 +46,16 @@ export function EventTimeline({ limit = 20 }: EventTimelineProps) {
               />
             )}
             <div className="flex-1 min-w-0">
-              <p className="text-text-bright text-sm font-medium capitalize">
+              <p className="text-ink text-sm font-medium capitalize">
                 {ev.label}
               </p>
-              <p className="text-text-dim text-xs capitalize">
+              <p className="text-ink-muted text-xs capitalize">
                 {ev.camera.replace(/_/g, ' ')}
               </p>
             </div>
             <div className="text-right flex-shrink-0">
-              <p className="text-text-dim text-xs">{ago}</p>
-              <p className="text-accent-green text-xs">
+              <p className="text-ink-muted text-xs">{ago}</p>
+              <p className="text-positive text-xs">
                 {Math.round(ev.top_score * 100)}%
               </p>
             </div>
