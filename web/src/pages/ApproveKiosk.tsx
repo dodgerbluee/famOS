@@ -36,7 +36,7 @@ export function ApproveKiosk() {
   if (loading || !user) {
     return (
       <div className="horizon-entry flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+        <div className="w-8 h-8 border-2 border-brand border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
@@ -44,7 +44,7 @@ export function ApproveKiosk() {
   if (!hasPermission('family.manage')) {
     return (
       <div className="horizon-entry flex items-center justify-center p-4">
-        <p className="text-text-dim text-center">Only an adult can approve a kiosk.</p>
+        <p className="text-ink-muted text-center">Only an adult can approve a kiosk.</p>
       </div>
     );
   }
@@ -53,34 +53,34 @@ export function ApproveKiosk() {
     <div className="horizon-entry flex items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
-          <h1 className="text-2xl font-bold text-text-bright">Approve kiosk</h1>
-          <p className="text-text-dim mt-2">This will sign in the device showing the QR code.</p>
+          <h1 className="text-2xl font-bold text-ink">Approve kiosk</h1>
+          <p className="text-ink-muted mt-2">This will sign in the device showing the QR code.</p>
         </div>
 
         {done ? (
           <div className="space-y-4 text-center">
-            <p className="text-accent-green font-medium">{name} is approved. The kiosk should open the dashboard shortly.</p>
-            <Link to="/settings" className="text-primary underline">Manage kiosks in Settings</Link>
+            <p className="text-positive font-medium">{name} is approved. The kiosk should open the dashboard shortly.</p>
+            <Link to="/settings?section=kiosks" className="text-brand underline">Manage kiosks in Settings</Link>
           </div>
         ) : (
           <form onSubmit={approve} className="space-y-4">
             <div>
-              <label className="block text-sm text-text-dim mb-1">Kiosk name</label>
-              <input
+              <label htmlFor="approve-kiosk-kiosk-name" className="block text-sm text-ink-muted mb-1">Kiosk name</label>
+              <input id="approve-kiosk-kiosk-name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Kitchen tablet"
                 required
                 autoFocus
-                className="w-full bg-surface-lighter text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+                className="hz-input"
               />
             </div>
-            {error && <p className="text-accent-red text-sm">{error}</p>}
+            {error && <p className="text-negative text-sm">{error}</p>}
             <button
               type="submit"
               disabled={submitting || !name.trim()}
-              className="w-full bg-primary text-white font-bold py-3 rounded-xl min-h-[48px] disabled:opacity-50"
+              className="w-full bg-brand-strong text-white font-bold py-3 rounded-xl min-h-[48px] disabled:opacity-50"
             >
               {submitting ? 'Approving...' : 'Approve and sign in'}
             </button>

@@ -1,115 +1,71 @@
-import { Select } from '../ui/Select';
-import { useEffect, useState, useCallback } from 'react';
+import { useState } from 'react';
 import { api } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
+import { invalidateQueriesWithPrefix, useQuery } from '../../lib/query';
+import { formatDate, useTimezone } from '../../lib/timezone';
+import { toastError } from '../../lib/toast';
+import { CopyLink } from '../ui/CopyLink';
+import { Select } from '../ui/Select';
+import { LoadError } from '../ui/States';
 
 interface Invite {
   id: string;
   token: string;
   role: string;
   expiresAt: string;
-  createdAt: string;
   createdByName: string;
 }
 
 export function InvitesTab() {
   const { hasPermission } = useAuth();
-  const [invites, setInvites] = useState<Invite[]>([]);
-  const [role, setRole] = useState<'parent' | 'kid'>('parent');
-  const [creating, setCreating] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
+  const timezone = useTimezone();
+  const allowed = hasPermission('invites.manage');
+  const { data: invites = [], error, refetch } = useQuery<Invite[]>(allowed ? '/api/invites' : null, () => api.get('/api/invites'));
+  const [role, setRole] = useState('parent');
+  const [busy, setBusy] = useState(false);
+  if (!allowed) return null;
 
-  const load = useCallback(() => {
-    api.get<Invite[]>('/api/invites').then(setInvites).catch(() => {});
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  const create = async () => {
-    setCreating(true);
+  const run = async (work: () => Promise<unknown>, problem: string) => {
+    setBusy(true);
     try {
-      await api.post('/api/invites', { role });
-      load();
-    } catch { /* */ }
-    setCreating(false);
+      await work();
+    } catch (err) {
+      toastError(err, problem);
+    } finally {
+      setBusy(false);
+      invalidateQueriesWithPrefix('/api/invites');
+    }
   };
-
-  const revoke = async (id: string) => {
-    await api.delete(`/api/invites/${id}`);
-    load();
-  };
-
-  const copyLink = (token: string) => {
-    const link = `${window.location.origin}/join/${token}`;
-    navigator.clipboard.writeText(link);
-    setCopied(token);
-    setTimeout(() => setCopied(null), 2000);
-  };
-
-  if (!hasPermission('invites.manage')) return null;
 
   return (
-    <div className="bg-surface rounded-2xl p-5 space-y-6">
-      <div>
-        <h3 className="text-lg font-semibold text-text-bright mb-3">Create Invite Link</h3>
-        <div className="flex gap-3 items-end">
-          <div className="flex-1">
-            <label className="block text-sm text-text-dim mb-1">Role</label>
-            <Select
-              value={role}
-              onValueChange={(value) => setRole(value as 'parent' | 'kid')}
-              className="w-full bg-surface-lighter text-text-bright rounded-lg px-3 py-2 outline-none"
-            >
-              <option value="parent">Parent</option>
-              <option value="kid">Kid</option>
-            </Select>
-          </div>
-          <button
-            onClick={create}
-            disabled={creating}
-            className="bg-primary text-bg px-4 py-2 rounded-xl font-medium min-h-[44px] active:scale-95 transition-transform disabled:opacity-50"
-          >
-            {creating ? 'Creating...' : 'Create'}
-          </button>
+    <section className="hz-card space-y-5">
+      <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); void run(() => api.post('/api/invites', { role }), 'Could not make an invite.'); }}>
+        <div className="hz-field min-w-40 flex-1">
+          <span>Invite a</span>
+          <Select aria-label="Invite a" value={role} onValueChange={setRole} className="hz-input">
+            <option value="parent">Parent</option>
+            <option value="kid">Kid</option>
+          </Select>
         </div>
-      </div>
+        <button type="submit" className="hz-button hz-button--primary" disabled={busy}>Make a link</button>
+      </form>
 
       <div>
-        <h3 className="text-lg font-semibold text-text-bright mb-3">Active Invites</h3>
-        {invites.length === 0 ? (
-          <p className="text-text-dim text-sm">No active invite links</p>
-        ) : (
-          <div className="horizon-card-grid">
-            {invites.map((inv) => (
-              <div key={inv.id} className="min-w-0 space-y-2 rounded-xl bg-surface-lighter p-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-text-bright capitalize">{inv.role}</span>
-                    <span className="text-xs text-text-dim">by {inv.createdByName}</span>
-                  </div>
-                  <p className="text-xs text-text-dim mt-1">
-                    Expires {new Date(inv.expiresAt).toLocaleDateString()}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  <button
-                    onClick={() => copyLink(inv.token)}
-                    className="text-xs bg-surface text-primary px-3 py-1.5 rounded-lg font-medium min-h-[36px]"
-                  >
-                    {copied === inv.token ? 'Copied!' : 'Copy Link'}
-                  </button>
-                  <button
-                    onClick={() => revoke(inv.id)}
-                    className="text-xs bg-surface text-accent-red px-3 py-1.5 rounded-lg font-medium min-h-[36px]"
-                  >
-                    Revoke
-                  </button>
-                </div>
+        <h3 className="font-semibold">Open invites</h3>
+        <p className="text-sm text-ink-muted">Send a link to one person. It works once, for seven days.</p>
+        {error && <LoadError what="invites" onRetry={refetch} />}
+        {!error && invites.length === 0 && <p className="mt-3 text-sm text-ink-muted">No open invites.</p>}
+        <ul className="mt-3 space-y-3">
+          {invites.map((invite) => (
+            <li key={invite.id} className="flex flex-wrap items-end gap-3 rounded-xl bg-panel-hover p-3">
+              <div className="min-w-0 flex-1 basis-64">
+                <CopyLink label={`${invite.role === 'kid' ? 'Kid' : invite.role === 'admin' ? 'Admin' : 'Parent'}, from ${invite.createdByName}, until ${formatDate(new Date(invite.expiresAt), timezone, { month: 'long', day: 'numeric' })}`} link={`${window.location.origin}/join/${invite.token}`} />
               </div>
-            ))}
-          </div>
-        )}
+              <button type="button" className="hz-button hz-button--danger" disabled={busy} onClick={() => void run(() => api.delete(`/api/invites/${invite.id}`), 'Could not cancel this invite.')}>Cancel invite</button>
+            </li>
+          ))}
+        </ul>
       </div>
-    </div>
+    </section>
   );
 }

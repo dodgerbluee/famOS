@@ -1,0 +1,166 @@
+/* Inline symbols keep Home readable on kiosks without emoji fonts. */
+.fixed-horizon-home .horizon-icon { display: inline-block; width: 1em; height: 1em; vertical-align: -0.12em; flex: none; }
+.fixed-horizon-home .horizon-empty-icon .horizon-icon { width: 1.25rem; height: 1.25rem; }
+.fixed-horizon-top .horizon-weather-now .horizon-icon { width: 2.1rem; height: 2.1rem; color: var(--color-warning); }
+.fixed-horizon-top .horizon-hourly .horizon-icon { color: var(--color-info); }
+.horizon-emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Horizon Emoji", sans-serif; font-size: 1.05rem; font-weight: 400; }
+.fixed-horizon-timer-stream .horizon-timer b .horizon-icon { margin-right: 0.2em; }
+.fixed-horizon-timer-stream .horizon-timer > div { min-width: 0; }
+
+.horizon-celebrations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 0.55rem;
+  margin-top: 0.25rem;
+}
+
+.horizon-celebration {
+  --celebration-accent: #9bdfff;
+  --celebration-start: #203e57;
+  --celebration-end: #102237;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.8rem;
+  overflow: hidden;
+  padding: 0.58rem 0.85rem;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-left: 3px solid var(--celebration-accent);
+  border-radius: var(--radius-card);
+  background: linear-gradient(108deg, var(--celebration-start), var(--celebration-end));
+}
+
+:is(.horizon-celebration, .countdown-event-image)[data-theme='birthday'] {
+  --celebration-accent: #ffb9e4;
+  --celebration-start: #543060;
+  --celebration-end: #25284c;
+}
+
+:is(.horizon-celebration, .countdown-event-image)[data-theme='anniversary'] {
+  --celebration-accent: #f9d29a;
+  --celebration-start: #503441;
+  --celebration-end: #292037;
+}
+
+:is(.horizon-celebration, .countdown-event-image)[data-theme='new-year'] {
+  --celebration-accent: #ffdb91;
+  --celebration-start: #3d385d;
+  --celebration-end: #171a32;
+}
+
+:is(.horizon-celebration, .countdown-event-image)[data-theme='july-fourth'] {
+  --celebration-accent: #c3dcff;
+  --celebration-start: #1f436c;
+  --celebration-end: #5a2940;
+}
+
+:is(.horizon-celebration, .countdown-event-image)[data-theme='halloween'] {
+  --celebration-accent: #ffc475;
+  --celebration-start: #522e1f;
+  --celebration-end: #2f1f3d;
+}
+
+:is(.horizon-celebration, .countdown-event-image)[data-theme='thanksgiving'] {
+  --celebration-accent: #ffcd9b;
+  --celebration-start: #583e28;
+  --celebration-end: #352023;
+}
+
+:is(.horizon-celebration, .countdown-event-image)[data-theme='christmas'] {
+  --celebration-accent: #abf0c5;
+  --celebration-start: #214d42;
+  --celebration-end: #3e2033;
+}
+
+:is(.horizon-celebration, .countdown-event-image)[data-theme='mlk-day'] { --celebration-accent: #e0c9ff; --celebration-start: #42345c; --celebration-end: #203348; }
+:is(.horizon-celebration, .countdown-event-image)[data-theme='presidents-day'] { --celebration-accent: #d2d9fc; --celebration-start: #273a64; --celebration-end: #592b36; }
+:is(.horizon-celebration, .countdown-event-image)[data-theme='memorial-day'] { --celebration-accent: #ffc2c4; --celebration-start: #543345; --celebration-end: #22333a; }
+:is(.horizon-celebration, .countdown-event-image)[data-theme='juneteenth'] { --celebration-accent: #ffe087; --celebration-start: #703d35; --celebration-end: #23304b; }
+:is(.horizon-celebration, .countdown-event-image)[data-theme='labor-day'] { --celebration-accent: #ffcf9a; --celebration-start: #514a2b; --celebration-end: #2a3543; }
+:is(.horizon-celebration, .countdown-event-image)[data-theme='columbus-day'] { --celebration-accent: #9ce3e4; --celebration-start: #24565a; --celebration-end: #22314e; }
+:is(.horizon-celebration, .countdown-event-image)[data-theme='veterans-day'] { --celebration-accent: #e9dfb8; --celebration-start: #404c34; --celebration-end: #3e3449; }
+
+.horizon-celebration-symbol {
+  display: grid;
+  width: 2.45rem;
+  height: 2.45rem;
+  flex: none;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: 0.75rem;
+  background: rgb(5 10 20 / 0.22);
+  color: var(--celebration-accent);
+}
+
+.fixed-horizon-home .horizon-celebration-symbol .horizon-icon {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.horizon-celebration-copy { min-width: 0; }
+.horizon-celebration-copy small {
+  display: block;
+  color: var(--celebration-accent);
+  font-size: 0.78rem;
+  font-weight: 750;
+}
+
+.horizon-celebration-copy strong {
+  display: block;
+  font-size: clamp(1rem, 1.6vw, 1.55rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.horizon-celebration-art {
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  right: 0.9rem;
+  color: var(--celebration-accent);
+  opacity: 0.24;
+  transform: translateY(-50%) rotate(12deg);
+  pointer-events: none;
+}
+
+.fixed-horizon-home .horizon-celebration-art .horizon-icon {
+  width: 4.5rem;
+  height: 4.5rem;
+  stroke-width: 0.9;
+}
+
+.horizon-confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.horizon-confetti i {
+  position: absolute;
+  top: 55%;
+  left: var(--confetti-x);
+  width: 0.32rem;
+  height: 0.65rem;
+  border-radius: 0.12rem;
+  background: #ff9ad5;
+  opacity: 0;
+  animation: horizon-birthday-confetti 1.35s var(--confetti-delay) ease-out both;
+}
+
+.horizon-confetti i:nth-child(3n) { background: #7ee8ff; }
+.horizon-confetti i:nth-child(3n + 1) { background: #ffd37e; }
+.horizon-confetti i:nth-child(4n) { border-radius: 50%; }
+
+@keyframes horizon-birthday-confetti {
+  0% { opacity: 0; transform: translateY(0); }
+  15% { opacity: 0.95; }
+  42% { transform: translate(calc(var(--confetti-drift) * 0.55), -2rem) rotate(calc(var(--confetti-turn) * 0.55)); }
+  100% { opacity: 0; transform: translate(var(--confetti-drift), 3rem) rotate(var(--confetti-turn)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .horizon-confetti { display: none; }
+}

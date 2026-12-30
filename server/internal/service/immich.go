@@ -138,6 +138,15 @@ func (s *ImmichService) CreateSource(id, name, url, apiKey, albumID string, enab
 // url/name/albumId mean "leave unchanged" (the masked API key is handled by the
 // handler, which passes an empty apiKey to mean "keep existing").
 func (s *ImmichService) UpdateSource(id, name, url, apiKey, albumID string, setEnabled, enabled bool) (*ImmichSource, error) {
+	if apiKey == "" {
+		var address, key string
+		if err := s.db.QueryRow(`SELECT url, api_key FROM immich_sources WHERE id = ?`, id).Scan(&address, &key); err != nil {
+			return nil, err
+		}
+		if err := CheckKeptKey(key, address, cleanSetting(url)); err != nil {
+			return nil, err
+		}
+	}
 	if name != "" {
 		s.db.Exec(`UPDATE immich_sources SET name = ? WHERE id = ?`, name, id)
 	}
@@ -389,13 +398,32 @@ func (s *ImmichService) testConfig(ctx context.Context, src ImmichSource) TestRe
 	}
 }
 
-func (s *ImmichService) ProxyAsset(ctx context.Context, sourceID, assetID, size string) (io.ReadCloser, string, error) {
+// ErrImmichPhotoNotFound covers photos outside the chosen albums, which nobody
+// here may look at with the family's key.
+var ErrImmichPhotoNotFound = errors.New("photo not found in the album")
+
+// albumPhoto finds a photo and its source, if that album is shown here.
+func (s *ImmichService) albumPhoto(ctx context.Context, sourceID, assetID string) (*ImmichSource, ImmichAsset, error) {
 	src, err := s.GetSourceByID(sourceID)
+	if err != nil || !src.Enabled || src.URL == "" {
+		return nil, ImmichAsset{}, ErrImmichPhotoNotFound
+	}
+	photos, err := s.GetAlbumPhotos(ctx)
+	if err != nil {
+		return nil, ImmichAsset{}, err
+	}
+	for _, photo := range photos {
+		if photo.SourceID == sourceID && photo.ID == assetID {
+			return src, photo, nil
+		}
+	}
+	return nil, ImmichAsset{}, ErrImmichPhotoNotFound
+}
+
+func (s *ImmichService) ProxyAsset(ctx context.Context, sourceID, assetID, size string) (io.ReadCloser, string, error) {
+	src, photo, err := s.albumPhoto(ctx, sourceID, assetID)
 	if err != nil {
 		return nil, "", err
-	}
-	if src.URL == "" {
-		return nil, "", fmt.Errorf("immich URL not configured")
 	}
 
 	switch size {
@@ -405,7 +433,7 @@ func (s *ImmichService) ProxyAsset(ctx context.Context, sourceID, assetID, size 
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		src.URL+"/api/assets/"+assetID+"/thumbnail?size="+size, nil)
+		src.URL+"/api/assets/"+url.PathEscape(photo.ID)+"/thumbnail?size="+size, nil)
 	if err != nil {
 		return nil, "", err
 	}
@@ -420,8 +448,13 @@ func (s *ImmichService) ProxyAsset(ctx context.Context, sourceID, assetID, size 
 		resp.Body.Close()
 		return nil, "", fmt.Errorf("immich returned %d", resp.StatusCode)
 	}
+	kind := resp.Header.Get("Content-Type")
+	if !strings.HasPrefix(kind, "image/") {
+		resp.Body.Close()
+		return nil, "", errors.New("immich sent no picture")
+	}
 
-	return resp.Body, resp.Header.Get("Content-Type"), nil
+	return resp.Body, kind, nil
 }
 
 var ErrImmichMotionNotFound = errors.New("Live Photo clip not found")
@@ -429,28 +462,21 @@ var ErrImmichMotionNotFound = errors.New("Live Photo clip not found")
 // ProxyMotion resolves a still photo from the screensaver album before opening
 // its paired clip with the credentials of that photo's source.
 func (s *ImmichService) ProxyMotion(ctx context.Context, sourceID, assetID, byteRange string) (*http.Response, error) {
-	src, err := s.GetSourceByID(sourceID)
-	if err != nil || !src.Enabled || src.URL == "" {
+	src, photo, err := s.albumPhoto(ctx, sourceID, assetID)
+	if errors.Is(err, ErrImmichPhotoNotFound) || err == nil && !photo.HasMotion {
 		return nil, ErrImmichMotionNotFound
 	}
-	photos, err := s.GetAlbumPhotos(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for _, photo := range photos {
-		if photo.SourceID != sourceID || photo.ID != assetID || !photo.HasMotion {
-			continue
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-			src.URL+"/api/assets/"+url.PathEscape(photo.motionID)+"/video/playback", nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("x-api-key", src.APIKey)
-		if byteRange != "" {
-			req.Header.Set("Range", byteRange)
-		}
-		return s.client.Do(req)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		src.URL+"/api/assets/"+url.PathEscape(photo.motionID)+"/video/playback", nil)
+	if err != nil {
+		return nil, err
 	}
-	return nil, ErrImmichMotionNotFound
+	req.Header.Set("x-api-key", src.APIKey)
+	if byteRange != "" {
+		req.Header.Set("Range", byteRange)
+	}
+	return s.client.Do(req)
 }

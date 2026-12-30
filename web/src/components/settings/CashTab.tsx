@@ -1,7 +1,9 @@
+import { parseMoney } from '../../lib/money';
+import { MoneyInput } from '../ui/MoneyInput';
+import { display } from '../../lib/display';
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { invalidateQuery } from '../../lib/query';
-import { invalidateCurrencyNameCache } from '../../hooks/useCurrencyName';
 import type { RewardPreset } from '../sanders-cash/AwardModal';
 import { KidParticipation } from './KidParticipation';
 
@@ -49,7 +51,6 @@ export function CashTab() {
         currency_name: currencyName.trim(),
         sanders_cash_presets: JSON.stringify(cashPresets.filter(preset => preset.reason.trim())),
       });
-      invalidateCurrencyNameCache();
       invalidateQuery('/api/settings');
       setCashSaved(true);
     } catch (error) {
@@ -70,11 +71,11 @@ export function CashTab() {
             <input value={currencyName} onChange={event => setCurrencyName(event.target.value)} placeholder={familyName ? `${familyName} Cash` : 'Family Cash'} className={inputClass} />
           </label>
         <div className="space-y-4">
-          <h3 className="text-lg font-semibold text-text-bright">Quick Rewards</h3>
-          <p className="text-text-dim text-sm">Configure quick-select reasons and their default amounts for the Award modal.</p>
+          <h3 className="text-lg font-semibold text-ink">Quick Rewards</h3>
+          <p className="text-ink-muted text-sm">Configure quick-select reasons and their default amounts for the Award modal.</p>
           <div className="space-y-2">
             {cashPresets.map((preset, i) => (
-              <div key={i} className="flex items-center gap-2">
+              <div key={`${loaded}-${cashPresets.length}-${i}`} className="flex items-center gap-2">
                 <input
                   type="text"
                   value={preset.reason}
@@ -84,18 +85,17 @@ export function CashTab() {
                     setCashPresets(updated);
                   }}
                   placeholder="Reason"
+                  aria-label={`Reason ${i + 1}`}
                   className={`flex-1 ${inputClass}`}
                 />
                 <div className="relative w-24 shrink-0">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-dim font-bold">$</span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={(preset.amount / 100).toFixed(2)}
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted font-bold">{display().currencySymbol}</span>
+                  <MoneyInput
+                    aria-label={`Amount for ${preset.reason || `reason ${i + 1}`}`}
+                    defaultValue={(preset.amount / 100).toFixed(2)}
                     onChange={(e) => {
                       const updated = [...cashPresets];
-                      updated[i] = { ...updated[i], amount: Math.round((parseFloat(e.target.value) || 0) * 100) };
+                      updated[i] = { ...updated[i], amount: Math.max(0, parseMoney(e.target.value)) };
                       setCashPresets(updated);
                     }}
                     className={`pl-7 ${inputClass}`}
@@ -104,7 +104,7 @@ export function CashTab() {
                 <button
                   type="button"
                   onClick={() => { setCashSaved(false); setCashPresets(cashPresets.filter((_, j) => j !== i)); }}
-                  className="text-accent-red text-lg min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0"
+                  className="text-negative text-lg min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0"
                 >
                   ×
                 </button>

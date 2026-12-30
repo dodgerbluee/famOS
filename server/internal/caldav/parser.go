@@ -1,6 +1,9 @@
 package caldav
 
 import (
+	"fmt"
+	"io"
+	"log"
 	"strings"
 	"time"
 
@@ -27,15 +30,20 @@ type ParsedEvent struct {
 }
 
 func ParseICS(data string, loc *time.Location) ([]ParsedEvent, error) {
-	dec := ical.NewDecoder(strings.NewReader(data))
+	dec := ical.NewDecoder(strings.NewReader(strings.TrimSpace(strings.TrimPrefix(data, "\ufeff")) + "\r\n"))
 	var events []ParsedEvent
 
-	for {
+	for calendars := 0; ; calendars++ {
 		cal, err := dec.Decode()
+		if err == io.EOF && calendars > 0 {
+			return events, nil
+		}
+		// A sign-in page or a cut-off download is not an empty calendar.
 		if err != nil {
-			break
+			return nil, fmt.Errorf("not a readable calendar: %w", err)
 		}
 
+		resolveZones(cal, loc)
 		method, _ := cal.Props.Text(ical.PropMethod)
 		for _, component := range cal.Children {
 			if component.Name != ical.CompEvent {
@@ -46,13 +54,13 @@ func ParseICS(data string, loc *time.Location) ([]ParsedEvent, error) {
 			if isCancelMethod(method) && !isCancelled(parsed.Status) {
 				parsed.Status = "CANCELLED"
 			}
-			if parsed.UID != "" && !parsed.StartAt.IsZero() {
-				events = append(events, parsed)
+			if parsed.UID == "" || parsed.StartAt.IsZero() {
+				log.Printf("calendar: left out an event without a readable name or start")
+				continue
 			}
+			events = append(events, parsed)
 		}
 	}
-
-	return events, nil
 }
 
 func parsedFromICalEvent(ev ical.Event, loc *time.Location) ParsedEvent {
@@ -77,8 +85,9 @@ func parsedFromICalEvent(ev ical.Event, loc *time.Location) ParsedEvent {
 	if dtStartProp := ev.Props.Get(ical.PropDateTimeStart); dtStartProp != nil {
 		if v := dtStartProp.Params.Get("VALUE"); v == "DATE" || dtStartProp.ValueType() == ical.ValueDate {
 			parsed.AllDay = true
-			if parsed.EndAt.IsZero() && !parsed.StartAt.IsZero() {
-				parsed.EndAt = parsed.StartAt.Add(24 * time.Hour)
+			noEnd := ev.Props.Get(ical.PropDateTimeEnd) == nil && ev.Props.Get(ical.PropDuration) == nil
+			if (noEnd || parsed.EndAt.IsZero()) && !parsed.StartAt.IsZero() {
+				parsed.EndAt = parsed.StartAt.AddDate(0, 0, 1)
 			}
 		}
 	}

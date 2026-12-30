@@ -3,8 +3,8 @@ package api
 import (
 	"database/sql"
 	"errors"
+	"log"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -64,6 +64,36 @@ func (h *ChoreTemplatesHandler) History(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+func (h *ChoreTemplatesHandler) checkChore(req *service.CreateTemplateRequest) error {
+	if err := firstError(cleanTitle(&req.Title, "a title"), checkIcon(req.Icon)); err != nil {
+		return err
+	}
+	switch req.Recurrence {
+	case "", "daily", "weekly", "once", "custom":
+	default:
+		return errors.New("choose daily, weekly or once")
+	}
+	var err error
+	if req.Weekdays, err = service.CleanWeekdays(req.Recurrence, req.Weekdays); err != nil {
+		return err
+	}
+	if req.FirstDay != "" {
+		if _, err := time.Parse(time.DateOnly, req.FirstDay); err != nil {
+			return errors.New("the day is not a valid date")
+		}
+		if req.FirstDay < h.svc.Today() {
+			return errors.New("the day cannot be in the past")
+		}
+	}
+	if req.RewardAmount < 0 {
+		return errors.New("a reward cannot be below zero")
+	}
+	if len(req.AssignedMembers) == 0 {
+		return errors.New("choose at least one kid")
+	}
+	return checkAmount(req.RewardAmount)
+}
+
 func (h *ChoreTemplatesHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req service.CreateTemplateRequest
 	if err := readJSON(r, &req); err != nil {
@@ -74,18 +104,19 @@ func (h *ChoreTemplatesHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "choose a frequency")
 		return
 	}
-	if req.Title == "" {
-		writeError(w, http.StatusBadRequest, "title is required")
-		return
-	}
-	if len(req.AssignedMembers) == 0 {
-		writeError(w, http.StatusBadRequest, "at least one assigned member is required")
+	if err := h.checkChore(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	tmpl, err := h.svc.CreateTemplate(r.Context(), req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create chore template: "+err.Error())
+		if errors.Is(err, service.ErrChoreMembers) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		log.Printf("create chore: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not save this chore")
 		return
 	}
 
@@ -101,9 +132,8 @@ func (h *ChoreTemplatesHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req.Title = strings.TrimSpace(req.Title)
-	if req.Title == "" || len(req.AssignedMembers) == 0 {
-		writeError(w, http.StatusBadRequest, "a title and at least one assigned kid are required")
+	if err := h.checkChore(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	user := auth.UserFromContext(r.Context())
@@ -112,8 +142,17 @@ func (h *ChoreTemplatesHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tmpl, err := h.svc.UpdateTemplate(r.Context(), id, user.FamilyID, req)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to update chore: "+err.Error())
+	var bad service.BadChore
+	switch {
+	case errors.As(err, &bad):
+		writeError(w, http.StatusBadRequest, bad.Error())
+		return
+	case errors.Is(err, sql.ErrNoRows):
+		writeError(w, http.StatusNotFound, "this chore or one of its kids was removed")
+		return
+	case err != nil:
+		log.Printf("update chore: %v", err)
+		writeError(w, http.StatusBadGateway, "not everything was changed. Save it again to finish")
 		return
 	}
 

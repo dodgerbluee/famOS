@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { api, type GatusStatus } from '../../api/client';
+import { api, ApiError, type GatusStatus } from '../../api/client';
 import { Surface } from '../layout/Page';
 import { useQuery } from '../../lib/query';
+import { useAuth } from '../../contexts/AuthContext';
 
 const states = [
   { key: 'healthy', label: 'Operational', color: 'text-positive', dot: 'bg-positive', order: 2 },
@@ -12,6 +13,8 @@ const byStatus = Object.fromEntries(states.map(state => [state.key, state])) as 
 
 export function GatusWidget() {
   const { data, error } = useQuery<GatusStatus>('/api/gatus/status', () => api.get('/api/gatus/status'), { refetchInterval: 60_000 });
+  const { hasPermission } = useAuth();
+  const notSetUp = error instanceof ApiError && error.status === 404;
   const [filter, setFilter] = useState<GatusStatus['services'][number]['status'] | 'issues' | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -49,13 +52,13 @@ export function GatusWidget() {
   }
 
   return (
-    <Surface className="flex min-h-0 min-w-0 flex-col overflow-hidden md:h-full">
+    <Surface className={`flex min-h-0 min-w-0 flex-col overflow-hidden ${error ? '' : 'md:h-full'}`}>
       <div className="shrink-0 space-y-2.5 p-3 sm:px-4">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold text-ink">Services</h2>
           {data && !error && <span className="text-xs text-ink-muted">{data.total} monitored</span>}
         </header>
-        {error ? <p role="status" className="text-sm text-ink-muted">{error.message}</p> : !data ? (
+        {error ? <p role="status" className="text-sm text-ink-muted">{notSetUp ? `Service status is not set up.${hasPermission('settings.edit') ? ' Add Gatus in Settings › Integrations.' : ''}` : 'Could not read the status of your services. Horizon keeps trying.'}</p> : !data ? (
           <p role="status" className="text-sm text-ink-muted">Checking services…</p>
         ) : (
           <>

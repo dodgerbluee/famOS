@@ -3,9 +3,10 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/sandershome/server/internal/db"
@@ -14,14 +15,13 @@ import (
 type GatusService struct {
 	db     *db.DB
 	client *http.Client
-	cache  *TTLCache[*GatusStatus]
+	cache  StatusCache[*GatusStatus]
 }
 
 func NewGatusService(database *db.DB) *GatusService {
 	return &GatusService{
 		db:     database,
 		client: &http.Client{Timeout: 10 * time.Second},
-		cache:  NewTTLCache[*GatusStatus](20 * time.Second),
 	}
 }
 
@@ -54,25 +54,27 @@ type GatusServiceSummary struct {
 	Status string `json:"status"`
 }
 
+// ErrNoGatus means there is no status page to ask.
+var ErrNoGatus = errors.New("service status is not set up")
+
 func (s *GatusService) getURL() (string, error) {
 	var raw string
 	err := s.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'gatus_url'`).Scan(&raw)
-	if err != nil || strings.TrimSpace(raw) == "" {
-		return "", fmt.Errorf("gatus URL not configured — add it in Settings")
+	if err != nil || cleanSetting(raw) == "" {
+		return "", ErrNoGatus
 	}
-	return strings.Trim(strings.TrimSpace(raw), `"`), nil
+	return cleanSetting(raw), nil
 }
 
 func (s *GatusService) GetStatus(ctx context.Context) (*GatusStatus, error) {
-	if cached, ok := s.cache.Get(); ok {
-		return cached, nil
-	}
-
 	baseURL, err := s.getURL()
 	if err != nil {
 		return nil, err
 	}
+	return s.cache.Get(ctx, baseURL, func(ctx context.Context) (*GatusStatus, error) { return s.fetch(ctx, baseURL) })
+}
 
+func (s *GatusService) fetch(ctx context.Context, baseURL string) (*GatusStatus, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/v1/endpoints/statuses", nil)
 	if err != nil {
 		return nil, err
@@ -80,7 +82,8 @@ func (s *GatusService) GetStatus(ctx context.Context) (*GatusStatus, error) {
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("gatus unreachable: %w", err)
+		log.Printf("gatus: %v", err)
+		return nil, fmt.Errorf("Gatus is not answering")
 	}
 	defer resp.Body.Close()
 
@@ -116,7 +119,6 @@ func (s *GatusService) GetStatus(ctx context.Context) (*GatusStatus, error) {
 		}
 	}
 
-	s.cache.Set(status)
 	return status, nil
 }
 

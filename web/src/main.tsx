@@ -1,12 +1,13 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './family.css'
 import App from './App'
 import { clearReloadParameter, recoverFromStaleAssets, reloadLatestApp } from './lib/appVersion'
 import { ErrorBoundary } from './components/ErrorBoundary'
 
 clearReloadParameter()
-if (import.meta.env.PROD) recoverFromStaleAssets(import.meta.url)
+if (import.meta.env.PROD) recoverFromStaleAssets()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -24,7 +24,7 @@ func TestActivityListPersistsDailyCompletion(t *testing.T) {
 	database.Exec(`INSERT INTO families (id, name) VALUES (?, 'Test')`, familyID)
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id) VALUES (?, 'Kid', 'kid', '#fff', ?)`, memberID, familyID)
 
-	svc := NewActivityService(database, NewVikunjaService(database), time.UTC)
+	svc := NewActivityService(database, NewVikunjaService(database, time.UTC), time.UTC)
 	dateKey := time.Now().UTC().Format("2006-01-02")
 	if err := svc.RecordCompletion(familyID, memberID, "chore", dateKey); err != nil {
 		t.Fatal(err)

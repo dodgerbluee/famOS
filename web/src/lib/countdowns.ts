@@ -31,6 +31,13 @@ export function formatCountdownDate(date: string, compact = false) {
   return Number.isFinite(value.getTime()) ? (compact ? shortDate : fullDate).format(value) : date;
 }
 
+/** How far away a countdown is, as a big part, a small part, and one sentence. */
+export function countdownDays(daysAway: number) {
+  if (daysAway <= 0) return { big: 'Today', small: '', short: 'Today', spoken: 'Today' };
+  const small = `${daysAway === 1 ? 'day' : 'days'} to go`;
+  return { big: String(daysAway), small, short: `${daysAway}d`, spoken: `${daysAway} ${small}` };
+}
+
 export function countdownCategoryLabel(category: Countdown['category']) {
   return category.charAt(0).toUpperCase() + category.slice(1);
 }

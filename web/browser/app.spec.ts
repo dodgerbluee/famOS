@@ -1,0 +1,992 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { adminApi, calendarFeed, kid, pageFor, PASSWORD } from './household.ts';
+
+test('a new family sets itself up and lands on Home', async ({ page }) => {
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/setup$/);
+  await page.getByLabel('Family Name').fill('Testers');
+  await page.getByLabel('Your Name').fill('Alex');
+  await page.getByLabel('Username').fill('alex');
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.locator('form button[type=submit]').click();
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(page).toHaveTitle('Horizon');
+  // The server runs in UTC, as in a container; the family lives where the browser is.
+  expect((await (await page.request.get('/api/config')).json() as { timezone: string }).timezone).toBe('America/Chicago');
+});
+
+test('signing in says what is wrong', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Username').fill('ALEX');
+  await page.getByLabel('Password').fill('nope');
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.getByRole('alert')).toHaveText(/do not match/);
+  await page.route('**/api/auth/login', (route) => route.abort());
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.getByRole('alert')).toHaveText(/not answering/);
+  await page.unroute('**/api/auth/login');
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+});
+
+test('a screen that starts before the server waits instead of asking to sign in', async ({ page, request }) => {
+  await adminApi(request);
+  await page.context().addCookies((await request.storageState()).cookies);
+  let down = true;
+  await page.route('**/api/auth/me', (route) => (down ? route.abort() : route.continue()));
+  await page.goto('/');
+  await expect(page.getByText('not answering yet')).toBeVisible();
+  await expect(page).not.toHaveURL(/login/);
+  down = false;
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible({ timeout: 15_000 });
+});
+
+test('Home opens an event, and a week day changes the day shown', async ({ browser, request }) => {
+  await adminApi(request);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date());
+  const feed = await calendarFeed('Dentist', today);
+  try {
+    const source = await request.post('/api/calendar/sources', { data: { name: 'School', type: 'ics_url', url: feed.url, color: '#89b4fa' } });
+    expect(source.ok()).toBeTruthy();
+    const page = await pageFor(browser, 'alex');
+    await page.goto('/');
+    await page.getByRole('region', { name: 'Day events' }).getByRole('button', { name: /Dentist/ }).click();
+    await expect(page.getByRole('dialog')).toContainText('Bring the form');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await page.getByRole('button', { name: 'Next day' }).click();
+    await expect(page.getByText(/^Nothing on /)).toBeVisible();
+    await page.getByRole('region', { name: 'Week events' }).locator('[aria-current=date]').getByRole('button', { name: /^Show / }).click();
+    await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  } finally {
+    feed.server.close();
+  }
+});
+
+test('cash given by a parent shows on every open screen, also after leaving Home', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await kid(request, 'Robin');
+  const page = await pageFor(browser, 'alex');
+  const money = page.locator('.fixed-horizon-cash');
+  await page.goto('/');
+  await expect(money).toContainText('Robin');
+  for (const [amount, balance] of [[250, '2.50'], [500, '7.50']] as const) {
+    expect((await request.post(`/api/sanders-cash/quick-award/${id}`, { data: { amount, reason: 'Helping' } })).ok()).toBeTruthy();
+    await expect(money).toContainText(balance);
+  }
+  await page.goto('/sanders-cash');
+  await page.getByRole('link', { name: 'Home', exact: true }).first().click();
+  await expect(money).toContainText('7.50');
+});
+
+test('a kid asks for a reward and an adult approves it', async ({ browser, request }) => {
+  await adminApi(request);
+  await kid(request, 'Robin');
+  expect((await request.post('/api/rewards', { data: { name: 'Movie night', cost: 300 } })).ok()).toBeTruthy();
+  const kidPage = await pageFor(browser, 'robin');
+  await kidPage.goto('/sanders-cash/store');
+  await kidPage.getByRole('button', { name: /Movie night|Ask/ }).first().click();
+  const confirm = kidPage.getByRole('dialog').getByRole('button', { name: /ask|yes|request/i });
+  if (await confirm.count()) await confirm.first().click();
+  await expect.poll(async () => ((await (await request.get('/api/rewards/redemptions')).json()) as { status: string }[])[0]?.status).toBe('pending');
+
+  const adult = await pageFor(browser, 'alex');
+  await adult.goto('/sanders-cash');
+  await adult.getByRole('button', { name: /approve/i }).first().click();
+  await expect.poll(async () => ((await (await request.get('/api/sanders-cash/accounts')).json()) as { balance: number }[])[0].balance).toBe(450);
+});
+
+test('kids see only the pages meant for them, and changes apply at once', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await kid(request, 'Robin');
+  const page = await pageFor(browser, 'robin');
+  for (const path of ['/settings', '/tasks', '/batch', '/chores/manage']) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { name: 'This page is not turned on for you' })).toBeVisible();
+  }
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Homelab' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Notes' }).first()).toBeVisible();
+  const change = (allowed: boolean) => request.put(`/api/family/${id}/permissions`, { data: { permission: 'notes.view', allowed } });
+  expect((await change(false)).ok()).toBeTruthy();
+  await expect(page.getByRole('link', { name: 'Notes' })).toHaveCount(0);
+  expect((await change(true)).ok()).toBeTruthy();
+});
+
+test('an open page keeps its content when permissions change', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await kid(request, 'Wren');
+  const page = await pageFor(browser, 'wren');
+  await page.goto('/');
+  const progress = page.locator('.fixed-horizon-family');
+  await expect(progress).toContainText('Wren');
+  const asked = page.waitForResponse((response) => response.url().includes('/api/dashboard') && response.ok());
+  const change = await request.put(`/api/family/${id}/permissions`, { data: { permission: 'cameras.view', allowed: true } });
+  expect(change.ok()).toBeTruthy();
+  await asked;
+  await expect(progress).toContainText('Wren');
+  await expect(page.locator('.fixed-horizon-cash')).toContainText('Wren');
+});
+
+test('an adult gives a kid a login from Settings', async ({ browser, request }) => {
+  await adminApi(request);
+  expect((await request.post('/api/family', { data: { name: 'Lee', role: 'kid', color: '#a6e3a1' } })).ok()).toBeTruthy();
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Edit Lee' }).click();
+  await page.getByLabel('Username').fill('lee');
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Save Changes' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await (await pageFor(browser, 'lee')).goto('/');
+});
+
+test('a lost connection is said out loud', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  let drop = () => {};
+  let refuse = false;
+  await page.routeWebSocket('**/ws', (socket) => {
+    if (refuse) { void socket.close(); return; }
+    socket.connectToServer();
+    drop = () => { refuse = true; void socket.close(); };
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  drop();
+  await expect(page.getByText('No connection. Showing older information.')).toBeVisible({ timeout: 15_000 });
+  refuse = false;
+  await expect(page.getByText('No connection. Showing older information.')).toBeHidden({ timeout: 45_000 });
+});
+
+const PAGES = ['/chores/activity', '/chores/manage', '/', '/calendar', '/chores', '/tasks', '/sanders-cash', '/sanders-cash/store', '/notes', '/countdowns', '/weather', '/settings', '/batch', '/homelab', '/music'];
+
+/** Picks from this app's own select control. */
+async function choose(scope: Page | Locator, label: string | RegExp, option: string) {
+  await scope.getByRole('button', { name: label }).click();
+  await scope.getByRole('option', { name: option, exact: true }).click();
+}
+
+async function problems(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  return violations.flatMap((rule) => rule.nodes.map((node) => `${rule.id}: ${node.target.join(' ')} ${node.failureSummary?.split('\n')[1]?.trim() ?? ''}`));
+}
+
+/** Sections of Home must not cover each other, and a wall screen is read from across a room. */
+async function smallText(page: Page) {
+  return page.evaluate(() => {
+    const found = new Set<string>();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const parent = walker.currentNode.parentElement!;
+      const text = walker.currentNode.textContent?.trim();
+      if (!text || parent.closest('.sr-only, [aria-hidden=true]') || !parent.checkVisibility()) continue;
+      const size = parseFloat(getComputedStyle(parent).fontSize);
+      if (size < 16) found.add(`“${text}” is only ${size}px on a wall screen`);
+    }
+    return [...found];
+  });
+}
+
+async function homeLayoutProblems(page: Page) {
+  return page.evaluate(() => {
+    const found: string[] = [];
+    const sections = [...document.querySelectorAll<HTMLElement>('.fixed-horizon-home > section')];
+    for (const [index, section] of sections.entries()) {
+      const next = sections[index + 1];
+      if (!next) continue;
+      const bottom = Math.max(...[section, ...section.querySelectorAll<HTMLElement>('.horizon-week-day, .horizon-event')].map((part) => part.getBoundingClientRect().bottom));
+      if (bottom > next.getBoundingClientRect().top + 1) found.push(`Home: ${section.className} covers ${next.className}`);
+    }
+    return found;
+  });
+}
+
+for (const size of [{ name: 'phone', width: 390, height: 844 }, { name: 'wall screen', width: 1920, height: 1080 }]) {
+  test(`every page is accessible and fits a ${size.name}`, async ({ browser, request }) => {
+    test.setTimeout(120_000);
+    await adminApi(request);
+    const page = await pageFor(browser, 'alex');
+    await page.setViewportSize(size);
+    const crashes: string[] = [];
+    page.on('pageerror', (error) => crashes.push(error.message));
+    const found: string[] = [];
+    for (const path of PAGES) {
+      await page.goto(path);
+      await page.waitForTimeout(900);
+      if (await page.locator('h1').filter({ visible: true }).count() !== 1) found.push(`${path} needs exactly one main heading`);
+      found.push(...(await problems(page)).map((problem) => `${path} ${problem}`));
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) found.push(`${path} scrolls sideways`);
+      if (path === '/') found.push(...await homeLayoutProblems(page));
+      if (size.name === 'wall screen') found.push(...(await smallText(page)).map((problem) => `${path}: ${problem}`));
+    }
+    expect(crashes).toEqual([]);
+    expect(found).toEqual([]);
+  });
+}
+
+test('every settings section is accessible', async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/settings');
+  const found: string[] = [];
+  const check = async (name: string) => {
+    await page.waitForTimeout(300);
+    found.push(...(await problems(page)).map((problem) => `${name} ${problem}`));
+  };
+  for (const [group, least] of [['Settings sections', 9], ['Integrations', 10]] as const) {
+    const buttons = page.getByRole('navigation', { name: group }).getByRole('button');
+    await expect(buttons.nth(least - 1)).toBeVisible();
+    for (const button of await buttons.all()) {
+      await button.click();
+      await check(`${group} › ${await button.innerText()}`);
+    }
+  }
+  expect(found).toEqual([]);
+});
+
+test('the sign-in page is accessible', async ({ page }) => {
+  await page.goto('/login');
+  await expect(page.getByRole('heading', { name: 'Horizon' })).toBeVisible();
+  expect(await problems(page)).toEqual([]);
+});
+
+test('a new household can plan without any other service', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/calendar');
+  await page.getByRole('button', { name: /add event|new event/i }).first().click();
+  const form = page.getByRole('dialog');
+  await choose(form, /^Calendar:/, 'Family');
+  await form.getByLabel('Title').fill('Camping');
+  await form.getByLabel('All day').focus();
+  await page.keyboard.press('Space');
+  await expect(form.getByLabel('Start time')).toBeHidden();
+  const today = await form.getByLabel('Start date').inputValue();
+  const later = (days: number) => new Date(Date.parse(`${today}T12:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+  await form.getByLabel('End date').fill(later(2));
+  await form.getByRole('button', { name: 'Add Event' }).click();
+  await expect(form).toBeHidden();
+
+  await page.goto('/');
+  await page.getByRole('region', { name: 'Day events' }).getByRole('button', { name: /Camping/ }).click();
+  await form.getByRole('button', { name: 'Edit' }).click();
+  await form.getByLabel('Start date').fill(later(1));
+  await expect(form.getByLabel('End date')).toHaveValue(later(3));
+  expect(await problems(page)).toEqual([]);
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toBeHidden();
+  const events = await (await request.get(`/api/calendar/events?start=${today}&end=${later(6)}`)).json() as { title: string; startAt: string; endAt: string }[];
+  const trip = events.find((event) => event.title === 'Camping');
+  expect([trip?.startAt.slice(0, 10), trip?.endAt.slice(0, 10)]).toEqual([later(1), later(3)]);
+});
+
+test('a chore can be added and checked off, and pays', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await kid(request, 'Robin');
+  const balance = async () => ((await (await request.get('/api/sanders-cash/accounts')).json()) as { memberId: string; balance: number }[]).find((account) => account.memberId === id)!.balance;
+  const before = await balance();
+  expect((await request.post('/api/chore-templates', { data: { title: 'Feed the cat', recurrence: 'daily', rewardAmount: 25, assignedMembers: [id] } })).ok()).toBeTruthy();
+  const page = await pageFor(browser, 'robin');
+  await page.goto('/chores');
+  await page.getByRole('button', { name: /Feed the cat/ }).or(page.getByRole('checkbox', { name: /Feed the cat/ })).first().click();
+  await expect.poll(balance).toBe(before + 25);
+});
+
+test('two devices changing one note keep both versions', async ({ browser, request }) => {
+  await adminApi(request);
+  expect((await request.post('/api/notes', { data: { title: 'Groceries', content: 'eggs' } })).ok()).toBeTruthy();
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/notes');
+  await page.getByRole('button', { name: /Groceries/ }).first().click();
+  await page.getByLabel('Note content').fill('eggs, bread');
+  const [note] = await (await request.get('/api/notes')).json() as { id: string }[];
+  await page.waitForTimeout(1100);
+  expect((await request.put(`/api/notes/${note.id}`, { data: { title: 'Groceries', content: 'eggs, milk' } })).ok()).toBeTruthy();
+  await page.getByRole('button', { name: 'Save note' }).click();
+  await expect(page.getByText(/saved as a copy/)).toBeVisible();
+  const notes = await (await request.get('/api/notes')).json() as { content: string }[];
+  expect(notes.map(({ content }) => content).sort()).toEqual(['eggs, bread', 'eggs, milk']);
+});
+
+test('display choices reach every open screen', async ({ browser, request }) => {
+  await adminApi(request);
+  const other = await pageFor(browser, 'alex');
+  await other.goto('/');
+  const clock = other.locator('.briefing-time');
+  await expect(clock).toHaveText(/[AP]M/);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/settings?section=display');
+  await choose(page, /^Clock/, '13:30');
+  await page.getByLabel('Currency symbol').fill('€');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(clock).toHaveText(/^\d\d:\d\d$/);
+  await expect(other.locator('.fixed-horizon-cash')).toContainText('€');
+  await expect(page.getByRole('heading', { name: 'Display' })).toBeVisible();
+  expect((await request.put('/api/settings', { data: { display_clock: '', display_currency_symbol: '' } })).ok()).toBeTruthy();
+  await expect(clock).toHaveText(/[AP]M/);
+});
+
+test('a wall screen loads a new version by itself', async ({ browser, request }) => {
+  await adminApi(request);
+  const { pairingToken } = await (await request.post('/api/kiosks', { data: { name: 'Kitchen' } })).json() as { pairingToken: string };
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(`/kiosk/pair/${pairingToken}`);
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  let updated = false;
+  let loads = 0;
+  let drop = () => {};
+  await page.routeWebSocket('**/ws', (socket) => {
+    socket.connectToServer();
+    drop = () => { void socket.close(); };
+  });
+  await page.route((url) => url.pathname === '/', async (route) => {
+    if (route.request().resourceType() === 'document') { loads++; await route.continue(); return; }
+    const response = await route.fetch();
+    const body = await response.text();
+    await route.fulfill({ response, body: updated && loads < 2 ? body.replace(/\/assets\/index-[^"]+\.js/, '/assets/index-newer.js') : body });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(loads).toBe(1);
+  updated = true;
+  drop();
+  await expect.poll(() => loads, { timeout: 15_000 }).toBe(2);
+});
+
+test('forms in dialogs are accessible', async ({ browser, request }) => {
+  await adminApi(request);
+  await kid(request, 'Robin');
+  const page = await pageFor(browser, 'alex');
+  const found: string[] = [];
+  for (const [path, button] of [
+    ['/calendar', /add event|new event/i], ['/chores', /add chore/i], ['/settings?section=calendars', /add calendar/i],
+    ['/settings', /^edit /i], ['/sanders-cash/store', /add reward/i], ['/countdowns', /countdown/i],
+  ] as const) {
+    await page.goto(path);
+    await page.getByRole('main').getByRole('button', { name: button }).first().click();
+    await expect(page.getByRole('dialog').first()).toBeVisible();
+    await page.waitForTimeout(300);
+    found.push(...(await problems(page)).map((problem) => `${path} dialog ${problem}`));
+  }
+  expect(found).toEqual([]);
+});
+
+test('a page opened while the server is away loads when it is back', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  let away = true;
+  await page.route('**/*', (route) => (away ? route.abort() : route.continue()));
+  const menu = page.getByRole('navigation', { name: 'Primary' }).filter({ visible: true });
+  await menu.getByRole('link', { name: 'Countdowns' }).click();
+  await page.waitForTimeout(1000);
+  await expect(menu).toBeVisible();
+  away = false;
+  await expect(page.getByRole('heading', { name: 'Countdowns', exact: true })).toBeVisible({ timeout: 10_000 });
+});
+
+test('a busy day stays inside its place and says what is hidden', async ({ browser, request }) => {
+  await adminApi(request);
+  const [source] = await (await request.get('/api/calendar/sources')).json() as { id: string }[];
+  const page = await pageFor(browser, 'alex');
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/calendar');
+  const today = await page.evaluate(() => new Intl.DateTimeFormat('en-CA').format(new Date()));
+  const ids: string[] = [];
+  for (let hour = 8; hour < 20; hour++) {
+    const start = String(hour).padStart(2, '0');
+    const created = await request.post('/api/calendar/events', { data: { sourceId: source.id, title: `Busy ${hour}`, startAt: `${today}T${start}:00`, endAt: `${today}T${start}:30` } });
+    ids.push((await created.json() as { id: string }).id);
+  }
+  for (const viewport of [{ width: 1920, height: 1080 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.getByRole('region', { name: 'Day events' }).getByText('Busy 8')).toBeVisible();
+    expect(await homeLayoutProblems(page)).toEqual([]);
+    await expect(page.getByRole('button', { name: /^\+\d+ more$/ }).first()).toBeVisible();
+  }
+  for (const id of ids) await request.delete(`/api/calendar/events/${id}`);
+});
+
+test('a new name reaches every open screen, and typing is not lost by accident', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await kid(request, 'Robin');
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/');
+  await expect(page.locator('.horizon-person').getByText('Robin', { exact: true })).toBeVisible();
+  await request.put(`/api/family/${id}`, { data: { name: 'Robbie' } });
+  await expect(page.locator('.horizon-person').getByText('Robbie', { exact: true })).toBeVisible();
+  await request.put(`/api/family/${id}`, { data: { name: 'Robin' } });
+
+  await page.goto('/calendar');
+  await page.getByRole('button', { name: 'Add event' }).click();
+  await page.getByLabel('Title').fill('Half done');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Close without saving?' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByLabel('Title')).toHaveValue('Half done');
+});
+
+test('one repeat can be moved or removed without the others', async ({ browser, request }) => {
+  await adminApi(request);
+  const [source] = await (await request.get('/api/calendar/sources')).json() as { id: string }[];
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/calendar');
+  const today = await page.evaluate(() => new Intl.DateTimeFormat('en-CA').format(new Date()));
+  const later = (days: number) => new Date(Date.parse(`${today}T12:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+  await request.post('/api/calendar/events', { data: { sourceId: source.id, title: 'Piano', startAt: `${today}T16:00`, endAt: `${today}T17:00`, repeat: 'daily', repeatUntil: later(3) } });
+  const days = async () => ((await (await request.get(`/api/calendar/events?start=${today}&end=${later(6)}`)).json()) as { title: string; startAt: string }[])
+    .filter((event) => event.title === 'Piano').map((event) => event.startAt.slice(0, 16));
+  expect(await days()).toHaveLength(4);
+  await page.goto('/');
+  await page.getByRole('region', { name: 'Day events' }).getByRole('button', { name: /Piano/ }).click();
+  const form = page.getByRole('dialog');
+  await form.getByRole('button', { name: 'Edit' }).click();
+  await form.getByLabel('Start time').fill('18:00');
+  await expect(form.getByLabel('End time')).toHaveValue('19:00');
+  expect(await problems(page)).toEqual([]);
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toBeHidden();
+  expect(await days()).toEqual([`${today}T18:00`, `${later(1)}T16:00`, `${later(2)}T16:00`, `${later(3)}T16:00`]);
+  await page.getByRole('button', { name: 'Next day' }).click();
+  await page.getByRole('region', { name: 'Day events' }).getByRole('button', { name: /Piano/ }).click();
+  await form.getByRole('button', { name: 'Delete' }).click();
+  await form.getByRole('button', { name: 'This and later' }).click();
+  await expect.poll(days).toEqual([`${today}T18:00`]);
+});
+
+test('how often an event repeats can be changed later', async ({ browser, request }) => {
+  await adminApi(request);
+  const [source] = await (await request.get('/api/calendar/sources')).json() as { id: string }[];
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/');
+  const today = await page.evaluate(() => new Intl.DateTimeFormat('en-CA').format(new Date()));
+  const later = (days: number) => new Date(Date.parse(`${today}T12:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+  await request.post('/api/calendar/events', { data: { sourceId: source.id, title: 'Vitamins', startAt: `${today}T23:00`, endAt: `${today}T23:30` } });
+  const days = async () => ((await (await request.get(`/api/calendar/events?start=${today}&end=${later(20)}`)).json()) as { title: string; startAt: string }[])
+    .filter((event) => event.title === 'Vitamins').map((event) => event.startAt.slice(0, 10));
+  const open = async () => {
+    await page.reload();
+    await page.getByRole('region', { name: 'Day events' }).getByRole('button', { name: /Vitamins/ }).click();
+  };
+  const form = page.getByRole('dialog');
+  await open();
+  await form.getByRole('button', { name: 'Edit' }).click();
+  await choose(form, 'Repeats', 'Every day');
+  await form.getByLabel('Last day').fill(later(2));
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toBeHidden();
+  expect(await days()).toEqual([today, later(1), later(2)]);
+
+  await open();
+  await expect(form).toContainText('Every day');
+  await form.getByRole('button', { name: 'Edit' }).click();
+  await form.getByRole('button', { name: 'Every one' }).click();
+  await expect(form.getByLabel('Last day')).toHaveValue(later(2));
+  await choose(form, 'Repeats', 'Every week');
+  await form.getByLabel('Last day').fill(later(14));
+  expect(await problems(page)).toEqual([]);
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toBeHidden();
+  expect(await days()).toEqual([today, later(7), later(14)]);
+
+  await open();
+  await form.getByRole('button', { name: 'Edit' }).click();
+  await form.getByRole('button', { name: 'Every one' }).click();
+  await choose(form, 'Repeats', 'Never');
+  await expect(form).toContainText('Only this one stays');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toBeHidden();
+  expect(await days()).toEqual([today]);
+  await open();
+  await form.getByRole('button', { name: 'Delete' }).click();
+  await form.getByRole('button', { name: 'Yes' }).click();
+  await expect.poll(days).toEqual([]);
+});
+
+test('a wall screen left alone goes back to today on Home', async ({ browser, request }) => {
+  await adminApi(request);
+  const { pairingToken } = await (await request.post('/api/kiosks', { data: { name: 'Hall' } })).json() as { pairingToken: string };
+  const page = await (await browser.newContext()).newPage();
+  await page.clock.install();
+  await page.goto(`/kiosk/pair/${pairingToken}`);
+  const today = page.getByRole('heading', { name: 'Today' });
+  await expect(today).toBeVisible();
+  await page.getByRole('button', { name: 'Next day' }).click();
+  await expect(today).toBeHidden();
+  await page.clock.fastForward('02:00');
+  await expect(today).toBeHidden();
+  await page.clock.fastForward('05:00');
+  await expect(today).toBeVisible();
+
+  await page.getByRole('link', { name: 'Notes' }).click();
+  await page.getByRole('button', { name: /new note/i }).first().click();
+  await page.getByLabel(/title/i).first().fill('Half a thought');
+  await page.clock.fastForward('20:00');
+  await expect(page).toHaveURL(/notes/);
+  await page.getByRole('link', { name: 'Calendar' }).click();
+  await expect(page.getByRole('button', { name: 'Next month' })).toBeVisible();
+  await page.clock.fastForward('06:00');
+  await expect(today).toBeVisible();
+
+  // Something half typed waits longer, and is not lost.
+  await page.getByRole('link', { name: 'Notes' }).click();
+  await page.getByRole('button', { name: /new note/i }).first().click();
+  await page.getByLabel(/title/i).first().fill('Left on the wall');
+  await page.clock.fastForward('31:00');
+  await expect(today).toBeVisible();
+  await page.getByRole('link', { name: 'Notes' }).click();
+  await expect(page.getByText('Left on the wall').first()).toBeVisible();
+  // A dialog nobody typed in closes with the rest.
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await page.getByRole('button', { name: '+ Timer' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.clock.fastForward('06:00');
+  await expect(page.getByRole('dialog')).toBeHidden();
+});
+
+test('an open calendar moves on at midnight, and a full month fits a wall screen', async ({ browser, request }) => {
+  await adminApi(request);
+  const [source] = await (await request.get('/api/calendar/sources')).json() as { id: string }[];
+  const ids: string[] = [];
+  for (let hour = 8; hour < 22; hour++) {
+    const start = `2027-01-31T${String(hour).padStart(2, '0')}`;
+    const created = await request.post('/api/calendar/events', { data: { sourceId: source.id, title: `Full ${hour}`, startAt: `${start}:00`, endAt: `${start}:30` } });
+    ids.push((await created.json() as { id: string }).id);
+  }
+  const page = await pageFor(browser, 'alex');
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.clock.install({ time: new Date('2027-01-30T23:58:00-06:00') });
+  await page.goto('/calendar');
+  await expect(page.getByText('Full 8')).toBeVisible();
+  const more = page.getByRole('button', { name: /^\+\d more$/ }).last();
+  await expect(more).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: 'day', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /January 30/ })).toBeVisible();
+  await page.clock.fastForward('03:00');
+  await expect(page.getByRole('heading', { name: /January 31/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Previous day' }).click();
+  await page.clock.fastForward('24:00:00');
+  await expect(page.getByRole('heading', { name: /January 30/ })).toBeVisible();
+  for (const id of ids) await request.delete(`/api/calendar/events/${id}`);
+});
+
+test('a server that hangs is noticed, although the socket stays open', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  let sockets = 0;
+  await page.routeWebSocket('**/ws', (socket) => { if (sockets++) void socket.close(); });
+  await page.clock.install();
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(page.getByText('No connection.')).toBeHidden();
+  await page.clock.fastForward(100_000);
+  await expect(page.getByText('No connection.')).toBeVisible({ timeout: 15_000 });
+});
+
+test('an invite can be copied on a plain http address', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await page.goto('/settings');
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Invites' }).click();
+  await page.getByRole('button', { name: 'Make a link' }).click();
+  const link = page.getByLabel(/^Parent, from Alex/);
+  await expect(link).toHaveValue(/\/join\/[0-9a-f]{64}$/);
+  await page.getByRole('button', { name: 'Copy' }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await problems(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Cancel invite' }).click();
+  await expect(page.getByText('No open invites.')).toBeVisible();
+});
+
+test('changing page stays cheap with a full calendar', async ({ browser, request }) => {
+  await adminApi(request);
+  const [source] = await (await request.get('/api/calendar/sources')).json() as { id: string }[];
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const made: string[] = [];
+  for (let hour = 8; hour < 14; hour++) {
+    const created = await request.post('/api/calendar/events', { data: { sourceId: source.id, title: `Lesson ${hour}`, startAt: `${day(-10)}T${String(hour).padStart(2, '0')}:00`, endAt: `${day(-10)}T${String(hour).padStart(2, '0')}:30`, repeat: 'daily', repeatUntil: day(25) } });
+    made.push((await created.json() as { id: string }).id);
+  }
+  const page = await pageFor(browser, 'alex');
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.addInitScript(() => {
+    const Real = Intl.DateTimeFormat;
+    const counts = { built: 0 };
+    Object.assign(window, { counts });
+    Intl.DateTimeFormat = new Proxy(Real, {
+      construct(target, args) { counts.built++; return Reflect.construct(target, args); },
+      apply(target, self, args) { counts.built++; return Reflect.apply(target, self, args); },
+    });
+  });
+  await page.goto('/calendar');
+  await expect(page.getByText('Lesson 8').first()).toBeVisible();
+  const menu = page.getByRole('navigation').last();
+  await menu.getByRole('link', { name: 'Home' }).click();
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  const built = () => page.evaluate(() => (window as unknown as { counts: { built: number } }).counts.built);
+  const before = await built();
+  for (const name of ['Chores', 'Calendar', 'Tasks', 'Home', 'Calendar']) {
+    await menu.getByRole('link', { name }).click();
+    await expect(page.locator('h1').filter({ visible: true })).toHaveCount(1);
+  }
+  // Building one per event and day took thousands, and seconds on a wall screen.
+  expect(await built() - before).toBeLessThan(150);
+  for (const id of made) await request.delete(`/api/calendar/events/${id}`);
+});
+
+test('the weather location is found by name, and saving one service leaves the others alone', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.route('**/api/weather/places?q=Springfield', (route) => route.fulfill({ json: [{ name: 'Springfield, Illinois', lat: 39.8, lon: -89.64 }] }));
+  await page.goto('/settings?section=integrations&service=weather');
+  await page.getByLabel('Town or postal code').fill('Springfield');
+  await request.put('/api/settings', { data: { gatus_url: 'http://status.test' } });
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Springfield, Illinois' }).click();
+  await expect(page.getByLabel('Latitude')).toHaveValue('39.8');
+  expect(await problems(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  const saved = await (await request.get('/api/settings')).json() as Record<string, string>;
+  expect([saved.location_lat, saved.location_lon, saved.gatus_url]).toEqual(['39.8', '-89.64', 'http://status.test']);
+  await request.put('/api/settings', { data: { gatus_url: '', location_lat: '', location_lon: '' } });
+});
+
+test('the calendar opens at today on a phone, and a month shows the days around it', async ({ browser, request }) => {
+  await adminApi(request);
+  const [source] = await (await request.get('/api/calendar/sources')).json() as { id: string }[];
+  const ids: string[] = [];
+  for (const day of [...Array.from({ length: 27 }, (_, index) => `2028-02-${String(index + 1).padStart(2, '0')}`), '2028-03-02']) {
+    const created = await request.post('/api/calendar/events', { data: { sourceId: source.id, title: `On ${day}`, startAt: `${day}T09:00`, endAt: `${day}T10:00` } });
+    ids.push((await created.json() as { id: string }).id);
+  }
+  const trip = await request.post('/api/calendar/events', { data: { sourceId: source.id, title: 'Trip', allDay: true, startAt: '2028-02-25T00:00', endAt: '2028-02-27T00:00' } });
+  expect(trip.ok()).toBe(true);
+  ids.push((await trip.json() as { id: string }).id);
+  const page = await pageFor(browser, 'alex');
+  await page.clock.install({ time: new Date('2028-02-25T12:00:00') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/calendar');
+  for (const view of ['month', 'week']) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    await expect(page.getByText('On 2028-02-25')).toBeInViewport();
+    await expect(page.getByText('Feb 25 – Feb 26')).toBeVisible();
+    expect(await problems(page)).toEqual([]);
+  }
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.getByRole('button', { name: 'month', exact: true }).click();
+  await expect(page.getByText('On 2028-03-02')).toBeVisible();
+  for (const id of ids) await request.delete(`/api/calendar/events/${id}`);
+});
+
+test('a chore can be meant for some days of the week', async ({ browser, request }) => {
+  await adminApi(request);
+  await kid(request, 'Wren');
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/chores');
+  await page.getByRole('main').getByRole('button', { name: /add chore/i }).first().click();
+  await page.getByLabel('Title').fill('Practise piano');
+  for (const day of ['Sun', 'Sat']) await page.getByRole('button', { name: day, exact: true }).click();
+  expect(await problems(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const history = await (await request.get('/api/chore-templates/history')).json() as { chores: { id: string; title: string; weekdays?: string; scheduleLabel?: string }[] };
+  const chore = history.chores.find((one) => one.title === 'Practise piano');
+  expect([chore?.weekdays, chore?.scheduleLabel]).toEqual(['12345', 'Weekdays']);
+  await request.delete(`/api/chore-templates/${chore?.id}`);
+});
+
+test('a slow screen can open a full calendar', async ({ browser, request }) => {
+  await adminApi(request);
+  const [source] = await (await request.get('/api/calendar/sources')).json() as { id: string }[];
+  const start = new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 10);
+  const ids: string[] = [];
+  for (let hour = 7; hour < 21; hour++) {
+    const at = `${start}T${String(hour).padStart(2, '0')}`;
+    const created = await request.post('/api/calendar/events', { data: { sourceId: source.id, title: `Full ${hour}`, startAt: `${at}:00`, endAt: `${at}:45`, repeat: 'daily' } });
+    ids.push((await created.json() as { id: string }).id);
+  }
+  const page = await pageFor(browser, 'alex');
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  for (let visit = 0; visit < 3; visit++) {
+    await page.goto('/calendar');
+    await expect(page.getByText('Full 7').first()).toBeVisible({ timeout: 10_000 });
+  }
+  await devtools.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  for (const id of ids) await request.delete(`/api/calendar/events/${id}`);
+});
+
+test('a note can be shared with the family', async ({ browser, request }) => {
+  await adminApi(request);
+  await kid(request, 'Juno');
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/notes');
+  await page.getByLabel('Note title').fill('Shopping');
+  await page.getByRole('button', { name: 'type', exact: true }).click();
+  await page.getByLabel('Note content').fill('Apples');
+  await page.getByRole('button', { name: 'Share with family' }).click();
+  await page.getByRole('button', { name: 'Save note' }).click();
+  await expect(page.getByText('Saved for the family')).toBeVisible();
+  const other = await pageFor(browser, 'juno');
+  await other.goto('/notes');
+  await expect(other.getByRole('button', { name: /Groceries/ })).toHaveCount(0);
+  await other.getByRole('button', { name: /Shopping/ }).click();
+  await expect(other.getByLabel('Note content')).toHaveValue('Apples');
+  await expect(other.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+  expect(await problems(other)).toEqual([]);
+});
+
+test('a finished timer keeps ringing until someone stops it', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.addInitScript(() => {
+    const start = OscillatorNode.prototype.start;
+    const counted = window as unknown as { tones: number };
+    counted.tones = 0;
+    OscillatorNode.prototype.start = function (when) { counted.tones++; start.call(this, when); };
+  });
+  const tones = () => page.evaluate(() => (window as unknown as { tones: number }).tones);
+  await page.goto('/notes');
+  await page.getByLabel('Note title').click();
+  expect((await request.post('/api/timers', { data: { title: 'Eggs', durationSeconds: 1 } })).ok()).toBeTruthy();
+  const alarm = page.getByRole('dialog', { name: 'Time is up!' });
+  await expect(alarm).toBeVisible();
+  await expect.poll(tones, { timeout: 12_000 }).toBeGreaterThan(6);
+  await alarm.getByRole('button', { name: 'Stop' }).click();
+  await expect(alarm).toBeHidden();
+  const after = await tones();
+  await page.waitForTimeout(5_500);
+  expect(await tones()).toBe(after);
+});
+
+test('closing a dialog returns the keyboard to its button', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/calendar');
+  const opener = page.getByRole('button', { name: 'Add event' });
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(opener).toBeFocused();
+});
+
+test('a page recovers by itself after a short gap in the network', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/chores');
+  await expect(page.getByRole('heading', { name: 'Chores' })).toBeVisible();
+  // No "online" event here, as when only the server was away for a moment.
+  let away = true;
+  await page.route('**/api/**', (route) => away ? route.abort() : route.fallback());
+  await page.goto('/chores', { waitUntil: 'commit' });
+  await page.waitForTimeout(1_000);
+  away = false;
+  await expect(page.getByRole('heading', { name: 'Chores' })).toBeVisible({ timeout: 10_000 });
+  away = true;
+  await page.getByRole('link', { name: 'Notes' }).click();
+  await page.waitForTimeout(500);
+  const asked = page.waitForResponse((response) => response.url().endsWith('/api/notes') && response.ok(), { timeout: 12_000 });
+  away = false;
+  await asked;
+});
+
+test('names stay readable on a tablet held upright', async ({ browser, request }) => {
+  await adminApi(request);
+  for (const name of ['Theodora', 'Penelope', 'Sebastian']) await kid(request, name);
+  const page = await pageFor(browser, 'alex');
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.goto('/');
+  const name = page.locator('.horizon-person b', { hasText: 'Penelope' });
+  await expect(name).toBeVisible();
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+});
+
+test('a signed-out wall screen offers its pairing code', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('horizon-wall-screen', '1'));
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/kiosk\/setup$/);
+});
+
+test('a page asks again after the server failed once', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  let failures = 0;
+  await page.route('**/api/chore-templates*', (route) => failures++ < 1 ? route.fulfill({ status: 500, json: { error: 'broken' } }) : route.fallback());
+  await page.goto('/chores');
+  await expect(page.getByText('Could not load chores.')).toBeVisible();
+  await expect(page.getByText('Could not load chores.')).toBeHidden({ timeout: 10_000 });
+});
+
+test('small print on a phone stays readable', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ['/', '/calendar', '/countdowns', '/chores']) {
+    await page.goto(path);
+    await expect(page.getByRole('navigation').first()).toBeVisible();
+    await page.waitForTimeout(500);
+    const tiny = await page.evaluate(() => [...document.querySelectorAll('body *')]
+      .filter((el) => el.checkVisibility() && [...el.childNodes].some((node) => node.nodeType === 3 && node.textContent!.trim()) && parseFloat(getComputedStyle(el).fontSize) < 12)
+      .map((el) => `${el.textContent!.trim().slice(0, 20)} ${getComputedStyle(el).fontSize}`));
+    expect(tiny, path).toEqual([]);
+  }
+});
+
+test('an event over several days shows both ends, and Enter saves a change', async ({ browser, request }) => {
+  await adminApi(request);
+  const source = await (await request.post('/api/calendar/sources', { data: { name: 'Trips', type: 'local', color: '#89b4fa' } })).json() as { id: string };
+  const made = await request.post('/api/calendar/events', {
+    data: { sourceId: source.id, title: 'Ski trip', startAt: '2027-02-12T15:00', endAt: '2027-02-15T17:00', allDay: false },
+  });
+  expect(made.ok()).toBeTruthy();
+  const page = await pageFor(browser, 'alex');
+  await page.clock.install({ time: new Date('2027-02-12T12:00:00-06:00') });
+  await page.goto('/calendar');
+  await page.getByRole('button', { name: 'week', exact: true }).click();
+  const bar = page.getByRole('button', { name: /3:00.PM Ski trip/ });
+  await expect(bar).toBeVisible();
+  // Friday and Saturday have the bar above them, so they are not open.
+  expect(await page.getByText('Open', { exact: true }).count()).toBeLessThanOrEqual(5);
+  await bar.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(/February 12, 2027, 3:00.PM – Monday, February 15, 2027, 5:00.PM/);
+  await dialog.getByRole('button', { name: 'Edit' }).click();
+  await dialog.getByLabel('Title').fill('Wrong');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Edit' }).click();
+  await expect(dialog.getByLabel('Title')).toHaveValue('Ski trip');
+  await dialog.getByLabel('Title').fill('Snow trip');
+  await dialog.getByLabel('Title').press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: /Snow trip/ })).toBeVisible();
+  await request.delete(`/api/calendar/sources/${source.id}`);
+});
+
+test('Settings keeps saying that a calendar cannot be read', async ({ browser, request }) => {
+  await adminApi(request);
+  const source = await (await request.post('/api/calendar/sources', {
+    data: { name: 'Broken', type: 'ics_url', url: 'http://127.0.0.1:1/x.ics', color: '#89b4fa' },
+  })).json() as { id: string };
+  await expect.poll(async () => (await (await request.get('/api/calendar/sources')).json() as { id: string; lastError: string }[])
+    .find(({ id }) => id === source.id)?.lastError).toContain('could not be read');
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/settings?section=calendars');
+  await expect(page.getByRole('button', { name: /Broken/ })).toContainText('Not up to date');
+  await request.delete(`/api/calendar/sources/${source.id}`);
+});
+
+test('a screen with a wrong clock shows the same time left on a timer', async ({ browser, request }) => {
+  await adminApi(request);
+  const timer = await (await request.post('/api/timers', { data: { title: 'Rice', icon: '⏱️', durationSeconds: 600 } })).json() as { id: string };
+  const page = await pageFor(browser, 'alex');
+  await page.clock.install({ time: Date.now() + 120_000 });
+  await page.goto('/');
+  await expect(page.locator('.horizon-timer', { hasText: 'Rice' }).locator('strong')).toHaveText(/^(10:00|09:[2-5]\d)$/);
+  await request.delete(`/api/timers/${timer.id}`);
+});
+
+test('Home does not say that there are no countdowns when they did not load', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.route('**/api/countdowns', (route) => route.abort());
+  await page.goto('/');
+  await expect(page.getByText('Countdowns are unavailable right now.')).toBeVisible();
+  await expect(page.getByText('No countdowns yet')).toBeHidden();
+});
+
+test('Homelab says how to set up what is missing, also when opened from Home', async ({ browser, request }) => {
+  await adminApi(request);
+  await request.put('/api/settings', { data: { gatus_url: '' } });
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await page.evaluate(() => { history.pushState(null, '', '/homelab'); dispatchEvent(new PopStateEvent('popstate')); });
+  await expect(page.getByText(/^Media requests are not set up\. Add Overseerr/)).toBeVisible();
+  await expect(page.getByText(/^Service status is not set up\. Add Gatus/)).toBeVisible();
+});
+
+test('a week, a repeat on chosen days and today\'s countdown', async ({ browser, request }) => {
+  await adminApi(request);
+  const source = await (await request.post('/api/calendar/sources', { data: { name: 'Practice', type: 'local', color: '#89b4fa' } })).json() as { id: string };
+  // This device is far from home, so its own midnight is another moment.
+  const page = await pageFor(browser, 'alex', { timezoneId: 'Pacific/Auckland' });
+  await page.clock.install({ time: new Date('2027-02-09T22:30:00-06:00') });
+  await page.goto('/calendar');
+  await page.getByRole('button', { name: 'week', exact: true }).click();
+  await expect(page.locator('[aria-current=date]')).toContainText('9');
+  await page.getByRole('button', { name: 'Add event' }).first().click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Title').fill('Swim team');
+  await choose(form, 'Repeats', 'Every week');
+  await form.getByRole('button', { name: 'Thu' }).click();
+  await expect(form.getByRole('button', { name: 'Tue' })).toHaveAttribute('aria-pressed', 'true');
+  await form.getByRole('button', { name: /^(Add|Save|Create)/ }).last().click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole('button', { name: /Swim team/ })).toHaveCount(2);
+  await page.getByRole('button', { name: /Swim team/ }).first().click();
+  await expect(page.getByRole('dialog')).toContainText('Every week on Tue, Thu');
+  await request.delete(`/api/calendar/sources/${source.id}`);
+});
+
+test('a countdown that cannot be saved says so, and its day says Today', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/countdowns');
+  await page.getByRole('button', { name: '＋ Countdown' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('What are we counting down to?').fill('Science fair');
+  await form.getByLabel('Date').fill(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date()));
+  await page.route('**/api/countdowns', (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()));
+  await form.getByLabel('Date').press('Enter');
+  await expect(form.getByRole('alert')).toBeVisible();
+  await page.unroute('**/api/countdowns');
+  await form.getByRole('button', { name: 'Create countdown' }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByTitle(/Science fair/).first()).toContainText('Today');
+});
+
+test('the screensaver can be a clock, and cameras say when they are not set up', async ({ browser, request }) => {
+  await adminApi(request);
+  await request.put('/api/settings', { data: { screensaver_style: 'clock', screensaver_timeout: '60' } });
+  const page = await pageFor(browser, 'alex');
+  await page.clock.install({ time: new Date('2027-02-09T18:05:00-06:00') });
+  await page.route('**/api/cameras/status', (route) => route.fulfill({ json: { available: false, configured: false } }));
+  await page.goto('/cameras');
+  await expect(page.getByText('Cameras are not set up')).toBeVisible();
+  await page.clock.runFor(61_000);
+  const clock = page.getByRole('button', { name: 'Wake dashboard' });
+  await expect(clock).toContainText(/6:0\d/);
+  await expect(clock).toContainText('Tuesday, February 9');
+  await clock.click();
+  await expect(clock).toBeHidden();
+  await request.put('/api/settings', { data: { screensaver_style: 'photos', screensaver_timeout: '0' } });
+});
+
+test('Home does not call a day open when its events or chores did not load', async ({ browser, request }) => {
+  await adminApi(request);
+  await kid(request, 'Quinn');
+  const page = await pageFor(browser, 'alex');
+  await page.route('**/api/calendar/events?**', (route) => route.fulfill({ status: 500, json: { error: 'no' } }));
+  await page.route('**/api/dashboard', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json() as { errors: Record<string, string> };
+    await route.fulfill({ response, json: { ...body, choreTemplates: [], errors: { ...body.errors, choreTemplates: 'unavailable right now' } } });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Kids · chores unavailable' })).toBeVisible();
+  const week = page.getByRole('region', { name: 'Week events' });
+  for (let i = 0; i < 9; i++) await page.getByRole('button', { name: 'Next week' }).click();
+  await expect(week.getByText('Unavailable')).toHaveCount(7);
+  await expect(week.getByText('Open', { exact: true })).toHaveCount(0);
+});

@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"os"
+	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/sandershome/server/internal/ai"
@@ -60,6 +63,8 @@ func (s *Scheduler) Start(ctx context.Context) {
 	go s.runCalendarSync(ctx)
 	go s.runDailyBriefing(ctx)
 	go s.runSessionCleanup(ctx)
+	go s.runDailyBackup(ctx)
+	go s.runPhotoCleanup(ctx)
 	go s.runWeatherRefresh(ctx)
 	if s.chorePoller != nil {
 		go s.runChorePoller(ctx)
@@ -88,6 +93,48 @@ func (s *Scheduler) runWeatherRefresh(ctx context.Context) {
 	}
 }
 
+// runDailyBackup looks every hour, so a server that sleeps at night still gets
+// its copy. BACKUP_DAYS=0 turns this off.
+func (s *Scheduler) runDailyBackup(ctx context.Context) {
+	days := 7
+	if value, err := strconv.Atoi(os.Getenv("BACKUP_DAYS")); err == nil {
+		days = value
+	}
+	if days <= 0 || s.db.Dir() == "" {
+		return
+	}
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		if err := s.db.DailyBackup(filepath.Join(s.db.Dir(), "backups"), time.Now(), days); err != nil {
+			log.Printf("daily backup failed: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (s *Scheduler) runPhotoCleanup(ctx context.Context) {
+	if s.db.Dir() == "" {
+		return
+	}
+	ticker := time.NewTicker(12 * time.Hour)
+	defer ticker.Stop()
+	for {
+		if err := service.TidyUploads(ctx, s.db, service.UploadsDir(s.db.Dir()), time.Now()); err != nil && ctx.Err() == nil {
+			log.Printf("photo clean-up failed: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 func (s *Scheduler) runSessionCleanup(ctx context.Context) {
 	ticker := time.NewTicker(1 * time.Hour)
 	defer ticker.Stop()
@@ -105,7 +152,7 @@ func (s *Scheduler) runCalendarSync(ctx context.Context) {
 	results := s.calendar.SyncAllSources(ctx)
 	s.broadcast("calendar_synced", map[string]any{"status": "complete", "results": results})
 
-	ticker := time.NewTicker(5 * time.Minute)
+	ticker := time.NewTicker(1 * time.Minute)
 	defer ticker.Stop()
 
 	for {
@@ -113,9 +160,9 @@ func (s *Scheduler) runCalendarSync(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			log.Println("running scheduled calendar sync...")
-			results := s.calendar.SyncAllSources(ctx)
-			s.broadcast("calendar_synced", map[string]any{"status": "complete", "results": results})
+			if results := s.calendar.SyncDueSources(ctx); len(results) > 0 {
+				s.broadcast("calendar_synced", map[string]any{"status": "complete", "results": results})
+			}
 		}
 	}
 }
@@ -133,11 +180,22 @@ func (s *Scheduler) reconcileChores(ctx context.Context) {
 	}
 }
 
+func (s *Scheduler) pollChores(ctx context.Context) {
+	paid, err := s.chorePoller.Poll(ctx)
+	if err != nil {
+		log.Printf("chore poller error: %v", err)
+	}
+	if !paid {
+		return
+	}
+	if accounts, err := s.cash.ListAccounts(); err == nil {
+		s.broadcast("sanders_cash_accounts", accounts)
+	}
+}
+
 func (s *Scheduler) runChorePoller(ctx context.Context) {
 	s.reconcileChores(ctx)
-	if err := s.chorePoller.Poll(ctx); err != nil {
-		log.Printf("initial chore poller error: %v", err)
-	}
+	s.pollChores(ctx)
 	if s.activity != nil {
 		if err := s.activity.SnapshotAll(ctx); err != nil {
 			log.Printf("initial activity snapshot error: %v", err)
@@ -152,9 +210,7 @@ func (s *Scheduler) runChorePoller(ctx context.Context) {
 			return
 		case <-ticker.C:
 			s.reconcileChores(ctx)
-			if err := s.chorePoller.Poll(ctx); err != nil {
-				log.Printf("chore poller error: %v", err)
-			}
+			s.pollChores(ctx)
 			if s.activity != nil {
 				if err := s.activity.SnapshotAll(ctx); err != nil {
 					log.Printf("activity snapshot error: %v", err)

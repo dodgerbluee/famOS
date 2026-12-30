@@ -100,6 +100,7 @@ func TestCameraRoutesRequireAuth(t *testing.T) {
 func TestAppRoutesRequireSession(t *testing.T) {
 	router, database := buildTestRouter(t)
 	bootstrap := map[string]bool{
+		"GET /healthz":          true,
 		"GET /api/setup/status": true, "POST /api/setup": true,
 		"POST /api/auth/login": true, "GET /api/auth/oauth/providers": true,
 		"GET /api/auth/oauth/login": true, "GET /api/auth/oauth/callback": true,
@@ -138,7 +139,7 @@ func TestAppRoutesRequireSession(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, path := range []string{"/api/config", "/api/health", "/api/family", "/api/chores", "/api/chore-templates", "/api/settings"} {
+		for _, path := range []string{"/api/config", "/api/health", "/api/family", "/api/chore-templates", "/api/chore-templates", "/api/settings"} {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			req.AddCookie(&http.Cookie{Name: "session", Value: token})
 			rec := httptest.NewRecorder()

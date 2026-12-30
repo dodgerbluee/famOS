@@ -1,11 +1,12 @@
 import type { Countdown } from '../../api/client';
-import { countdownCategoryLabel, formatCountdownDate } from '../../lib/countdowns';
+import { countdownCategoryLabel, countdownDays, formatCountdownDate } from '../../lib/countdowns';
 import { CountdownEventImage } from './CountdownEventImage';
 
 export function CountdownListItem({ countdown, onEdit }: {
   countdown: Countdown;
   onEdit?: () => void;
 }) {
+  const days = countdownDays(countdown.daysAway);
   const content = (
     <>
       <CountdownEventImage countdown={countdown} variant="avatar" />
@@ -15,8 +16,8 @@ export function CountdownListItem({ countdown, onEdit }: {
       </span>
       <span className="countdown-category">{countdownCategoryLabel(countdown.category)}</span>
       <span className="countdown-list-days">
-        <strong>{countdown.daysAway}</strong>
-        <span>{countdown.daysAway === 1 ? 'day' : 'days'} to go</span>
+        <strong className={days.small ? '' : 'countdown-list-today'}>{days.big}</strong>
+        {days.small && <span>{days.small}</span>}
       </span>
     </>
   );

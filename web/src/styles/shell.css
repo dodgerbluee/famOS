@@ -1,0 +1,247 @@
+/* Follow the existing dashboard clock, including on always-on kiosks. */
+.app-canvas[data-home="true"]:has(.christmas-home) {
+  --horizon-sky: #103c35;
+  --horizon-mid: #0c2926;
+  --color-canvas: #071b1b;
+  --horizon-text: linear-gradient(110deg, #fff9e8, #f3c674);
+  --horizon-glow: linear-gradient(90deg, #b83142, #ffda8b, #b83142);
+
+  .horizon-topbar { background: linear-gradient(105deg, #751e30, #103c35 65%); }
+  .horizon-wordmark::before { content: '❄'; color: #fff1cf; margin-right: 0.45rem; }
+  .dashboard-eyebrow, .horizon-dock-link[aria-current='page'] { color: #ffdc99; }
+}
+
+.app-canvas[data-calendar="true"] {
+  --horizon-sky: #0a1525;
+  --horizon-mid: #081320;
+  --color-panel: #0b1725;
+  --color-panel-raised: #101f30;
+  --color-panel-hover: #192a3e;
+  --color-border: #2b4055;
+  --color-border-subtle: #203246;
+  --color-surface: var(--color-panel);
+  --color-surface-light: var(--color-panel-raised);
+  --color-surface-lighter: var(--color-panel-hover);
+  background: linear-gradient(var(--horizon-sky), var(--color-canvas));
+}
+
+.horizon-topbar {
+  border-bottom: 1px solid rgb(183 212 249 / 0.14);
+  background: rgb(8 18 34 / 0.45);
+}
+
+.horizon-page h1,
+.horizon-entry h1,
+.horizon-wordmark {
+  width: fit-content;
+  max-width: 100%;
+  background: var(--horizon-text);
+  background-clip: text;
+  color: transparent;
+  letter-spacing: -0.035em;
+}
+
+.horizon-page .calendar-month-heading { width: 10rem; }
+@media (min-width: 40rem) {
+  .horizon-page .calendar-month-heading { width: 13rem; }
+}
+
+.horizon-page-header {
+  border-bottom: 1px solid transparent;
+  border-image: var(--horizon-glow) 1;
+  padding-bottom: 0.8rem;
+}
+
+.horizon-entry {
+  height: 100dvh;
+  overflow-y: auto;
+}
+
+.horizon-entry p,
+.horizon-entry h1 { max-width: 100%; }
+.horizon-entry h1 { margin-inline: auto; }
+.horizon-entry > :first-child { margin-block: auto; }
+
+/* The blurred dock is recomposited behind every video frame unless hidden. */
+.app-canvas:has([data-camera-fullscreen]) :is(.horizon-topbar, .horizon-bottom) { visibility: hidden; }
+
+.horizon-bottom {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.65rem;
+  padding-bottom: calc(0.45rem + env(safe-area-inset-bottom));
+}
+
+.horizon-bottom .horizon-dock {
+  grid-column: 1 / -1;
+  justify-self: center;
+  margin: 0.4rem 0 0.35rem;
+}
+
+.horizon-homelab-status { grid-column: 1; margin-inline-start: var(--page-gutter); }
+.horizon-version {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  margin-inline-start: auto;
+  padding: 0.15rem;
+  border: 1px solid rgb(173 194 242 / 0.18);
+  border-radius: 0.7rem;
+  background: linear-gradient(145deg, #1b2a40, #101b2a);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.05), 0 4px 14px rgb(0 0 0 / 0.25);
+  white-space: nowrap;
+}
+.horizon-version a { display: flex; align-items: center; border-radius: 0.48rem; }
+.horizon-version a:is(:hover, :focus-visible) { color: var(--color-brand-soft); background: rgb(173 194 242 / 0.1); }
+.horizon-build-link { gap: 0.28rem; padding: 0.1rem 0.25rem; }
+.horizon-build-link img { width: 1.2rem; height: 1.2rem; }
+.horizon-build-name { font-size: max(0.72rem, var(--smallest-text)); font-weight: 680; }
+.horizon-build-link code { color: var(--color-brand-soft); font-size: max(0.62rem, var(--smallest-text)); }
+.horizon-repo-link {
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.55rem;
+  box-shadow: -1px 0 rgb(173 194 242 / 0.16);
+  color: var(--color-ink-muted);
+}
+
+@media (min-width: 82rem) {
+  .horizon-bottom { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .horizon-bottom .horizon-dock { grid-area: 1 / 2; max-width: 100%; margin-bottom: 0; }
+  .horizon-homelab-status { grid-area: 1 / 1; align-self: end; }
+}
+
+.horizon-dock {
+  z-index: 20;
+  flex: none;
+  align-self: center;
+  max-width: calc(100% - 1rem);
+  margin: 0.4rem 0 calc(0.65rem + env(safe-area-inset-bottom));
+  padding: 0.35rem;
+  border: 1px solid rgb(216 232 255 / 0.24);
+  border-radius: 1.5rem;
+  background: linear-gradient(160deg, rgb(144 181 231 / 0.19), rgb(17 32 54 / 0.88));
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.08), 0 0.85rem 2.5rem rgb(0 0 0 / 0.4);
+  backdrop-filter: blur(28px);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.horizon-dock-links {
+  display: flex;
+  gap: clamp(0.1rem, 0.45vw, 0.45rem);
+  width: max-content;
+}
+
+.horizon-dock-link {
+  position: relative;
+  display: flex;
+  height: 3.65rem;
+  min-width: clamp(4rem, 14vw, 4.75rem);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  padding-inline: 0.2rem;
+  border: 1px solid transparent;
+  border-radius: 1.1rem;
+  color: var(--color-ink-muted);
+  font-size: max(clamp(0.625rem, 2.2vw, 0.72rem), var(--smallest-text));
+  font-weight: 650;
+  transition: background-color 120ms, color 120ms, border-color 120ms;
+}
+
+.horizon-dock-icon {
+  display: grid;
+  width: 2rem;
+  height: 1.85rem;
+  place-items: center;
+}
+
+.horizon-dock-link:hover {
+  background-color: rgb(206 224 255 / 0.09);
+  color: var(--color-ink);
+}
+
+.horizon-dock-link[aria-current='page'] {
+  border-color: rgb(165 184 255 / 0.28);
+  background-color: rgb(174 190 255 / 0.16);
+  color: var(--color-ink);
+}
+
+.horizon-dock-link[aria-current='page']::after {
+  position: absolute;
+  right: 28%;
+  bottom: 0;
+  left: 28%;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-info), var(--color-brand));
+  content: '';
+}
+
+.horizon-bottom .horizon-dock-mobile { display: none; }
+
+@media (max-width: 47.999rem) {
+  input:is(:not([type]), [type='text'], [type='password'], [type='email'], [type='url'], [type='search'], [type='number'], [type='date'], [type='time']),
+  textarea, select { font-size: 16px; }
+  .app-canvas { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+  .horizon-bottom {
+    gap: 0.15rem 0.5rem;
+    border-top: 1px solid var(--color-border-subtle);
+    background: var(--color-canvas);
+    padding-bottom: calc(0.2rem + env(safe-area-inset-bottom));
+  }
+  .horizon-bottom .horizon-dock-desktop { display: none; }
+  .horizon-bottom .horizon-dock-mobile {
+    display: flex;
+    width: 100%;
+    max-width: none;
+    gap: 0.2rem;
+    margin: 0;
+    padding: 0.2rem 0.35rem 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .horizon-dock-mobile .horizon-dock-link { flex: 1; min-width: 0; min-height: 3rem; height: auto; border-radius: 0.7rem; font-size: max(0.67rem, var(--smallest-text)); }
+  .horizon-dock-mobile .horizon-dock-link[data-current='true'] { background: var(--color-panel-hover); color: var(--color-brand-soft); }
+  .horizon-dock-mobile .horizon-dock-icon { height: 1.5rem; }
+  .horizon-mobile-pages.horizon-dialog { margin: auto auto calc(0.75rem + env(safe-area-inset-bottom)); }
+  .horizon-mobile-pages .horizon-dock-link { min-width: 0; border-radius: 0.7rem; background: var(--color-panel-raised); }
+}
+
+@media (min-width: 62rem) {
+  .horizon-dock { padding: 0.4rem 0.55rem; }
+  .horizon-dock-link { min-width: 4.85rem; height: 4rem; padding-inline: 0.35rem; }
+}
+.safe-top { padding-top: env(safe-area-inset-top); }
+.scrollbar-hide { scrollbar-width: none; }
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+.tabular-nums { font-variant-numeric: tabular-nums; }
+
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--color-panel-hover); border-radius: 999px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; }

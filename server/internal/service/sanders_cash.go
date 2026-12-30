@@ -1,10 +1,12 @@
 package service
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/db"
@@ -82,7 +84,7 @@ func (s *SandersCashService) ListAccounts() ([]AccountWithMember, error) {
 		}
 		accounts = append(accounts, a)
 	}
-	return accounts, nil
+	return accounts, rows.Err()
 }
 
 func (s *SandersCashService) GetAccount(memberID string) (*AccountWithMember, error) {
@@ -99,9 +101,13 @@ func (s *SandersCashService) GetAccount(memberID string) (*AccountWithMember, er
 	return &a, nil
 }
 
-func (s *SandersCashService) CreateTransaction(accountID string, amount int, txType, reason, awardedBy, photoURL, date string) (*Transaction, error) {
+// CreateTransaction books an amount now, or at the time given for an earlier day.
+func (s *SandersCashService) CreateTransaction(accountID string, amount int, txType, reason, awardedBy, photoURL string, day time.Time) (*Transaction, error) {
 	if txType == "spend" && amount > 0 {
 		amount = -amount
+	}
+	if txType == "earn" && amount <= 0 {
+		return nil, fmt.Errorf("an award must be more than zero")
 	}
 
 	tx, err := s.db.Begin()
@@ -118,30 +124,18 @@ func (s *SandersCashService) CreateTransaction(accountID string, amount int, txT
 		}
 		return nil, err
 	}
-	if txType == "spend" && balance+amount < 0 {
-		return nil, fmt.Errorf("insufficient balance: have %d, need %d", balance, -amount)
+	if amount < 0 && balance+amount < 0 {
+		return nil, fmt.Errorf("not enough cash: the balance is %s", moneyText(tx, balance))
 	}
 
 	id := uuid.New().String()
-	awardedByVal := sql.NullString{String: awardedBy, Valid: awardedBy != ""}
-
-	if date != "" {
-		_, err = tx.Exec(`
-			INSERT INTO sanders_cash_transactions (id, account_id, amount, type, reason, awarded_by, photo_url, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		`, id, accountID, amount, txType, reason, awardedByVal, photoURL, date+"T12:00:00Z")
-	} else {
-		_, err = tx.Exec(`
-			INSERT INTO sanders_cash_transactions (id, account_id, amount, type, reason, awarded_by, photo_url)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
-		`, id, accountID, amount, txType, reason, awardedByVal, photoURL)
+	createdAt := ""
+	if !day.IsZero() {
+		createdAt = day.UTC().Format(time.RFC3339)
 	}
-	if err != nil {
-		return nil, err
-	}
-
-	_, err = tx.Exec(`UPDATE sanders_cash_accounts SET balance = balance + ? WHERE id = ?`, amount, accountID)
-	if err != nil {
+	if err := insertTransaction(context.Background(), tx, newTransaction{
+		id: id, accountID: accountID, amount: amount, kind: txType, reason: reason, awardedBy: awardedBy, photo: photoURL, createdAt: createdAt,
+	}); err != nil {
 		return nil, err
 	}
 
@@ -161,51 +155,62 @@ func (s *SandersCashService) CreateTransaction(accountID string, amount int, txT
 }
 
 func (s *SandersCashService) DeleteTransaction(id string) error {
-	var amount int
-	var accountID string
-	err := s.db.QueryRow(`SELECT amount, account_id FROM sanders_cash_transactions WHERE id = ?`, id).Scan(&amount, &accountID)
-	if err != nil {
-		return fmt.Errorf("transaction not found")
-	}
-
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-
-	tx.Exec(`DELETE FROM sanders_cash_transactions WHERE id = ?`, id)
-	tx.Exec(`UPDATE sanders_cash_accounts SET balance = balance - ? WHERE id = ?`, amount, accountID)
-
+	var amount, balance int
+	if err := tx.QueryRow(`SELECT t.amount, a.balance FROM sanders_cash_transactions t
+		JOIN sanders_cash_accounts a ON a.id = t.account_id WHERE t.id = ?`, id).Scan(&amount, &balance); err == nil && amount > 0 && balance < amount {
+		return fmt.Errorf("some of this is already spent: the balance is %s now", moneyText(tx, balance))
+	}
+	if _, err := deleteTransaction(context.Background(), tx, id); err != nil {
+		if err == sql.ErrNoRows {
+			return fmt.Errorf("transaction not found")
+		}
+		return err
+	}
 	return tx.Commit()
 }
 
 func (s *SandersCashService) UpdateTransaction(id string, amount *int, reason *string, photoURL *string) (*Transaction, error) {
-	var oldAmount int
-	var accountID string
-	err := s.db.QueryRow(`SELECT amount, account_id FROM sanders_cash_transactions WHERE id = ?`, id).Scan(&oldAmount, &accountID)
-	if err != nil {
-		return nil, fmt.Errorf("transaction not found")
-	}
-
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 
-	if reason != nil {
-		tx.Exec(`UPDATE sanders_cash_transactions SET reason = ? WHERE id = ?`, *reason, id)
+	var oldAmount, balance int
+	var accountID, kind string
+	if err := tx.QueryRow(`SELECT t.amount, t.account_id, t.type, a.balance FROM sanders_cash_transactions t
+		JOIN sanders_cash_accounts a ON a.id = t.account_id WHERE t.id = ?`, id).Scan(&oldAmount, &accountID, &kind, &balance); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("transaction not found")
+		}
+		return nil, err
 	}
+	newAmount := oldAmount
 	if amount != nil {
-		diff := *amount - oldAmount
-		tx.Exec(`UPDATE sanders_cash_transactions SET amount = ? WHERE id = ?`, *amount, id)
-		tx.Exec(`UPDATE sanders_cash_accounts SET balance = balance + ? WHERE id = ?`, diff, accountID)
+		newAmount = *amount
+		if kind == "spend" && newAmount > 0 {
+			newAmount = -newAmount
+		}
 	}
-	if photoURL != nil {
-		tx.Exec(`UPDATE sanders_cash_transactions SET photo_url = ? WHERE id = ?`, *photoURL, id)
+	if kind == "earn" && newAmount <= 0 {
+		return nil, fmt.Errorf("an award must be more than zero")
 	}
-
+	if change := newAmount - oldAmount; change < 0 && balance+change < 0 {
+		return nil, fmt.Errorf("that would leave the balance below zero: it is %s now", moneyText(tx, balance))
+	}
+	if _, err := tx.Exec(`UPDATE sanders_cash_transactions
+		SET amount = ?, reason = COALESCE(?, reason), photo_url = COALESCE(?, photo_url) WHERE id = ?`,
+		newAmount, reason, photoURL, id); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`UPDATE sanders_cash_accounts SET balance = balance + ? WHERE id = ?`, newAmount-oldAmount, accountID); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -249,7 +254,7 @@ func (s *SandersCashService) GetTransactions(accountID string, limit int) ([]Tra
 		t.PhotoURL, t.PhotoURLs = parsePhotoURLs(rawPhoto)
 		txns = append(txns, t)
 	}
-	return txns, nil
+	return txns, rows.Err()
 }
 
 func (s *SandersCashService) GetAccountByMemberID(memberID string) (*Account, error) {

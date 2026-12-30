@@ -1,5 +1,5 @@
 import type { Countdown } from '../../api/client';
-import { countdownCategoryLabel, formatCountdownDate } from '../../lib/countdowns';
+import { countdownCategoryLabel, countdownDays, formatCountdownDate } from '../../lib/countdowns';
 import { CountdownEventImage } from './CountdownEventImage';
 
 export function CountdownBannerCard({ countdown, onEdit, nextLabel }: {
@@ -8,6 +8,7 @@ export function CountdownBannerCard({ countdown, onEdit, nextLabel }: {
   nextLabel?: string;
 }) {
   const className = `countdown-banner-card${nextLabel ? ' countdown-banner-card--featured' : ''}`;
+  const days = countdownDays(countdown.daysAway);
   const content = (
     <>
       <span className="countdown-banner-media">
@@ -17,7 +18,7 @@ export function CountdownBannerCard({ countdown, onEdit, nextLabel }: {
       <span className="countdown-banner-details">
         <strong className="countdown-banner-title">{countdown.title}</strong>
         <time className="countdown-banner-date" dateTime={countdown.eventDate}>{formatCountdownDate(countdown.eventDate)}</time>
-        <span className="countdown-banner-days" aria-label={`${countdown.daysAway} ${countdown.daysAway === 1 ? 'day' : 'days'} to go`}>{countdown.daysAway}d</span>
+        <span className="countdown-banner-days" aria-label={days.spoken}>{days.short}</span>
       </span>
     </>
   );

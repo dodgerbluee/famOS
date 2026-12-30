@@ -2,6 +2,9 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/sandershome/server/internal/db"
@@ -19,6 +22,51 @@ func NormalizeChoreRepeat(task VikunjaTask) VikunjaTask {
 		task.RepeatAfter *= 86400
 	}
 	return task
+}
+
+// fallsOn is false on the days of the week that a chore skips.
+func (task VikunjaTask) fallsOn(day time.Time) bool {
+	return task.Weekdays == "" || strings.Contains(task.Weekdays, strconv.Itoa(int(day.Weekday())))
+}
+
+func (task VikunjaTask) fallsOnDate(dateKey string) bool {
+	day, err := time.Parse(time.DateOnly, dateKey)
+	return err != nil || task.fallsOn(day)
+}
+
+// CleanWeekdays checks the days a daily chore is meant for: digits from 0,
+// Sunday, to 6. Empty is every day.
+func CleanWeekdays(recurrence, days string) (string, error) {
+	if recurrence != "daily" && recurrence != "" || days == "" {
+		return "", nil
+	}
+	clean := ""
+	for _, digit := range "0123456" {
+		if strings.ContainsRune(days, digit) {
+			clean += string(digit)
+		}
+	}
+	if len(clean) != len(days) {
+		return "", errors.New("choose days of the week")
+	}
+	if len(clean) == 7 {
+		return "", nil
+	}
+	return clean, nil
+}
+
+func weekdaysLabel(days string) string {
+	switch days {
+	case "12345":
+		return "Weekdays"
+	case "06":
+		return "Weekends"
+	}
+	var names []string
+	for _, digit := range days {
+		names = append(names, time.Weekday(digit - '0').String()[:3])
+	}
+	return strings.Join(names, ", ")
 }
 
 func (task VikunjaTask) Schedule() TaskSchedule {
@@ -169,7 +217,7 @@ func ChoreDayKey(task VikunjaTask, now time.Time) string {
 			return now.Format(time.DateOnly)
 		}
 	}
-	if task.DueDate == "" && task.StartDate == "" {
+	if task.DueDate == "" && task.StartDate == "" && task.fallsOn(now) {
 		normalized := NormalizeChoreRepeat(task)
 		if _, err := time.Parse(time.RFC3339, task.CreatedAt); err == nil && task.Recurring &&
 			(task.RepeatMode == VikunjaMonthlyRepeatMode || fixedCalendarInterval(normalized) > 1) {
@@ -188,6 +236,9 @@ func fixedCalendarInterval(task VikunjaTask) int {
 }
 
 func taskPreviouslyDueOn(task VikunjaTask, day time.Time) bool {
+	if !task.fallsOn(day) {
+		return false
+	}
 	interval := fixedCalendarInterval(NormalizeChoreRepeat(task))
 	created, err := time.Parse(time.RFC3339, task.CreatedAt)
 	if interval == 0 || task.Done || err != nil || day.Format(time.DateOnly) < created.In(day.Location()).Format(time.DateOnly) {
@@ -207,6 +258,9 @@ func taskPreviouslyDueOn(task VikunjaTask, day time.Time) bool {
 }
 
 func taskDueOn(task VikunjaTask, day time.Time) bool {
+	if !task.fallsOn(day) {
+		return false
+	}
 	task = NormalizeChoreRepeat(task)
 	anchor := task.DueDate
 	if anchor == "" && task.Recurring {

@@ -37,3 +37,10 @@ func (c *TTLCache[T]) Set(val T) {
 	c.ok = true
 	c.at = time.Now()
 }
+
+func (c *TTLCache[T]) Clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var zero T
+	c.val, c.ok = zero, false
+}

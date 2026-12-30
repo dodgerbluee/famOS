@@ -1,3 +1,4 @@
+import { askConfirm } from '../../lib/confirm';
 import { useState } from 'react';
 import { api } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
@@ -16,7 +17,7 @@ export function ChristmasArtwork({ disabled }: { disabled: boolean }) {
   const [message, setMessage] = useState('');
   if (!allowed) return null;
   async function change(file?: File) {
-    if (!file && !window.confirm('Remove the Christmas paintings for your household?')) return;
+    if (!file && !(await askConfirm('Remove the Christmas paintings for your household?', 'Remove'))) return;
     setSaving(true);
     try {
       if (file) {
@@ -60,10 +61,10 @@ export function ChristmasArtwork({ disabled }: { disabled: boolean }) {
         type="file"
         aria-label="Import Christmas artwork"
         accept=".json"
-        onChange={(e) => {
+        onChange={async (e) => {
           const file = e.target.files?.[0];
           e.target.value = '';
-          if (file && (!data || window.confirm('Replace the current Christmas paintings?')))
+          if (file && (!data || (await askConfirm('Replace the current Christmas paintings?', 'Replace'))))
             void change(file);
         }}
       />

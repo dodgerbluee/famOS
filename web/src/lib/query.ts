@@ -5,19 +5,43 @@ interface Entry {
   error: Error | null;
   updatedAt: number;
   promise: Promise<unknown> | null;
+  /** Something changed while a request was already on its way, so its answer may be old. */
+  outdated: boolean;
+  /** Requests in a row that got no answer, or one that the server had failed. */
+  unanswered: number;
   listeners: Set<() => void>;
+  /** When a page last showed or filled it. */
+  usedAt: number;
 }
 
 const store = new Map<string, Entry>();
 
+// A wall screen stays open for weeks and asks for other days every day.
+const KEEP_UNUSED = 60 * 60_000;
+
+/** Forgets everything, for another person. What is on screen is fetched again. */
 export function clearQueryCache() {
-  store.clear();
+  dropUnused();
+  discardQueries(() => true);
+}
+
+/** Asks for everything on screen again, for the same person with other permissions. */
+export function refreshQueryCache() {
+  dropUnused();
+  invalidateAllQueries();
+}
+
+function dropUnused() {
+  for (const [key, entry] of store) if (entry.listeners.size === 0) store.delete(key);
 }
 
 function getEntry(key: string): Entry {
   let entry = store.get(key);
   if (!entry) {
-    entry = { data: undefined, error: null, updatedAt: 0, promise: null, listeners: new Set() };
+    for (const [old, { listeners, promise, usedAt }] of store) {
+      if (listeners.size === 0 && !promise && Date.now() - usedAt > KEEP_UNUSED) store.delete(old);
+    }
+    entry = { data: undefined, error: null, updatedAt: 0, promise: null, outdated: false, unanswered: 0, listeners: new Set(), usedAt: Date.now() };
     store.set(key, entry);
   }
   return entry;
@@ -31,13 +55,7 @@ export function setQueryData<T>(key: string, data: T) {
   const entry = getEntry(key);
   entry.data = data;
   entry.error = null;
-  entry.updatedAt = Date.now();
-  notify(entry);
-}
-
-export function setQueryError(key: string, error: Error) {
-  const entry = getEntry(key);
-  entry.error = error;
+  entry.updatedAt = entry.usedAt = Date.now();
   notify(entry);
 }
 
@@ -49,6 +67,7 @@ export function invalidateQuery(key: string) {
   const entry = store.get(key);
   if (!entry) return;
   entry.updatedAt = 0;
+  entry.outdated = entry.promise !== null;
   notify(entry);
 }
 
@@ -60,6 +79,21 @@ export function invalidateQueriesWithPrefix(prefix: string) {
   }
 }
 
+/**
+ * Show a change at once, before the server confirms it. A request already on its
+ * way is ignored, since it may predate the change. Invalidate the key afterwards.
+ */
+export function updateQueryData<T>(key: string, change: (data: T) => T) {
+  const entry = store.get(key);
+  if (!entry || entry.data === undefined) return;
+  entry.data = change(entry.data as T);
+  if (entry.promise) {
+    entry.promise = null;
+    entry.outdated = false;
+  }
+  notify(entry);
+}
+
 /** Drop outdated data and ignore any response already in flight for these keys. */
 export function discardQueries(matches: (key: string) => boolean) {
   for (const [key, entry] of store) {
@@ -68,6 +102,7 @@ export function discardQueries(matches: (key: string) => boolean) {
     entry.error = null;
     entry.updatedAt = 0;
     entry.promise = null;
+    entry.outdated = false;
     notify(entry);
   }
 }
@@ -96,7 +131,7 @@ export function useQuery<T>(
   const enabled = opts?.enabled ?? true;
   const refetchInterval = opts?.refetchInterval ?? 0;
   const fetcherRef = useRef(fetcher);
-  fetcherRef.current = fetcher;
+  useEffect(() => { fetcherRef.current = fetcher; });
   const [, bump] = useState(0);
   const [tick, setTick] = useState(0);
 
@@ -110,6 +145,7 @@ export function useQuery<T>(
     entry.listeners.add(listener);
     return () => {
       entry.listeners.delete(listener);
+      entry.usedAt = Date.now();
     };
   }, [key]);
 
@@ -123,7 +159,9 @@ export function useQuery<T>(
         if (entry.promise !== promise) return;
         entry.data = data;
         entry.error = null;
-        entry.updatedAt = Date.now();
+        entry.unanswered = 0;
+        entry.updatedAt = entry.outdated ? 0 : Date.now();
+        entry.outdated = false;
         entry.promise = null;
         notify(entry);
         return data;
@@ -131,7 +169,12 @@ export function useQuery<T>(
       .catch((err) => {
         if (entry.promise !== promise) return;
         entry.error = err instanceof Error ? err : new Error(String(err));
+        // No longer allowed: what was loaded before must not stay on screen.
+        const status = (err as { status?: number })?.status;
+        if (status === 403) entry.data = undefined;
+        entry.unanswered = status && status < 500 ? 0 : entry.unanswered + 1;
         entry.updatedAt = Date.now();
+        entry.outdated = false;
         entry.promise = null;
         notify(entry);
       });
@@ -144,6 +187,14 @@ export function useQuery<T>(
     invalidateQuery(key);
     bump((n) => n + 1);
   }, [key]);
+
+  // The network or the server was away for a moment: ask again soon, then less and less often.
+  const unanswered = entry?.error ? entry.unanswered : 0;
+  useEffect(() => {
+    if (!key || !enabled || unanswered === 0) return;
+    const again = window.setTimeout(refetch, Math.min(60_000, 2_500 * 2 ** unanswered));
+    return () => window.clearTimeout(again);
+  }, [key, enabled, unanswered, refetch]);
 
   useEffect(() => {
     if (!key || !enabled || refetchInterval <= 0) return;

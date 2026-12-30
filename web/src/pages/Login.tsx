@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { api, type OAuthProvidersResponse } from '../api/client';
+import { api, ApiError, type OAuthProvidersResponse } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 
 const BASE_URL = import.meta.env.VITE_API_URL || '';
@@ -38,8 +38,11 @@ export function Login() {
     try {
       await login(username, password);
       navigate(next, { replace: true });
-    } catch {
-      setError('Invalid username or password');
+    } catch (err) {
+      if (!(err instanceof ApiError)) setError('Horizon is not answering. Check the connection and try again.');
+      else if (err.status === 401) setError('That username and password do not match.');
+      else if (err.status === 429) setError('Too many tries. Wait 15 minutes, then try again.');
+      else setError('Horizon had a problem signing you in. Try again in a moment.');
     } finally {
       setSubmitting(false);
     }
@@ -51,8 +54,8 @@ export function Login() {
     <div className="horizon-entry flex items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
-          <h1 className="text-3xl font-bold text-text-bright">Horizon</h1>
-          <p className="text-text-dim mt-2">Sign in to continue</p>
+          <h1 className="text-3xl font-bold text-ink">Horizon</h1>
+          <p className="text-ink-muted mt-2">Sign in to continue</p>
         </div>
 
         {providers.providers.length > 0 && (
@@ -64,16 +67,16 @@ export function Login() {
                 onClick={() => {
                   window.location.href = `${BASE_URL}/api/auth/oauth/login?provider=${encodeURIComponent(p.name)}`;
                 }}
-                className="w-full bg-surface-lighter text-text-bright font-medium py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform"
+                className="w-full bg-panel-hover text-ink font-medium py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform"
               >
                 Sign in with {p.displayName}
               </button>
             ))}
             {showPasswordForm && (
-              <div className="flex items-center gap-3 text-text-dim text-sm">
-                <span className="flex-1 border-t border-surface-lighter" />
+              <div className="flex items-center gap-3 text-ink-muted text-sm">
+                <span className="flex-1 border-t border-panel-hover" />
                 or
-                <span className="flex-1 border-t border-surface-lighter" />
+                <span className="flex-1 border-t border-panel-hover" />
               </div>
             )}
           </div>
@@ -82,44 +85,47 @@ export function Login() {
         {showPasswordForm && (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm text-text-dim mb-1">Username</label>
+              <label htmlFor="login-username" className="block text-sm text-ink-muted mb-1">Username</label>
               <input
+                id="login-username"
+                autoCapitalize="none"
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
                 autoFocus
                 autoComplete="username"
-                className="w-full bg-surface-lighter text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+                className="hz-input"
               />
             </div>
             <div>
-              <label className="block text-sm text-text-dim mb-1">Password</label>
+              <label htmlFor="login-password" className="block text-sm text-ink-muted mb-1">Password</label>
               <input
+                id="login-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 autoComplete="current-password"
-                className="w-full bg-surface-lighter text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+                className="hz-input"
               />
             </div>
 
-            {error && <p className="text-accent-red text-sm">{error}</p>}
+            {error && <p role="alert" className="text-negative text-sm">{error}</p>}
 
             <button
               type="submit"
               disabled={submitting}
-              className="w-full bg-primary text-bg font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
+              className="w-full bg-brand text-canvas font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
             >
               {submitting ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
         )}
 
-        <p className="text-center text-sm text-text-dim">
+        <p className="text-center text-sm text-ink-muted">
           Setting up a wall tablet?{' '}
-          <Link to="/kiosk/setup" className="text-primary underline">Use as kiosk</Link>
+          <Link to="/kiosk/setup" className="text-brand underline">Use as kiosk</Link>
         </p>
       </div>
     </div>

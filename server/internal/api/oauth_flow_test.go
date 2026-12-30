@@ -1,0 +1,155 @@
+package api
+
+import (
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sandershome/server/internal/auth"
+	"github.com/sandershome/server/internal/config"
+)
+
+// fakeSignInService is a small OpenID Connect provider. person is who signs in
+// next, and nonce is what its token repeats.
+type fakeSignInService struct {
+	*httptest.Server
+	person, nonce string
+}
+
+func newFakeSignInService(t *testing.T) *fakeSignInService {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b64 := base64.RawURLEncoding.EncodeToString
+	s := &fakeSignInService{}
+	mux := http.NewServeMux()
+	reply := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(v)
+	}
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]any{"issuer": s.URL, "authorization_endpoint": s.URL + "/authorize", "token_endpoint": s.URL + "/token",
+			"jwks_uri": s.URL + "/keys", "userinfo_endpoint": s.URL + "/me", "id_token_signing_alg_values_supported": []string{"RS256"}})
+	})
+	mux.HandleFunc("/keys", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]any{"keys": []any{map[string]string{"kty": "RSA", "alg": "RS256", "use": "sig", "kid": "k",
+			"n": b64(key.N.Bytes()), "e": b64(big.NewInt(int64(key.E)).Bytes())}}})
+	})
+	mux.HandleFunc("/me", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]string{"sub": "id-" + s.person, "preferred_username": s.person, "name": s.person})
+	})
+	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
+		claims, _ := json.Marshal(map[string]any{"iss": s.URL, "aud": "client", "sub": "id-" + s.person, "nonce": s.nonce,
+			"preferred_username": s.person, "name": s.person, "iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix()})
+		signed := b64([]byte(`{"alg":"RS256","kid":"k"}`)) + "." + b64(claims)
+		digest := sha256.Sum256([]byte(signed))
+		signature, _ := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+		reply(w, map[string]any{"access_token": "a", "token_type": "Bearer", "id_token": signed + "." + b64(signature)})
+	})
+	s.Server = httptest.NewServer(mux)
+	t.Cleanup(s.Close)
+	return s
+}
+
+func TestSingleSignOnFromStartToFinish(t *testing.T) {
+	service := newFakeSignInService(t)
+	cfg := &config.Config{SessionSecret: "test-secret", OAuthAllowLocalLogin: true}
+	database, router, registry := setupOAuthAPI(t, cfg)
+	hash, _ := auth.HashPassword("pw")
+	if _, err := database.Exec(`INSERT INTO families (id, name) VALUES ('fam', 'Test');
+		INSERT INTO oauth_providers (id, name, display_name, provider_type, client_id, client_secret, issuer_url, scopes, auto_register, enabled, created_at, updated_at)
+			VALUES ('p', 'home', 'Home', 'generic_oidc', 'client', 'secret', '` + service.URL + `', 'openid,profile', 0, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatal(err)
+	}
+	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES ('mom', 'Mom', 'admin', '#fff', 'fam', 'mom', ?)`, hash)
+	registry.Load()
+
+	otherBrowser := false
+	// signIn follows the redirects and returns where the browser ends up.
+	signIn := func(person string, tamper func(callback url.Values)) (url.Values, *httptest.ResponseRecorder) {
+		t.Helper()
+		start := httptest.NewRecorder()
+		router.ServeHTTP(start, httptest.NewRequest("GET", "/api/auth/oauth/login?provider=home", nil))
+		away, err := url.Parse(start.Header().Get("Location"))
+		if err != nil || start.Code != http.StatusFound {
+			t.Fatalf("start: %d %s", start.Code, start.Body)
+		}
+		service.person, service.nonce = person, away.Query().Get("nonce")
+		back := url.Values{"code": {"c"}, "state": {away.Query().Get("state")}}
+		if tamper != nil {
+			tamper(back)
+		}
+		done := httptest.NewRecorder()
+		returning := httptest.NewRequest("GET", "/api/auth/oauth/callback?"+back.Encode(), nil)
+		if !otherBrowser {
+			for _, cookie := range start.Result().Cookies() {
+				returning.AddCookie(cookie)
+			}
+		}
+		router.ServeHTTP(done, returning)
+		landed, _ := url.Parse(done.Header().Get("Location"))
+		return landed.Query(), done
+	}
+
+	if got, rec := signIn("stranger", nil); !strings.Contains(got.Get("error"), "No account") || sessionOf(rec) != "" {
+		t.Fatalf("stranger: %v", got)
+	}
+	if got, rec := signIn("mom", func(back url.Values) { back.Set("state", "made-up") }); got.Get("error") == "" || sessionOf(rec) != "" {
+		t.Fatalf("made-up state: %v", got)
+	}
+	if got, rec := signIn("mom", func(url.Values) { service.nonce = "replayed" }); got.Get("error") == "" || sessionOf(rec) != "" {
+		t.Fatalf("replayed token: %v", got)
+	}
+
+	// The username matches an account with a password, so it must be proven once.
+	got, rec := signIn("mom", nil)
+	if got.Get("linkRequired") != "true" || sessionOf(rec) != "" {
+		t.Fatalf("first sign-in: %v", got)
+	}
+	link := func(password string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]string{"linkToken": got.Get("linkToken"), "password": password})
+		return send(router, "POST", "/api/auth/oauth/link", string(body), "")
+	}
+	expect(t, link("wrong"), 401, "link with a wrong password")
+	expect(t, link("pw"), 200, "link")
+	if got, rec := signIn("mom", nil); got.Get("error") != "" || sessionOf(rec) == "" {
+		t.Fatalf("sign-in after linking: %v", got)
+	}
+	otherBrowser = true
+	if got, rec := signIn("mom", nil); !strings.Contains(got.Get("error"), "another browser") || sessionOf(rec) != "" {
+		t.Fatalf("sign-in that began in another browser: %v", got)
+	}
+	otherBrowser = false
+	database.Exec(`UPDATE family_members SET password_hash = '', oauth_provider_id = 'someone-before' WHERE id = 'mom'`)
+	if got, rec := signIn("mom", nil); !strings.Contains(got.Get("error"), "another sign-in") || sessionOf(rec) != "" {
+		t.Fatalf("a reused username took over an account: %v", got)
+	}
+	database.Exec(`UPDATE family_members SET password_hash = ? WHERE id = 'mom'`, hash)
+	for range 8 {
+		link("wrong")
+	}
+	expect(t, link("pw"), 429, "link after many wrong passwords")
+
+	database.Exec(`UPDATE oauth_providers SET auto_register = 1`)
+	registry.Load()
+	if got, rec := signIn("aunt", nil); got.Get("error") != "" || sessionOf(rec) == "" {
+		t.Fatalf("new person with automatic accounts on: %v", got)
+	}
+	var role string
+	database.QueryRow(`SELECT role FROM family_members WHERE username = 'aunt'`).Scan(&role)
+	if role != "parent" {
+		t.Fatalf("new person is %q, want parent", role)
+	}
+}

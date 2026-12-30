@@ -1,6 +1,7 @@
 import { useSmartAccess } from '../smart/useSmartAccess';
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
+import { useServiceConnected } from '../../hooks/useServiceConnected';
 import { useAuth } from '../../contexts/AuthContext';
 import { Dialog } from '../ui/Dialog';
 import { navItems } from './navItems';
@@ -19,15 +20,16 @@ function DockLink({ item, onClick }: { item: typeof navItems[number]; onClick?: 
 }
 
 export function NavBar() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, user } = useAuth();
   const { allowed } = useSmartAccess(true);
   const { pathname } = useLocation();
   const dock = useRef<HTMLElement>(null);
   const [pagesOpen, setPagesOpen] = useState(false);
-  const visible = navItems.filter(item =>
+  const connected = useServiceConnected();
+  const visible = navItems.filter(item => !item.service || connected(item.service)).filter(item =>
     item.permission === 'smart.view'
       ? allowed
-      : hasPermission(item.permission)
+      : hasPermission(item.permission) && !(item.grownUps && user?.role === 'kid')
   );
   const primary = visible.slice(0, 4);
   const morePages = visible.slice(4);

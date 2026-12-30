@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -64,6 +65,7 @@ func newTestWeatherService(t *testing.T, database *db.DB, baseURL string) *Weath
 	svc := NewWeatherService(database, 33.0, -96.0, "UTC")
 	svc.baseURL = baseURL
 	svc.airBaseURL = baseURL
+	svc.placesBaseURL = baseURL
 	return svc
 }
 
@@ -163,5 +165,106 @@ func TestRefreshForcesUpstreamFetch(t *testing.T) {
 	}
 	if got := calls.Load(); got != 2 {
 		t.Errorf("upstream forecast calls = %d, want 2", got)
+	}
+}
+
+func TestWeatherFollowsTheChosenUnits(t *testing.T) {
+	for _, test := range []struct {
+		units, asked    string
+		raw, visibility float64
+	}{
+		{"imperial", "fahrenheit mph inch", 52800, 10},
+		{"metric", "celsius kmh mm", 10000, 10},
+	} {
+		database := setupWeatherDB(t)
+		if _, err := database.Exec(`INSERT INTO app_settings (key, value) VALUES ('display_units', ?)`, `"`+test.units+`"`); err != nil {
+			t.Fatal(err)
+		}
+		var asked string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/forecast" {
+				q := r.URL.Query()
+				asked = q.Get("temperature_unit") + " " + q.Get("windspeed_unit") + " " + q.Get("precipitation_unit")
+			}
+			json.NewEncoder(w).Encode(map[string]any{
+				"current_weather": map[string]any{"temperature": 21},
+				"hourly":          map[string]any{"time": []string{time.Now().UTC().Format("2006-01-02T15") + ":00"}, "temperature_2m": []float64{21}, "visibility": []float64{test.raw}},
+			})
+		}))
+		defer server.Close()
+		weather, err := newTestWeatherService(t, database, server.URL).fetch(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if asked != test.asked || weather.Units != test.units || weather.Visibility != test.visibility {
+			t.Errorf("%s: asked for %q, got units %q and visibility %v", test.units, asked, weather.Units, weather.Visibility)
+		}
+	}
+}
+
+func TestFindPlaces(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/search" || r.URL.Query().Get("name") != "New York & more" {
+			http.Error(w, "no", http.StatusBadRequest)
+			return
+		}
+		fmt.Fprint(w, `{"results":[{"name":"New York","admin1":"New York","country":"United States","latitude":40.71,"longitude":-74.01},{"name":"Monaco","country":"Monaco","latitude":43.7,"longitude":7.4}]}`)
+	}))
+	defer server.Close()
+	database, err := db.New(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	places, err := newTestWeatherService(t, database, server.URL).FindPlaces(context.Background(), "New York & more")
+	if err != nil || len(places) != 2 || places[0] != (Place{Name: "New York, United States", Lat: 40.71, Lon: -74.01}) || places[1].Name != "Monaco" {
+		t.Fatalf("%+v, %v", places, err)
+	}
+	if _, err := newTestWeatherService(t, database, server.URL).FindPlaces(context.Background(), "x"); err == nil {
+		t.Fatal("a refused search looks like no results")
+	}
+}
+
+func TestOldWeatherLosesWhatIsOver(t *testing.T) {
+	database := setupWeatherDB(t)
+	svc := NewWeatherService(database, 33.0, -96.0, "America/Chicago")
+	fetched := time.Date(2026, 12, 29, 20, 5, 0, 0, svc.tzLocation)
+	snapshot := &WeatherData{
+		Temperature: 72, High: 80, Low: 60, Sunrise: "2026-12-29T07:28", Sunset: "2026-12-29T17:30", Dusk: "2026-12-29T18:00",
+		Daily: []DailyForecast{{Date: "2026-12-29", High: 80, Low: 60}, {Date: "2026-12-30", High: 50, Low: 30, Sunrise: "2026-12-30T07:29"}},
+		Hourly: []HourlyWeather{{Time: "2026-12-29T20:00", Temperature: 72}, {Time: "2026-12-30T06:00", Temperature: 34, Condition: "Snow"},
+			{Time: "2026-12-30T07:00", Temperature: 33}},
+	}
+	got := svc.asOf(snapshot, fetched, time.Date(2026, 12, 30, 6, 30, 0, 0, svc.tzLocation))
+	if got.Temperature != 34 || got.Condition != "Snow" || got.High != 50 || got.Low != 30 || len(got.Daily) != 1 || len(got.Hourly) != 2 {
+		t.Errorf("next morning = %+v", got)
+	}
+	if got.Hourly[0].Time != "2026-12-30T06:00:00-06:00" || got.Sunrise != "2026-12-30T07:29:00-06:00" {
+		t.Errorf("times without the household's offset: %s, %s", got.Hourly[0].Time, got.Sunrise)
+	}
+	if snapshot.Temperature != 72 || len(snapshot.Hourly) != 3 {
+		t.Error("the kept snapshot changed")
+	}
+}
+
+func TestWeatherFromDaysAgoIsNotShown(t *testing.T) {
+	database := setupWeatherDB(t)
+	var calls atomic.Int64
+	srv := fakeOpenMeteo(t, &calls, 0)
+	svc := newTestWeatherService(t, database, srv.URL)
+	if _, err := svc.GetWeather(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	srv.Close()
+	for _, test := range []struct {
+		age   time.Duration
+		shown bool
+	}{{3 * time.Hour, true}, {60 * time.Hour, false}} {
+		if _, err := database.Exec(`UPDATE ai_cache SET content = json_set(content, '$.fetchedAt', ?)`, time.Now().Add(-test.age).Format(time.RFC3339)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.GetWeather(context.Background()); (err == nil) != test.shown {
+			t.Errorf("%v old: %v", test.age, err)
+		}
 	}
 }

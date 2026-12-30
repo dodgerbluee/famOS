@@ -36,12 +36,12 @@ func NewProvider(cfg ProviderConfig) *Provider {
 	return &Provider{cfg: cfg}
 }
 
-func (p *Provider) Name() string         { return p.cfg.Name }
-func (p *Provider) DisplayName() string  { return p.cfg.DisplayName }
-func (p *Provider) Type() string         { return p.cfg.ProviderType }
-func (p *Provider) AutoRegister() bool   { return p.cfg.AutoRegister }
-func (p *Provider) IssuerURL() string    { return p.cfg.IssuerURL }
-func (p *Provider) ClientID() string     { return p.cfg.ClientID }
+func (p *Provider) Name() string        { return p.cfg.Name }
+func (p *Provider) DisplayName() string { return p.cfg.DisplayName }
+func (p *Provider) Type() string        { return p.cfg.ProviderType }
+func (p *Provider) AutoRegister() bool  { return p.cfg.AutoRegister }
+func (p *Provider) IssuerURL() string   { return p.cfg.IssuerURL }
+func (p *Provider) ClientID() string    { return p.cfg.ClientID }
 
 func (p *Provider) getOIDC(ctx context.Context) (*oidc.Provider, error) {
 	p.mu.Lock()
@@ -100,24 +100,30 @@ func (p *Provider) Exchange(ctx context.Context, code, codeVerifier, nonce, redi
 		return NormalizedUser{}, fmt.Errorf("Failed to obtain access token from provider")
 	}
 
+	// The signed token is what proves that this answer belongs to this sign-in.
+	rawIDToken, _ := token.Extra("id_token").(string)
+	if rawIDToken == "" {
+		return NormalizedUser{}, fmt.Errorf("the provider sent no ID token. Its scopes must include openid")
+	}
 	idClaims := map[string]any{}
-	if rawIDToken, ok := token.Extra("id_token").(string); ok && rawIDToken != "" {
-		verifier := oidcProv.Verifier(&oidc.Config{ClientID: p.cfg.ClientID})
-		idToken, err := verifier.Verify(ctx, rawIDToken)
-		if err != nil {
-			return NormalizedUser{}, fmt.Errorf("ID token validation failed: %w", err)
-		}
-		if idToken.Nonce != nonce {
-			return NormalizedUser{}, fmt.Errorf("ID token validation failed: nonce mismatch")
-		}
-		if err := idToken.Claims(&idClaims); err != nil {
-			return NormalizedUser{}, fmt.Errorf("ID token validation failed: %w", err)
-		}
+	verifier := oidcProv.Verifier(&oidc.Config{ClientID: p.cfg.ClientID})
+	idToken, err := verifier.Verify(ctx, rawIDToken)
+	if err != nil {
+		return NormalizedUser{}, fmt.Errorf("ID token validation failed: %w", err)
+	}
+	if idToken.Nonce != nonce {
+		return NormalizedUser{}, fmt.Errorf("ID token validation failed: nonce mismatch")
+	}
+	if err := idToken.Claims(&idClaims); err != nil {
+		return NormalizedUser{}, fmt.Errorf("ID token validation failed: %w", err)
 	}
 
 	userInfo := map[string]any{}
 	info, err := oidcProv.UserInfo(ctx, oauth2.StaticTokenSource(token))
 	if err == nil && info != nil {
+		if info.Subject != claimString(idClaims["sub"]) {
+			return NormalizedUser{}, fmt.Errorf("ID token validation failed: the provider described someone else")
+		}
 		_ = info.Claims(&userInfo)
 	}
 

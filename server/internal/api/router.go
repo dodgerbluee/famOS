@@ -2,6 +2,7 @@ package api
 
 import (
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -32,6 +33,10 @@ type Services struct {
 	Currency       *service.CurrencyService
 	ChoreTemplates *service.ChoreTemplateService
 	Activity       *service.ActivityService
+	// ApplyTimezone starts the parts that depend on the timezone again.
+	ApplyTimezone func()
+	// ApplyMQTT connects to the alert broker again if its settings changed.
+	ApplyMQTT func()
 }
 
 func NewServices(database *db.DB, cfg *config.Config) *Services {
@@ -40,14 +45,14 @@ func NewServices(database *db.DB, cfg *config.Config) *Services {
 		loc = time.UTC
 	}
 	cash := service.NewSandersCashService(database)
-	vikunjaSvc := service.NewVikunjaService(database)
+	vikunjaSvc := service.NewVikunjaService(database, loc)
 	return &Services{
 		Calendar:       service.NewCalendarService(database, loc),
 		Cash:           cash,
-		Rewards:        service.NewRewardsService(database, cash),
+		Rewards:        service.NewRewardsService(database),
 		Weather:        service.NewWeatherService(database, cfg.LocationLat, cfg.LocationLon, cfg.Timezone),
 		AI:             ai.NewEngine(cfg, database),
-		Frigate:        frigate.NewClient(cfg.FrigateURL),
+		Frigate:        frigate.NewClient(""),
 		Vikunja:        vikunjaSvc,
 		Currency:       service.NewCurrencyService(database),
 		ChoreTemplates: service.NewChoreTemplateService(database, vikunjaSvc, loc),
@@ -55,12 +60,17 @@ func NewServices(database *db.DB, cfg *config.Config) *Services {
 	}
 }
 
+// contentSecurityPolicy lets pages run only this app's own code. Pictures may
+// come from elsewhere because album art is served by the music server.
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob: http: https:; media-src 'self' blob: data:; font-src 'self' data:; " +
+	"connect-src 'self' ws: wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+
 func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, batchSvc *service.BatchService, scheduler *background.Scheduler) http.Handler {
 	r := chi.NewRouter()
 
-	r.Use(middleware.Logger)
+	r.Use(middleware.RequestLogger(pathLogger{&middleware.DefaultLogFormatter{Logger: log.New(os.Stdout, "", log.LstdFlags)}}))
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.RealIP)
 	r.Use(middleware.Compress(5, "text/html", "text/css", "application/javascript", "application/json", "image/svg+xml", "text/javascript"))
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{cfg.FrontendURL, "http://localhost:5173", "http://localhost:3000"},
@@ -72,6 +82,10 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Referrer-Policy", "same-origin")
+			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+			w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
 			if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/ws" {
 				w.Header().Set("Cache-Control", "private, no-store")
 			}
@@ -79,22 +93,25 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		})
 	})
 
+	r.Use(refuseOtherSites(cfg.FrontendURL))
+
 	// Handlers
-	familyHandler := &FamilyHandler{db: database, hub: hub, cash: svc.Cash, vikunja: svc.Vikunja, choreTemplates: svc.ChoreTemplates}
-	authHandler := &AuthHandler{db: database, cfg: cfg, vikunja: svc.Vikunja}
-	inviteHandler := NewInviteHandler(database, cfg, svc.Vikunja)
-	kioskHandler := NewKioskHandler(database, cfg)
-	cashHandler := NewSandersCashHandler(svc.Cash, hub)
-	rewardsHandler := NewRewardsHandler(svc.Rewards, hub)
 	loc, err := time.LoadLocation(cfg.Timezone)
 	if err != nil {
 		loc = time.UTC
 	}
+	familyHandler := &FamilyHandler{db: database, hub: hub, cash: svc.Cash, vikunja: svc.Vikunja, choreTemplates: svc.ChoreTemplates}
+	authHandler := &AuthHandler{db: database, cfg: cfg, vikunja: svc.Vikunja,
+		logins: newSignInLimiter(cfg), applyTimezone: svc.ApplyTimezone}
+	inviteHandler := NewInviteHandler(database, cfg, svc.Vikunja)
+	kioskHandler := NewKioskHandler(database, cfg)
+	cashHandler := NewSandersCashHandler(svc.Cash, hub, loc)
+	rewardsHandler := NewRewardsHandler(svc.Rewards, svc.Cash, hub)
 	calendarHandler := NewCalendarHandler(svc.Calendar, hub, loc)
 	weatherHandler := NewWeatherHandler(svc.Weather)
 	aiHandler := NewAIHandler(svc.AI, svc.Weather, svc.Calendar, svc.Cash, loc)
 	camerasHandler := NewCamerasHandler(svc.Frigate, hub)
-	settingsHandler := &SettingsHandler{db: database, frigate: svc.Frigate, currency: svc.Currency, vikunja: svc.Vikunja}
+	settingsHandler := &SettingsHandler{db: database, frigate: svc.Frigate, currency: svc.Currency, vikunja: svc.Vikunja, hub: hub, timezone: cfg.Timezone, applyTimezone: svc.ApplyTimezone, applyMQTT: svc.ApplyMQTT}
 	aiProvidersHandler := NewAIProvidersHandler(database, svc.AI, cfg)
 	gatusSvc := service.NewGatusService(database)
 	seerrSvc := service.NewSeerrService(database)
@@ -102,9 +119,8 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	seerrHandler := NewSeerrHandler(seerrSvc)
 	batchHandler := NewBatchHandler(batchSvc, scheduler)
 	vikunjaHandler := NewVikunjaHandler(svc.Vikunja)
-	choresHandler := NewChoresHandler(service.NewChoresService(database, svc.Cash), hub)
 	choreTemplatesHandler := NewChoreTemplatesHandler(svc.ChoreTemplates, hub)
-	tasksHandler := NewTasksHandler(svc.Vikunja, svc.Activity, database, loc, svc.ChoreTemplates)
+	tasksHandler := NewTasksHandler(svc.Vikunja, svc.Activity, database, loc, svc.ChoreTemplates, svc.Cash, hub)
 	activityHandler := &ActivityHandler{svc: svc.Activity}
 	familyBoardHandler := &FamilyBoardHandler{db: database, hub: hub, loc: loc, calendar: svc.Calendar}
 	uploadsHandler := NewUploadsHandler(filepath.Dir(cfg.DatabasePath))
@@ -114,6 +130,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	oauthReg := oauth.NewRegistry(database, cfg)
 	oauthReg.Load()
 	oauthHandler := NewOAuthHandler(database, cfg, svc.Vikunja, oauthReg)
+	oauthHandler.logins = authHandler.logins // One count per account, whichever way it is tried.
 	oauthAdminHandler := NewOAuthAdminHandler(database, oauthReg)
 	dashboardHandler := &DashboardHandler{
 		db:       database,
@@ -124,7 +141,6 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		ai:       svc.AI,
 		gatus:    gatusSvc,
 		seerr:    seerrSvc,
-		vikunja:  svc.Vikunja,
 		currency: svc.Currency,
 		location: loc,
 	}
@@ -136,6 +152,21 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		user := auth.UserFromContext(r.Context())
 		return user != nil && auth.SessionActive(database, user.SessionID)
 	}
+
+	// Asked for every message, so a change by an admin applies at once.
+	memberMay := func(r *http.Request, permission string) bool {
+		user := auth.UserFromContext(r.Context())
+		return user != nil && auth.MemberMay(database, user.MemberID, user.Role, permission)
+	}
+
+	// Container health check: reachable without a session, and says nothing else.
+	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := database.PingContext(r.Context()); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "database unavailable")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
 
 	// Session bootstrap and credential exchanges.
 	r.Get("/api/setup/status", authHandler.SetupStatus)
@@ -154,7 +185,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 
 	r.Group(func(r chi.Router) {
 		r.Use(authMw)
-		r.Route("/api/smart", smartRoutes(database))
+		r.With(announceSettings(hub, "/api/smart/connection")).Route("/api/smart", smartRoutes(database))
 		r.With(auth.RequirePermission("dashboard.view")).Route("/api/christmas", christmasRoutes(database, hub))
 		// music.view is what puts the Music dock entry on screen, so the routes
 		// honour the same switch: hiding music from a session has to hide it
@@ -168,23 +199,33 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		})
 		r.Get("/api/config", func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, http.StatusOK, map[string]string{"timezone": cfg.Timezone})
+			writeJSON(w, http.StatusOK, struct {
+				Timezone  string          `json:"timezone"`
+				Connected map[string]bool `json:"connected"`
+				service.Display
+			}{cfg.Timezone, connectedServices(database, auth.UserFromContext(r.Context()).FamilyID, svc.Weather.HasLocation()), service.LoadDisplay(database)})
 		})
 
 		r.Get("/api/family", familyHandler.List)
 		r.Get("/api/family/{id}", familyHandler.Get)
 
-		r.Get("/api/sanders-cash/accounts", cashHandler.ListAccounts)
-		r.Get("/api/sanders-cash/accounts/{memberId}", cashHandler.GetAccount)
-		r.Get("/api/sanders-cash/transactions/{accountId}", cashHandler.GetTransactions)
+		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/sanders-cash/accounts", cashHandler.ListAccounts)
+		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/sanders-cash/accounts/{memberId}", cashHandler.GetAccount)
+		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/sanders-cash/transactions/{accountId}", cashHandler.GetTransactions)
 
-		r.Get("/api/rewards", rewardsHandler.ListRewards)
-		r.Get("/api/rewards/redemptions", rewardsHandler.ListRedemptions)
+		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/sanders-cash/goals", cashHandler.ListGoals)
+		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/sanders-cash/insights", cashHandler.Insights)
+		r.With(auth.RequirePermission("sanders_cash.view")).Post("/api/sanders-cash/goals", cashHandler.CreateGoal)
+		r.With(auth.RequirePermission("sanders_cash.view")).Delete("/api/sanders-cash/goals/{id}", cashHandler.DeleteGoal)
 
-		r.Get("/api/calendar/sources", calendarHandler.ListSources)
-		r.Get("/api/calendar/events", calendarHandler.GetEvents)
+		r.With(auth.RequirePermission("rewards.view")).Get("/api/rewards", rewardsHandler.ListRewards)
+		r.With(auth.RequirePermission("rewards.view")).Get("/api/rewards/redemptions", rewardsHandler.ListRedemptions)
+
+		r.With(auth.RequirePermission("calendar.view")).Get("/api/calendar/sources", calendarHandler.ListSources)
+		r.With(auth.RequirePermission("calendar.view")).Get("/api/calendar/events", calendarHandler.GetEvents)
 
 		r.Get("/api/weather", weatherHandler.GetWeather)
+		r.With(auth.RequirePermission("settings.edit")).Get("/api/weather/places", weatherHandler.FindPlaces)
 
 		r.Get("/api/ai/status", aiHandler.GetStatus)
 		r.Get("/api/ai/briefing", aiHandler.GetDailyBriefing)
@@ -192,11 +233,10 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 
 		r.Get("/api/gatus/status", gatusHandler.GetStatus)
 		r.Get("/api/seerr/requests", seerrHandler.GetRequests)
-		r.Get("/api/vikunja/tasks", vikunjaHandler.GetTasks)
-		r.Get("/api/vikunja/projects", vikunjaHandler.GetProjects)
+		r.With(auth.RequirePermission("tasks.view")).Get("/api/vikunja/tasks", vikunjaHandler.GetTasks)
+		r.With(auth.RequirePermission("tasks.view")).Get("/api/vikunja/projects", vikunjaHandler.GetProjects)
 
-		r.Get("/api/chores", choresHandler.List)
-		r.Get("/api/chore-templates", choreTemplatesHandler.List)
+		r.With(auth.RequirePermission("chores.view")).Get("/api/chore-templates", choreTemplatesHandler.List)
 		r.Get("/api/activity", activityHandler.List)
 
 		r.Get("/api/currency-name", func(w http.ResponseWriter, r *http.Request) {
@@ -213,11 +253,10 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.Get("/api/dashboard", dashboardHandler.Get)
 
 		r.Get("/ws", func(w http.ResponseWriter, r *http.Request) {
-			ServeWS(hub, w, r, sessionIsActive)
+			ServeWS(hub, w, r, sessionIsActive, memberMay)
 		})
 
 		r.Get("/api/auth/me", authHandler.Me)
-		r.Post("/api/auth/pin-verify", authHandler.PinVerify)
 		r.Post("/api/auth/logout", authHandler.Logout)
 
 		// Private family board. Reads and writes require a valid family or
@@ -251,18 +290,20 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 
 		// Camera reads (kiosk sessions are valid sessions, so paired kiosks
 		// keep access; anonymous visitors do not)
-		r.Get("/api/cameras", camerasHandler.ListCameras)
-		r.Get("/api/cameras/frigate/open", camerasHandler.OpenFrigate)
-		r.Get("/api/cameras/status", camerasHandler.GetStatus)
-		r.Get("/api/cameras/{name}/snapshot", camerasHandler.GetSnapshot)
-		r.Get("/api/cameras/{name}/stream", StreamProxy(svc.Frigate, sessionIsActive))
-		r.Get("/api/cameras/events", camerasHandler.ListEvents)
-		r.Get("/api/cameras/events/{eventId}/thumbnail", camerasHandler.GetEventThumbnail)
+		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras", camerasHandler.ListCameras)
+		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/frigate/open", camerasHandler.OpenFrigate)
+		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/status", camerasHandler.GetStatus)
+		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/{name}/snapshot", camerasHandler.GetSnapshot)
+		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/{name}/stream", StreamProxy(svc.Frigate, sessionIsActive))
+		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/events", camerasHandler.ListEvents)
+		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/events/{eventId}/thumbnail", camerasHandler.GetEventThumbnail)
 
 		// Family management
 		r.With(auth.RequirePermission("family.manage")).Post("/api/family", familyHandler.Create)
 		r.With(auth.RequirePermission("family.manage")).Put("/api/family/{id}", familyHandler.Update)
 		r.With(auth.RequirePermission("family.manage")).Put("/api/family/{id}/participation", familyHandler.UpdateParticipation)
+		r.With(auth.RequirePermission("family.manage")).Get("/api/family/{id}/permissions", familyHandler.GetPermissions)
+		r.With(auth.RequirePermission("family.manage")).Put("/api/family/{id}/permissions", familyHandler.SetPermission)
 		r.With(auth.RequirePermission("family.manage")).Delete("/api/family/{id}", familyHandler.Delete)
 
 		// Sanders Cash writes
@@ -276,6 +317,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequirePermission("rewards.manage")).Put("/api/rewards/{id}", rewardsHandler.UpdateReward)
 		r.With(auth.RequirePermission("rewards.manage")).Delete("/api/rewards/{id}", rewardsHandler.DeleteReward)
 		r.With(auth.RequirePermission("rewards.redeem")).Post("/api/rewards/redeem", rewardsHandler.RequestRedemption)
+		r.With(auth.RequirePermission("rewards.redeem")).Delete("/api/rewards/redemptions/{id}", rewardsHandler.WithdrawRedemption)
 		r.With(auth.RequirePermission("rewards.resolve")).Put("/api/rewards/redemptions/{id}", rewardsHandler.ResolveRedemption)
 
 		// Calendar writes
@@ -286,15 +328,10 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequirePermission("calendar.edit")).Delete("/api/calendar/sources/{id}", calendarHandler.DeleteSource)
 		r.With(auth.RequirePermission("calendar.edit")).Post("/api/calendar/events", calendarHandler.CreateEvent)
 		r.With(auth.RequirePermission("calendar.edit")).Put("/api/calendar/events/{id}", calendarHandler.UpdateEvent)
+		r.With(auth.RequirePermission("calendar.edit")).Put("/api/calendar/events/{id}/{repeat}", calendarHandler.UpdateEvent)
 		r.With(auth.RequirePermission("calendar.edit")).Delete("/api/calendar/events/{id}", calendarHandler.DeleteEvent)
+		r.With(auth.RequirePermission("calendar.edit")).Delete("/api/calendar/events/{id}/{repeat}", calendarHandler.DeleteEvent)
 		r.With(auth.RequirePermission("calendar.edit")).Post("/api/calendar/sync", calendarHandler.SyncNow)
-
-		// Chores writes (legacy)
-		r.With(auth.RequirePermission("chores.manage")).Post("/api/chores", choresHandler.Create)
-		r.With(auth.RequirePermission("chores.manage")).Put("/api/chores/{id}", choresHandler.Update)
-		r.With(auth.RequirePermission("chores.manage")).Delete("/api/chores/{id}", choresHandler.Delete)
-		r.With(auth.RequirePermission("chores.complete")).Post("/api/chores/{id}/complete", choresHandler.Complete)
-		r.With(auth.RequirePermission("chores.complete")).Post("/api/chores/{id}/uncomplete", choresHandler.Uncomplete)
 
 		// Chore templates
 		r.With(auth.RequirePermission("chores.manage")).Get("/api/chore-templates/history", choreTemplatesHandler.History)
@@ -305,6 +342,8 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		// Tasks (adult task management)
 		r.With(auth.RequirePermission("tasks.view")).Get("/api/tasks", tasksHandler.ListMyTasks)
 		r.With(auth.RequirePermission("tasks.manage")).Post("/api/tasks", tasksHandler.Create)
+		r.With(auth.RequirePermission("tasks.manage")).Put("/api/tasks/{taskId}", tasksHandler.Update)
+		r.With(auth.RequirePermission("tasks.manage")).Delete("/api/tasks/{taskId}", tasksHandler.Delete)
 		r.Post("/api/tasks/{taskId}/complete", tasksHandler.Complete)
 		r.Post("/api/tasks/{taskId}/uncomplete", tasksHandler.Uncomplete)
 
@@ -343,18 +382,19 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		// play, control), so they are listed as full paths rather than a second
 		// Mount on /api/music, which chi rejects.
 		musicSettings := auth.RequirePermission("settings.edit")
-		r.With(musicSettings).Get("/api/music/servers", musicIntegrationHandler.ListServers)
-		r.With(musicSettings).Post("/api/music/servers", musicIntegrationHandler.CreateServer)
-		r.With(musicSettings).Put("/api/music/servers/{id}", musicIntegrationHandler.UpdateServer)
-		r.With(musicSettings).Delete("/api/music/servers/{id}", musicIntegrationHandler.DeleteServer)
-		r.With(musicSettings).Post("/api/music/servers/test", musicIntegrationHandler.TestConfig)
-		r.With(musicSettings).Post("/api/music/servers/{id}/test", musicIntegrationHandler.TestServer)
-		r.With(musicSettings).Post("/api/music/servers/{id}/players", musicIntegrationHandler.SetPlayers)
+		r.With(musicSettings, announceSettings(hub, "/api/music/servers")).Get("/api/music/servers", musicIntegrationHandler.ListServers)
+		r.With(musicSettings, announceSettings(hub, "/api/music/servers")).Post("/api/music/servers", musicIntegrationHandler.CreateServer)
+		r.With(musicSettings, announceSettings(hub, "/api/music/servers")).Put("/api/music/servers/{id}", musicIntegrationHandler.UpdateServer)
+		r.With(musicSettings, announceSettings(hub, "/api/music/servers")).Delete("/api/music/servers/{id}", musicIntegrationHandler.DeleteServer)
+		r.With(musicSettings, announceSettings(hub, "/api/music/servers")).Post("/api/music/servers/test", musicIntegrationHandler.TestConfig)
+		r.With(musicSettings, announceSettings(hub, "/api/music/servers")).Post("/api/music/servers/{id}/test", musicIntegrationHandler.TestServer)
+		r.With(musicSettings, announceSettings(hub, "/api/music/servers")).Post("/api/music/servers/{id}/players", musicIntegrationHandler.SetPlayers)
 
-		r.With(auth.RequirePermission("settings.edit")).Get("/api/admin/oauth-providers", oauthAdminHandler.List)
-		r.With(auth.RequirePermission("settings.edit")).Post("/api/admin/oauth-providers", oauthAdminHandler.Create)
-		r.With(auth.RequirePermission("settings.edit")).Put("/api/admin/oauth-providers/{id}", oauthAdminHandler.Update)
-		r.With(auth.RequirePermission("settings.edit")).Delete("/api/admin/oauth-providers/{id}", oauthAdminHandler.Delete)
+		// Whoever controls a sign-in provider can sign in as anyone.
+		r.With(auth.RequireAdmin).Get("/api/admin/oauth-providers", oauthAdminHandler.List)
+		r.With(auth.RequireAdmin).Post("/api/admin/oauth-providers", oauthAdminHandler.Create)
+		r.With(auth.RequireAdmin).Put("/api/admin/oauth-providers/{id}", oauthAdminHandler.Update)
+		r.With(auth.RequireAdmin).Delete("/api/admin/oauth-providers/{id}", oauthAdminHandler.Delete)
 
 		// Invites
 		r.With(auth.RequirePermission("invites.manage")).Post("/api/invites", inviteHandler.Create)
