@@ -1,12 +1,12 @@
 package api
 
 import (
+	"crypto/subtle"
 	"errors"
 	"log"
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/config"
@@ -20,10 +20,11 @@ type OAuthHandler struct {
 	cfg      *config.Config
 	vikunja  *service.VikunjaService
 	registry *oauth.Registry
+	logins   *signInLimiter
 }
 
 func NewOAuthHandler(database *db.DB, cfg *config.Config, vikunja *service.VikunjaService, registry *oauth.Registry) *OAuthHandler {
-	return &OAuthHandler{db: database, cfg: cfg, vikunja: vikunja, registry: registry}
+	return &OAuthHandler{db: database, cfg: cfg, vikunja: vikunja, registry: registry, logins: newSignInLimiter(cfg)}
 }
 
 func publicOrigin(r *http.Request) string {
@@ -94,7 +95,19 @@ func (h *OAuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "Sign-in service is currently unavailable. Please try again later.")
 		return
 	}
+	setStateCookie(w, r, state, 600)
 	http.Redirect(w, r, authURL, http.StatusFound)
+}
+
+const stateCookie = "oauth_state"
+
+// setStateCookie ties a sign-in to the browser that began it, so nobody can be
+// sent a link that signs them in to someone else's account.
+func setStateCookie(w http.ResponseWriter, r *http.Request, state string, seconds int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: stateCookie, Value: state, Path: "/api/auth/oauth", MaxAge: seconds,
+		HttpOnly: true, Secure: auth.IsHTTPS(r), SameSite: http.SameSiteLaxMode,
+	})
 }
 
 func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
@@ -130,6 +143,11 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if began, err := r.Cookie(stateCookie); err != nil || subtle.ConstantTimeCompare([]byte(began.Value), []byte(state)) != 1 {
+		redirectError("This sign-in was started in another browser. Please try again.")
+		return
+	}
+	setStateCookie(w, r, "", -1)
 	stored, err := oauth.ConsumeState(h.db, state)
 	if err != nil || stored == nil {
 		redirectError("Invalid or expired login session. Please try again.")
@@ -199,7 +217,7 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 			redirectError("No account found for this identity. Please contact your administrator to create an account.")
 		case errors.Is(err, oauth.ErrNeedsSetup):
 			redirectError("Complete household setup before using SSO.")
-		case errors.Is(err, oauth.ErrUsernameTaken), errors.Is(err, oauth.ErrLinkedOther):
+		case errors.Is(err, oauth.ErrUsernameTaken), errors.Is(err, oauth.ErrLinkedOther), errors.Is(err, oauth.ErrOtherIdentity):
 			redirectError(raw)
 		default:
 			redirectError("Authentication failed. Please try again or contact your administrator.")
@@ -208,7 +226,7 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if created {
-		ensureVikunjaProject(r.Context(), h.db, h.vikunja, member.ID, member.Name, member.Role)
+		ensureTaskList(r.Context(), h.db, h.vikunja, member.ID, member.Name, member.Role)
 	}
 
 	if err := h.issueSession(w, r, member.ID); err != nil {
@@ -243,10 +261,16 @@ func (h *OAuthHandler) Link(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Account cannot be linked: no password is set")
 		return
 	}
+	account := strings.ToLower(member.Username)
+	if !h.logins.take(r, account) {
+		writeTooManyTries(w)
+		return
+	}
 	if !auth.CheckPassword(member.PasswordHash, req.Password) {
 		writeError(w, http.StatusUnauthorized, "Incorrect password")
 		return
 	}
+	h.logins.reset(r, account)
 
 	if err := oauth.LinkMember(h.db, member.ID, claims.ProviderName, claims.OAuthID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to link account")
@@ -273,6 +297,6 @@ func (h *OAuthHandler) issueSession(w http.ResponseWriter, r *http.Request, memb
 	if err != nil {
 		return err
 	}
-	setSessionCookie(w, r, token, 30*24*time.Hour)
+	auth.SetSessionCookie(w, r, token, "")
 	return nil
 }

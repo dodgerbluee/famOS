@@ -16,7 +16,7 @@ export function CountdownViewToggle({ view, onChange }: { view: CountdownView; o
           title={label}
           aria-pressed={view === value}
           onClick={() => onChange(value)}
-          className="grid size-9 place-items-center rounded-lg text-ink-muted hover:bg-panel-hover aria-pressed:bg-brand/20 aria-pressed:text-brand-soft"
+          className="grid size-11 place-items-center rounded-lg text-ink-muted hover:bg-panel-hover aria-pressed:bg-brand/20 aria-pressed:text-brand-soft"
         >
           <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{icon}</svg>
         </button>

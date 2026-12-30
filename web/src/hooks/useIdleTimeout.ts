@@ -3,10 +3,8 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 export function useIdleTimeout(timeoutSeconds: number) {
   const [isIdle, setIsIdle] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const lastActivityRef = useRef(Date.now());
 
   const resetIdle = useCallback(() => {
-    lastActivityRef.current = Date.now();
     if (isIdle) setIsIdle(false);
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => setIsIdle(true), timeoutSeconds * 1000);
@@ -22,7 +20,6 @@ export function useIdleTimeout(timeoutSeconds: number) {
       if (isIdle) return;
       if (throttleTimer) return;
       throttleTimer = setTimeout(() => { throttleTimer = null; }, 500);
-      lastActivityRef.current = Date.now();
       setIsIdle(false);
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => setIsIdle(true), timeoutSeconds * 1000);

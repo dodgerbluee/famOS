@@ -1,7 +1,9 @@
+import { useToday } from '../../hooks/useToday';
 import { EventCard } from './EventCard';
 import type { CalendarEvent } from '../../api/client';
-import { eventSpansDate, getCalendarEventDateKey, getEventVisualState, isMultiDayEvent } from '../../lib/calendar';
-import { useEffect, useRef } from 'react';
+import { barLabel, eventSpansDate, getCalendarEventDateKey, getEventVisualState, isMultiDayEvent, lastDayKey } from '../../lib/calendar';
+import { useScrollToDay } from '../../hooks/useScrollToDay';
+import { useRef } from 'react';
 import { addDaysInTimezone, formatDate, formatTime, getDateKey, useTimezone } from '../../lib/timezone';
 
 interface WeekViewProps {
@@ -51,14 +53,9 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
   const timezone = useTimezone();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const dayRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(startDate);
-    d.setDate(d.getDate() + i);
-    d.setHours(12, 0, 0, 0);
-    return d;
-  });
+  const days = Array.from({ length: 7 }, (_, i) => addDaysInTimezone(startDate, i, timezone));
 
-  const today = getDateKey(new Date(), timezone);
+  const today = useToday();
   const dayKeys = days.map((d) => getDateKey(d, timezone));
 
   const multiDayEvents = events.filter((ev) => isMultiDayEvent(ev, timezone));
@@ -78,7 +75,7 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
       if (startCol === -1) continue;
 
       const evStartKey = getCalendarEventDateKey(ev, timezone);
-      const evEndKey = ev.allDay ? ev.endAt.split('T')[0] : getDateKey(ev.endAt, timezone);
+      const evEndKey = lastDayKey(ev, timezone);
 
       raw.push({
         event: ev,
@@ -113,24 +110,8 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
 
   const compactVisibleDays = compact ? days.filter((day) => compactEventsByDay(day).length > 0) : [];
 
-  useEffect(() => {
-    if (!autoScrollRelevant || !scrollRef.current) return;
-    if (compact && referenceTime) {
-      const targetIndex = compactVisibleDays.findIndex((day) => {
-        const dayEvents = compactEventsByDay(day);
-        return dayEvents.some((event) => getEventVisualState(event, referenceTime) !== 'muted');
-      });
-      const index = targetIndex >= 0 ? targetIndex : 0;
-      const target = dayRefs.current[index];
-      if (target && scrollRef.current) {
-        const containerTop = scrollRef.current.getBoundingClientRect().top;
-        const targetTop = target.getBoundingClientRect().top;
-        scrollRef.current.scrollTop += targetTop - containerTop;
-      }
-    } else {
-      scrollRef.current.scrollTop = 0;
-    }
-  }, [autoScrollRelevant, startDate]);
+  const targetIndex = compactVisibleDays.findIndex((day) => getDateKey(day, timezone) >= today);
+  useScrollToDay(scrollRef, dayRefs, autoScrollRelevant ? targetIndex : -1, `${dayKeys[0]} ${today}`);
 
   const prevWeek = () => onDateChange?.(addDaysInTimezone(startDate, -7, timezone));
   const nextWeek = () => onDateChange?.(addDaysInTimezone(startDate, 7, timezone));
@@ -140,13 +121,13 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
       <div className={fill ? 'flex flex-col h-full min-h-0' : ''}>
         {showHeader && (
           <div className="flex items-center justify-between mb-4">
-            <button onClick={prevWeek} className="text-text-dim px-3 py-2 min-h-[48px] min-w-[48px] flex items-center justify-center text-xl">‹</button>
-            <p className="text-text-bright font-semibold">
+            <button onClick={prevWeek} className="text-ink-muted px-3 py-2 min-h-[48px] min-w-[48px] flex items-center justify-center text-xl">‹</button>
+            <p className="text-ink font-semibold">
               {formatDate(startDate, timezone, { month: 'short', day: 'numeric' })}
               {' - '}
               {formatDate(days[6], timezone, { month: 'short', day: 'numeric' })}
             </p>
-            <button onClick={nextWeek} className="text-text-dim px-3 py-2 min-h-[48px] min-w-[48px] flex items-center justify-center text-xl">›</button>
+            <button onClick={nextWeek} className="text-ink-muted px-3 py-2 min-h-[48px] min-w-[48px] flex items-center justify-center text-xl">›</button>
           </div>
         )}
         <div
@@ -157,12 +138,12 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
             const dayEvents = compactEventsByDay(day);
             const isToday = getDateKey(day, timezone) === today;
             return (
-              <div ref={(el) => { dayRefs.current[index] = el; }} key={day.toISOString()} className={`rounded-xl border p-2.5 ${isToday ? 'border-primary/40 bg-gradient-to-br from-primary/15 to-primary/5' : 'border-border-subtle bg-surface-light/70'}`}>
+              <div ref={(el) => { dayRefs.current[index] = el; }} key={day.toISOString()} className={`rounded-xl border p-2.5 ${isToday ? 'border-brand/40 bg-gradient-to-br from-brand/15 to-brand/5' : 'border-border-subtle bg-panel-raised/70'}`}>
                 <div className="mb-2 flex items-center justify-between">
-                  <p className={`text-xs font-semibold ${isToday ? 'text-primary-light' : 'text-text-bright'}`}>
+                  <p className={`text-xs font-semibold ${isToday ? 'text-brand-soft' : 'text-ink'}`}>
                     {formatDate(day, timezone, { weekday: 'long', month: 'short', day: 'numeric' })}
                   </p>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${isToday ? 'bg-primary text-white' : 'bg-surface-lighter text-text-dim'}`}>
+                  <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${isToday ? 'bg-brand-strong text-white' : 'bg-panel-hover text-ink-muted'}`}>
                     {isToday ? 'Today' : `${dayEvents.length} ${dayEvents.length === 1 ? 'event' : 'events'}`}
                   </span>
                 </div>
@@ -175,7 +156,7 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
             );
           })}
           {compactVisibleDays.length === 0 && (
-            <p className="text-text-dim text-sm text-center py-6">No events this week</p>
+            <p className="text-ink-muted text-sm text-center py-6">No events this week</p>
           )}
         </div>
       </div>
@@ -186,13 +167,13 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
     <div className="flex flex-col h-full">
       {showHeader && (
         <div className="flex items-center justify-between mb-3 shrink-0">
-          <button onClick={prevWeek} className="w-8 h-8 flex items-center justify-center rounded-lg text-text-dim hover:text-text-bright hover:bg-surface-lighter transition-colors">
+          <button onClick={prevWeek} className="w-8 h-8 flex items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-panel-hover transition-colors">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
           </button>
-          <p className="text-text-bright font-semibold text-sm">
+          <p className="text-ink font-semibold text-sm">
             {formatDate(startDate, timezone, { month: 'short', day: 'numeric' })} – {formatDate(days[6], timezone, { month: 'short', day: 'numeric' })}
           </p>
-          <button onClick={nextWeek} className="w-8 h-8 flex items-center justify-center rounded-lg text-text-dim hover:text-text-bright hover:bg-surface-lighter transition-colors">
+          <button onClick={nextWeek} className="w-8 h-8 flex items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-panel-hover transition-colors">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
           </button>
         </div>
@@ -203,11 +184,11 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
         {days.map((day, i) => {
           const isToday = dayKeys[i] === today;
           return (
-            <div key={i} className={`rounded-lg py-1.5 text-center transition-colors ${isToday ? 'bg-primary/10' : ''}`}>
-              <p className={`text-[10px] uppercase tracking-wider font-semibold ${isToday ? 'text-primary-light' : 'text-text-dim'}`}>
+            <div key={i} aria-current={isToday ? 'date' : undefined} className={`rounded-lg py-1.5 text-center transition-colors ${isToday ? 'bg-brand/10' : ''}`}>
+              <p className={`text-2xs uppercase tracking-wider font-semibold ${isToday ? 'text-brand-soft' : 'text-ink-muted'}`}>
                 {formatDate(day, timezone, { weekday: 'short' })}
               </p>
-              <span className={`mx-auto mt-0.5 grid h-7 w-7 place-items-center rounded-full text-base font-bold leading-none ${isToday ? 'bg-primary text-white shadow-md shadow-primary/30' : 'text-text-bright'}`}>{formatDate(day, timezone, { day: 'numeric' })}</span>
+              <span className={`mx-auto mt-0.5 grid h-7 w-7 place-items-center rounded-full text-base font-bold leading-none ${isToday ? 'bg-brand-strong text-white shadow-md shadow-brand/30' : 'text-ink'}`}>{formatDate(day, timezone, { day: 'numeric' })}</span>
             </div>
           );
         })}
@@ -220,7 +201,7 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
             <button
               key={seg.event.id}
               onClick={() => onEventSelect?.(seg.event)}
-              className="truncate text-[11px] px-2 leading-[24px] text-left hover:brightness-125 transition-all font-medium"
+              className="truncate text-2xs px-2 leading-[24px] text-left hover:brightness-125 transition-all font-medium"
               style={{
                 gridColumn: `${seg.startCol + 1} / span ${seg.span}`,
                 gridRow: seg.lane + 1,
@@ -230,7 +211,7 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
                 color: seg.event.sourceColor || '#6366f1',
               }}
             >
-              {seg.isStart ? seg.event.title : `↳ ${seg.event.title}`}
+              {barLabel(seg.event, seg.isStart, timezone)}
             </button>
           ))}
         </div>
@@ -245,12 +226,12 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
             return (
               <div
                 key={i}
-                className={`flex flex-col gap-1 rounded-xl border p-1.5 ${isToday ? 'border-primary/30 bg-gradient-to-b from-primary/10 to-primary/[0.03]' : 'border-border-subtle/60 bg-surface/35'}`}
+                className={`flex flex-col gap-1 rounded-xl border p-1.5 ${isToday ? 'border-brand/30 bg-gradient-to-b from-brand/10 to-brand/[0.03]' : 'border-border-subtle/60 bg-panel/35'}`}
               >
                 {dayEvents.map((ev) => (
                   <WeekEventItem key={ev.id} event={ev} onSelect={onEventSelect} referenceTime={referenceTime} timezone={timezone} />
                 ))}
-                {dayEvents.length === 0 && <span className="m-auto text-[10px] font-medium text-text-dim/50">Open</span>}
+                {dayEvents.length === 0 && !segments.some(({ startCol, span }) => i >= startCol && i < startCol + span) && <span className="m-auto text-2xs font-medium text-ink-muted/50">Open</span>}
               </div>
             );
           })}
@@ -267,23 +248,23 @@ function WeekEventItem({ event, onSelect, referenceTime, timezone }: {
   timezone: string;
 }) {
   const visualState = getEventVisualState(event, referenceTime || new Date());
-  const timeLabel = event.allDay ? 'All day' : formatTime(event.startAt, timezone);
+  const timeLabel = `${visualState === 'highlight' ? 'Now · ' : ''}${event.allDay ? 'All day' : formatTime(event.startAt, timezone)}`;
 
   return (
     <button
       onClick={() => onSelect?.(event)}
       className={`w-full rounded-lg border border-white/[0.04] px-1.5 py-1.5 text-left shadow-sm transition-all hover:border-white/10 hover:brightness-110 ${onSelect ? 'active:scale-[0.97]' : ''} ${
-        visualState === 'muted' ? 'opacity-40' : ''
-      } ${visualState === 'highlight' ? 'ring-1 ring-accent-yellow/50' : ''}`}
+        visualState === 'muted' ? 'saturate-50' : ''
+      } ${visualState === 'highlight' ? 'ring-1 ring-warning/50' : ''}`}
       style={{ background: `linear-gradient(135deg, ${(event.sourceColor || '#6366f1')}22, ${(event.sourceColor || '#6366f1')}0d)` }}
     >
       <div className="flex items-start gap-1">
         <div className="w-0.5 h-3 rounded-full mt-0.5 shrink-0" style={{ backgroundColor: event.sourceColor || '#6366f1' }} />
         <div className="min-w-0 flex-1">
-          <p className={`text-[11px] font-medium leading-tight truncate ${visualState === 'muted' ? 'text-text-dim' : 'text-text-bright'}`}>
+          <p className={`text-2xs font-medium leading-tight truncate ${visualState === 'muted' ? 'text-ink-muted' : 'text-ink'}`}>
             {event.title}
           </p>
-          <p className="text-[9px] text-text-dim leading-tight truncate">{timeLabel}</p>
+          <p className="text-2xs text-ink-muted leading-tight truncate">{timeLabel}</p>
         </div>
       </div>
     </button>

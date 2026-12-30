@@ -1,8 +1,8 @@
 package api
 
 import (
+	"log"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -13,15 +13,18 @@ import (
 )
 
 const kioskPairingTTL = 15 * time.Minute
+const tooManyScreens = "too many screens are waiting to be paired, try again in a few minutes"
 const kioskColor = "#6c7086"
 
 type KioskHandler struct {
 	db  *db.DB
 	cfg *config.Config
+	// asking counts the pairing codes that each address asked for.
+	asking *attemptLimiter
 }
 
 func NewKioskHandler(database *db.DB, cfg *config.Config) *KioskHandler {
-	return &KioskHandler{db: database, cfg: cfg}
+	return &KioskHandler{db: database, cfg: cfg, asking: newAttemptLimiter(20, kioskPairingTTL)}
 }
 
 type kioskResponse struct {
@@ -87,9 +90,8 @@ func (h *KioskHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
-	req.Name = strings.TrimSpace(req.Name)
-	if req.Name == "" {
-		writeError(w, http.StatusBadRequest, "name is required")
+	if err := cleanTitle(&req.Name, "a name"); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -175,7 +177,8 @@ func (h *KioskHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.db.Exec(`DELETE FROM kiosk_pairing_tokens WHERE kiosk_member_id = ?`, id)
-	if _, err := h.db.Exec(`DELETE FROM family_members WHERE id = ? AND role = 'kiosk'`, id); err != nil {
+	if err := deleteFamilyMember(r.Context(), h.db, id, user.MemberID); err != nil {
+		log.Printf("delete kiosk %s: %v", id, err)
 		writeError(w, http.StatusInternalServerError, "failed to delete kiosk")
 		return
 	}
@@ -183,6 +186,13 @@ func (h *KioskHandler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *KioskHandler) StartPending(w http.ResponseWriter, r *http.Request) {
+	address := clientIP(r, h.cfg.TrustedProxies)
+	if h.asking.blocked(address) {
+		writeError(w, http.StatusTooManyRequests, tooManyScreens)
+		return
+	}
+	h.asking.fail(address)
+
 	var familyID string
 	if err := h.db.QueryRow(`SELECT id FROM families LIMIT 1`).Scan(&familyID); err != nil {
 		writeError(w, http.StatusBadRequest, "family is not set up yet")
@@ -197,6 +207,15 @@ func (h *KioskHandler) StartPending(w http.ResponseWriter, r *http.Request) {
 	pollSecret, err := auth.RandomToken(32)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create pairing")
+		return
+	}
+
+	// Anyone who can reach the page may ask, so old requests are cleared and only so many can wait.
+	h.db.Exec(`DELETE FROM kiosk_pairing_tokens WHERE status = 'pending' AND expires_at < ?`, time.Now())
+	var waiting int
+	h.db.QueryRow(`SELECT COUNT(*) FROM kiosk_pairing_tokens WHERE status = 'pending'`).Scan(&waiting)
+	if waiting >= 500 {
+		writeError(w, http.StatusTooManyRequests, tooManyScreens)
 		return
 	}
 
@@ -266,9 +285,12 @@ func (h *KioskHandler) Approve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
-	req.Name = strings.TrimSpace(req.Name)
-	if req.Token == "" || req.Name == "" {
-		writeError(w, http.StatusBadRequest, "token and name are required")
+	if req.Token == "" {
+		writeError(w, http.StatusBadRequest, "scan the code on the screen again")
+		return
+	}
+	if err := cleanTitle(&req.Name, "a name"); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -368,6 +390,16 @@ func (h *KioskHandler) Claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Only one screen can use a pairing, also when two ask at the same moment.
+	used, err := h.db.Exec(`UPDATE kiosk_pairing_tokens SET status = 'claimed', claim_token = '' WHERE id = ? AND status = 'approved'`, pairingID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to use pairing")
+		return
+	}
+	if count, _ := used.RowsAffected(); count == 0 {
+		writeError(w, http.StatusConflict, "pairing already used")
+		return
+	}
 	auth.DeleteSessionsForMember(h.db, memberID)
 
 	sessionToken, err := auth.CreateSession(h.db, h.cfg.SessionSecret, memberID, "kiosk")
@@ -377,9 +409,8 @@ func (h *KioskHandler) Claim(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.db.Exec(`UPDATE sessions SET user_agent = ? WHERE token_hash = ?`, r.UserAgent(), auth.TokenHash(sessionToken))
-	h.db.Exec(`UPDATE kiosk_pairing_tokens SET status = 'claimed', claim_token = '' WHERE id = ?`, pairingID)
 
-	setSessionCookie(w, r, sessionToken, 10*365*24*time.Hour)
+	auth.SetSessionCookie(w, r, sessionToken, "kiosk")
 
 	var name, role, familyID, color string
 	h.db.QueryRow(`SELECT name, role, family_id, color FROM family_members WHERE id = ?`, memberID).

@@ -9,6 +9,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"net/http"
+	"runtime"
 	"time"
 
 	"github.com/google/uuid"
@@ -30,6 +32,8 @@ type UserInfo struct {
 	SessionID   string
 	SessionType string
 	Overrides   map[string]bool
+
+	expiresAt time.Time
 }
 
 func UserFromContext(ctx context.Context) *UserInfo {
@@ -51,16 +55,14 @@ func HashPassword(password string) (string, error) {
 	return string(hash), nil
 }
 
+// checks bounds how many passwords are compared at once. Each takes a processor
+// for a while, on purpose, and the rest of the house still needs the server.
+var checks = make(chan struct{}, max(2, runtime.NumCPU()/2))
+
 func CheckPassword(hash, password string) bool {
+	checks <- struct{}{}
+	defer func() { <-checks }()
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
-}
-
-func HashPin(pin string) (string, error) {
-	return HashPassword(pin)
-}
-
-func CheckPin(hash, pin string) bool {
-	return CheckPassword(hash, pin)
 }
 
 func GenerateToken(secret, memberID string) string {
@@ -125,21 +127,54 @@ func CreateSession(database *db.DB, secret, memberID, sessionType string) (strin
 	token := GenerateToken(secret, memberID)
 	hash := TokenHash(token)
 
-	expiry := 30 * 24 * time.Hour
-	if sessionType == "kiosk" {
-		expiry = 10 * 365 * 24 * time.Hour
-	}
+	expiry := sessionLength(sessionType)
 
 	id := uuid.New().String()
 	now := time.Now()
 	_, err := database.Exec(
 		`INSERT INTO sessions (id, member_id, token_hash, session_type, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		id, memberID, hash, sessionType, now.Add(expiry), now,
+		id, memberID, hash, sessionType, now.Add(expiry), now.UTC().Format(time.RFC3339),
 	)
 	if err != nil {
 		return "", fmt.Errorf("create session: %w", err)
 	}
 	return token, nil
+}
+
+func sessionLength(sessionType string) time.Duration {
+	if sessionType == "kiosk" {
+		return 10 * 365 * 24 * time.Hour
+	}
+	return 30 * 24 * time.Hour
+}
+
+// SetSessionCookie signs the browser in. Browsers drop any cookie after about
+// 400 days, so the session is renewed while it is used.
+func SetSessionCookie(w http.ResponseWriter, r *http.Request, token, sessionType string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     "session",
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   IsHTTPS(r),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(sessionLength(sessionType) / time.Second),
+	})
+}
+
+func IsHTTPS(r *http.Request) bool {
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+}
+
+// renewSession restarts the clock at most once a day, so someone who uses
+// Horizon is not signed out.
+func renewSession(database *db.DB, user *UserInfo) bool {
+	expires := time.Now().Add(sessionLength(user.SessionType))
+	if expires.Sub(user.expiresAt) < 24*time.Hour {
+		return false
+	}
+	_, err := database.Exec(`UPDATE sessions SET expires_at = ? WHERE id = ?`, expires, user.SessionID)
+	return err == nil
 }
 
 func ValidateSession(database *db.DB, secret, token string) (*UserInfo, error) {
@@ -169,7 +204,7 @@ func ValidateSession(database *db.DB, secret, token string) (*UserInfo, error) {
 	// request serialized SQLite and, with busy_timeout=10s, made page
 	// switches wait on the lock.
 	if sessionType == "kiosk" && (!lastSeen.Valid || time.Since(lastSeen.Time) >= 30*time.Second) {
-		database.Exec(`UPDATE sessions SET last_seen_at = ? WHERE id = ?`, time.Now(), sessionID)
+		database.Exec(`UPDATE sessions SET last_seen_at = ? WHERE id = ?`, time.Now().UTC().Format(time.RFC3339), sessionID)
 	}
 
 	var name, role, familyID, color, username string
@@ -193,6 +228,7 @@ func ValidateSession(database *db.DB, secret, token string) (*UserInfo, error) {
 		SessionID:   sessionID,
 		SessionType: sessionType,
 		Overrides:   overrides,
+		expiresAt:   expiresAt,
 	}, nil
 }
 
@@ -268,10 +304,22 @@ func NeedsSetup(database *db.DB) bool {
 
 func FindMemberByUsername(database *db.DB, username string) (id, passwordHash, role string, err error) {
 	err = database.QueryRow(
-		`SELECT id, password_hash, role FROM family_members WHERE username = ?`, username,
+		`SELECT id, password_hash, role FROM family_members
+			WHERE LOWER(username) = LOWER(?) AND username != '' ORDER BY username = ? DESC LIMIT 1`, username, username,
 	).Scan(&id, &passwordHash, &role)
 	if err == sql.ErrNoRows {
 		return "", "", "", fmt.Errorf("member not found")
 	}
 	return
+}
+
+// MemberMay checks a permission against what is stored right now.
+func MemberMay(database *db.DB, memberID, role, permission string) bool {
+	return HasPermission(&UserInfo{Role: role, Overrides: loadOverrides(database, memberID)}, permission)
+}
+
+// DeleteOtherMemberSessions signs a person out everywhere except keepSessionID.
+func DeleteOtherMemberSessions(tx *sql.Tx, memberID, keepSessionID string) error {
+	_, err := tx.Exec(`DELETE FROM sessions WHERE member_id = ? AND id != ?`, memberID, keepSessionID)
+	return err
 }

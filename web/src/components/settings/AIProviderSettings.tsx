@@ -1,6 +1,7 @@
 import { Select } from '../ui/Select';
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
+import { toastError } from '../../lib/toast';
 
 interface AIProvider {
   id: string;
@@ -44,7 +45,7 @@ export function AIProviderSettings() {
   const [editLoading, setEditLoading] = useState(false);
 
   const load = () => {
-    api.get<AIProvider[]>('/api/ai/providers').then(setProviders).catch(() => {});
+    api.get<AIProvider[]>('/api/ai/providers').then(setProviders).catch((error) => toastError(error, 'Could not load AI providers.'));
   };
 
   useEffect(load, []);
@@ -130,11 +131,11 @@ export function AIProviderSettings() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-medium text-primary-light uppercase tracking-wide">AI Provider</h3>
+        <h3 className="text-sm font-medium text-brand-soft uppercase tracking-wide">AI Provider</h3>
         {!adding && (
           <button
             onClick={() => setAdding(true)}
-            className="bg-primary text-white text-sm px-4 py-2 rounded-xl font-medium active:scale-95 transition-transform"
+            className="bg-brand-strong text-white text-sm px-4 py-2 rounded-xl font-medium active:scale-95 transition-transform"
           >
             + Add Provider
           </button>
@@ -142,31 +143,31 @@ export function AIProviderSettings() {
       </div>
 
       {providers.map((p) => (
-        <div key={p.id} className="bg-surface-lighter rounded-xl p-4 space-y-2">
+        <div key={p.id} className="bg-panel-hover rounded-xl p-4 space-y-2">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-text-bright font-medium">
+              <p className="text-ink font-medium">
                 {p.name}
-                <span className="ml-2 text-text-dim text-xs bg-surface px-2 py-0.5 rounded-lg">
+                <span className="ml-2 text-ink-muted text-xs bg-panel px-2 py-0.5 rounded-lg">
                   {KIND_LABELS[p.kind as ProviderKind] ?? p.kind}
                 </span>
               </p>
-              <p className="text-text-dim text-xs">{p.url}</p>
+              <p className="text-ink-muted text-xs">{p.url}</p>
             </div>
             <div className="flex items-center gap-2">
               {p.active ? (
-                <span className="text-accent-green text-xs font-medium bg-accent-green/10 px-2 py-1 rounded-lg">Active</span>
+                <span className="text-positive text-xs font-medium bg-positive/10 px-2 py-1 rounded-lg">Active</span>
               ) : (
                 <button
                   onClick={() => toggleActive(p.id, true)}
-                  className="text-text-dim text-xs px-2 py-1 rounded-lg border border-surface-light hover:text-text-bright"
+                  className="text-ink-muted text-xs px-2 py-1 rounded-lg border border-panel-raised hover:text-ink"
                 >
                   Set Active
                 </button>
               )}
               <button
                 onClick={() => deleteProvider(p.id)}
-                className="text-accent-red text-xs font-medium"
+                className="text-negative text-xs font-medium"
               >
                 Remove
               </button>
@@ -176,7 +177,7 @@ export function AIProviderSettings() {
           {editingId === p.id ? (
             <div className="flex gap-2 items-center">
               {editLoading ? (
-                <span className="text-text-dim text-sm">Loading models...</span>
+                <span className="text-ink-muted text-sm">Loading models...</span>
               ) : (
                 <>
                   <input
@@ -185,7 +186,7 @@ export function AIProviderSettings() {
                     onChange={(e) => setEditModelValue(e.target.value)}
                     list={`ai-edit-model-options-${p.id}`}
                     placeholder="model name"
-                    className="flex-1 bg-surface text-text-bright rounded-lg px-3 py-2 text-sm outline-none"
+                    className="flex-1 bg-panel text-ink rounded-lg px-3 py-2 text-sm outline-none"
                   />
                   <datalist id={`ai-edit-model-options-${p.id}`}>
                     {editModels.map((m) => (
@@ -195,11 +196,11 @@ export function AIProviderSettings() {
                   <button
                     onClick={() => saveModel(p.id, editModelValue)}
                     disabled={!editModelValue}
-                    className="text-accent-green text-sm disabled:opacity-50"
+                    className="text-positive text-sm disabled:opacity-50"
                   >
                     Save
                   </button>
-                  <button onClick={() => setEditingId(null)} className="text-text-dim text-sm">
+                  <button onClick={() => setEditingId(null)} className="text-ink-muted text-sm">
                     Cancel
                   </button>
                 </>
@@ -207,12 +208,12 @@ export function AIProviderSettings() {
             </div>
           ) : (
             <div className="flex items-center justify-between">
-              <p className="text-text-dim text-sm">
-                Model: <span className="text-text-bright">{p.model || 'not set'}</span>
+              <p className="text-ink-muted text-sm">
+                Model: <span className="text-ink">{p.model || 'not set'}</span>
               </p>
               <button
                 onClick={() => startEditModel(p.id, p.model)}
-                className="text-primary-light text-xs font-medium"
+                className="text-brand-soft text-xs font-medium"
               >
                 Change Model
               </button>
@@ -222,28 +223,28 @@ export function AIProviderSettings() {
       ))}
 
       {providers.length === 0 && !adding && (
-        <p className="text-text-dim text-sm text-center py-4">No AI providers configured</p>
+        <p className="text-ink-muted text-sm text-center py-4">No AI providers configured</p>
       )}
 
       {adding && (
-        <div className="bg-surface-lighter rounded-xl p-4 space-y-3">
+        <div className="bg-panel-hover rounded-xl p-4 space-y-3">
           <div>
-            <label className="block text-sm text-text-dim mb-1">Name</label>
-            <input
+            <label htmlFor="a-i-provider-settings-name" className="block text-sm text-ink-muted mb-1">Name</label>
+            <input id="a-i-provider-settings-name"
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="e.g. Ollama, Strata, Open WebUI"
-              className="w-full bg-surface text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+              className="w-full bg-panel text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
             />
           </div>
 
           <div>
-            <label className="block text-sm text-text-dim mb-1">Provider Type</label>
-            <Select
+            <p className="block text-sm text-ink-muted mb-1">Provider Type</p>
+            <Select aria-label="Provider Type"
               value={newKind}
               onValueChange={(value) => { setNewKind(value as ProviderKind); setTestResult(null); }}
-              className="w-full bg-surface text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+              className="w-full bg-panel text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
             >
               <option value="ollama">Ollama (or Open WebUI proxy)</option>
               <option value="openai">OpenAI-compatible API (OpenAI, Strata, vLLM, ...)</option>
@@ -251,56 +252,56 @@ export function AIProviderSettings() {
           </div>
 
           <div>
-            <label className="block text-sm text-text-dim mb-1">URL</label>
-            <input
+            <label htmlFor="a-i-provider-settings-url" className="block text-sm text-ink-muted mb-1">URL</label>
+            <input id="a-i-provider-settings-url"
               type="url"
               value={newUrl}
               onChange={(e) => { setNewUrl(e.target.value); setTestResult(null); }}
               placeholder={newKind === 'openai' ? 'https://api.example.com/v1' : 'http://localhost:11434'}
-              className="w-full bg-surface text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+              className="w-full bg-panel text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
             />
           </div>
 
           <div>
-            <label className="block text-sm text-text-dim mb-1">API Key</label>
-            <input
+            <label htmlFor="a-i-provider-settings-api-key" className="block text-sm text-ink-muted mb-1">API Key</label>
+            <input id="a-i-provider-settings-api-key"
               type="password"
               value={newApiKey}
               onChange={(e) => { setNewApiKey(e.target.value); setTestResult(null); }}
               placeholder="Optional — leave blank if not required"
               autoComplete="off"
-              className="w-full bg-surface text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+              className="w-full bg-panel text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
             />
           </div>
 
           <button
             onClick={testConnection}
             disabled={testing || !newUrl}
-            className="bg-surface text-text-bright px-4 py-2 rounded-xl font-medium min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
+            className="bg-panel text-ink px-4 py-2 rounded-xl font-medium min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
           >
             {testing ? 'Testing...' : 'Test Connection'}
           </button>
 
           {testResult && !testResult.ok && (
-            <p className="text-accent-red text-sm">{testResult.error}</p>
+            <p className="text-negative text-sm">{testResult.error}</p>
           )}
 
           {testResult?.ok && (
             <div className="space-y-2">
-              <p className="text-accent-green text-sm">
+              <p className="text-positive text-sm">
                 {testResult.models && testResult.models.length > 0
                   ? `Connected — ${testResult.models.length} model(s) available`
                   : (testResult.note || 'Connected')}
               </p>
               <div>
-                <label className="block text-sm text-text-dim mb-1">Model</label>
-                <input
+                <label htmlFor="a-i-provider-settings-model" className="block text-sm text-ink-muted mb-1">Model</label>
+                <input id="a-i-provider-settings-model"
                   type="text"
                   value={selectedModel}
                   onChange={(e) => setSelectedModel(e.target.value)}
                   list="ai-new-model-options"
                   placeholder={testResult.models && testResult.models.length > 0 ? '' : 'type the model name'}
-                  className="w-full bg-surface text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+                  className="w-full bg-panel text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
                 />
                 <datalist id="ai-new-model-options">
                   {(testResult.models ?? []).map((m) => (
@@ -313,13 +314,13 @@ export function AIProviderSettings() {
                 <button
                   onClick={saveProvider}
                   disabled={saving || !selectedModel}
-                  className="flex-1 bg-accent-green text-bg font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
+                  className="flex-1 bg-positive text-canvas font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Save Provider'}
                 </button>
                 <button
                   onClick={resetForm}
-                  className="px-4 py-3 rounded-xl text-text-dim font-medium"
+                  className="px-4 py-3 rounded-xl text-ink-muted font-medium"
                 >
                   Cancel
                 </button>
@@ -328,7 +329,7 @@ export function AIProviderSettings() {
           )}
 
           {!testResult && (
-            <button onClick={resetForm} className="text-text-dim text-sm font-medium">
+            <button onClick={resetForm} className="text-ink-muted text-sm font-medium">
               Cancel
             </button>
           )}

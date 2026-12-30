@@ -5,3 +5,4 @@ dist/
 server/sandershome
 web/dist/
 *.db
+.DS_Store

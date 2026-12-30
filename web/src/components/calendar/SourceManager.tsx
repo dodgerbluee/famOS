@@ -1,23 +1,16 @@
 import { Dialog } from '../ui/Dialog';
 import { useEffect, useState } from 'react';
 import { api, type CalendarSource } from '../../api/client';
+import { toastError } from '../../lib/toast';
+import { askConfirm } from '../../lib/confirm';
 import { formatCalendarLabel } from '../../lib/calendarDisplay';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import { formatDate, useTimezone } from '../../lib/timezone';
 
 
-interface EditPopupProps {
-  source: CalendarSource;
-  form: typeof EMPTY_FORM;
-  setForm: (f: typeof EMPTY_FORM) => void;
-  onSave: (e: React.FormEvent) => void;
-  onDelete: () => void;
-  onClose: () => void;
-}
-
 const EMPTY_FORM = {
   name: '',
-  type: 'ics_url' as 'caldav' | 'ics_url' | 'google_calendar',
+  type: 'local' as CalendarSource['type'],
   url: '',
   calendarName: '',
   username: '',
@@ -27,80 +20,61 @@ const EMPTY_FORM = {
   active: true,
 };
 
-function SourceEditPopup({ source, form, setForm, onSave, onDelete, onClose }: EditPopupProps) {
-  const [confirmDelete, setConfirmDelete] = useState(false);
+const TYPES = [
+  { id: 'local', label: 'In Horizon', help: 'A calendar kept here. Nothing else is needed.' },
+  { id: 'google_calendar', label: 'Google', help: 'Read-only. Paste the secret address in iCal format from the settings of your Google calendar.' },
+  { id: 'ics_url', label: 'Link', help: 'Read-only. Paste the address of any calendar feed, such as a school or team calendar.' },
+  { id: 'caldav', label: 'CalDAV', help: 'Changes go both ways. Works with iCloud, Nextcloud, Fastmail and others.' },
+] as const;
 
+interface SourceFormProps {
+  form: typeof EMPTY_FORM;
+  setForm: (form: typeof EMPTY_FORM) => void;
+  onSubmit: (event: React.FormEvent) => void;
+  /** Editing keeps the saved password when the field stays empty. */
+  editing?: boolean;
+  error: string;
+  saving: boolean;
+}
+
+function SourceForm({ form, setForm, onSubmit, editing = false, error, saving }: SourceFormProps) {
+  const local = form.type === 'local';
+  const text = (key: 'name' | 'url' | 'calendarName' | 'username' | 'password', label: string, props?: React.InputHTMLAttributes<HTMLInputElement>) => (
+    <label className="hz-field">{label}<input type="text" className="hz-input" value={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.value })} {...props} /></label>
+  );
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 sm:items-center" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="w-full max-w-lg rounded-2xl bg-surface p-4 space-y-3 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-text-bright">Edit {source.name}</h3>
-          <button type="button" onClick={onClose} className="flex min-h-[44px] min-w-[44px] items-center justify-center text-2xl leading-none text-text-dim">×</button>
+    <form onSubmit={onSubmit} className="space-y-3">
+      {text('name', 'Name', { required: true })}
+      {!(editing && local) && (
+        <div role="group" aria-label="Kind of calendar" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {TYPES.filter(({ id }) => !editing || id !== 'local').map(({ id, label }) => (
+            <button key={id} type="button" aria-pressed={form.type === id} onClick={() => setForm({ ...form, type: id })} className={`hz-button ${form.type === id ? 'hz-button--primary' : ''}`}>{label}</button>
+          ))}
         </div>
-
-        <form onSubmit={onSave} className="space-y-3">
-          <input type="text" placeholder="Display name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary" required />
-
-          <div className="flex gap-2">
-            {(['ics_url', 'google_calendar', 'caldav'] as const).map((t) => (
-              <button key={t} type="button" onClick={() => setForm({ ...form, type: t })} className={`flex-1 py-3 rounded-lg font-medium transition-colors min-h-[48px] ${form.type === t ? 'bg-primary text-white' : 'bg-surface-light text-text-dim'}`}>
-                {t === 'ics_url' ? 'ICS URL' : t === 'google_calendar' ? 'Google Calendar' : 'CalDAV'}
-              </button>
-            ))}
-          </div>
-
-          <input type="url" placeholder={form.type === 'caldav' ? 'Specific calendar URL or CalDAV account URL' : form.type === 'google_calendar' ? 'Google Calendar ICS URL' : 'ICS feed URL'} value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} className="w-full bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary" required />
-
-          {form.type === 'google_calendar' && (
-            <p className="text-text-dim text-xs">Paste the Google Calendar private secret ICS URL from Google Calendar settings.</p>
-          )}
-
-          {form.type === 'caldav' && (
-            <>
-              <input type="text" placeholder="Specific calendar name on the account (optional)" value={form.calendarName} onChange={(e) => setForm({ ...form, calendarName: e.target.value })} className="w-full bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary" />
-              <div className="flex gap-3">
-                <input type="text" placeholder="Username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} className="flex-1 bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary" />
-                <input type="password" placeholder="Leave blank to keep password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="flex-1 bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary" />
-              </div>
-            </>
-          )}
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm text-text-dim mb-1">Sync Interval (min)</label>
-              <input type="number" min={1} value={form.syncInterval} onChange={(e) => setForm({ ...form, syncInterval: Number(e.target.value) || 5 })} className="w-full bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary" />
-            </div>
-            <label className="flex items-center gap-3 py-8">
-              <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />
-              <span className="text-text-bright text-sm">Active</span>
-            </label>
-          </div>
-
-          <div>
-            <label className="flex min-h-11 items-center gap-3 text-sm text-ink-muted">
-                  <input type="color" value={form.color} onChange={event => setForm({ ...form, color: event.target.value })} className="h-10 w-14 cursor-pointer rounded-control border border-border bg-panel p-1" />
-                  Calendar color <span className="font-mono text-xs text-ink-muted">{form.color}</span>
-                </label>
-          </div>
-
-          <button type="submit" className="w-full bg-accent-green text-bg font-bold py-3 rounded-xl min-h-[48px]">Save Changes</button>
-        </form>
-
-        <div className="pt-2 border-t border-surface-lighter">
-          {confirmDelete ? (
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-text-dim">Remove this source and all its events?</p>
-              <div className="flex gap-2">
-                <button onClick={onDelete} className="text-accent-red text-sm font-medium px-3 py-2 min-h-[44px]">Yes, Remove</button>
-                <button onClick={() => setConfirmDelete(false)} className="text-text-dim text-sm px-3 py-2 min-h-[44px]">Cancel</button>
-              </div>
-            </div>
-          ) : (
-            <button onClick={() => setConfirmDelete(true)} className="text-accent-red text-sm px-1 py-2 min-h-[44px]">Remove Source</button>
-          )}
+      )}
+      <p className="text-sm text-ink-muted">{TYPES.find(({ id }) => id === form.type)?.help}</p>
+      {!local && text('url', form.type === 'caldav' ? 'Address of the account or calendar' : 'Calendar address', { type: 'url', required: true, placeholder: 'https://' })}
+      {form.type === 'caldav' && <>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {text('username', 'Username', { autoComplete: 'off' })}
+          {text('password', 'Password', { type: 'password', autoComplete: 'new-password', placeholder: editing ? 'Unchanged' : undefined })}
         </div>
-      </div>
-    </div>
+        {text('calendarName', 'Only this calendar (optional)', { placeholder: 'Every calendar in the account' })}
+      </>}
+      {!local && (
+        <label className="hz-field">Check for changes every (minutes)
+          <input type="number" min={1} className="hz-input" value={form.syncInterval} onChange={(event) => setForm({ ...form, syncInterval: Number(event.target.value) || 5 })} />
+        </label>
+      )}
+      <label className="flex min-h-11 items-center gap-3 text-sm text-ink">
+        <input type="checkbox" className="size-5" checked={form.active} onChange={(event) => setForm({ ...form, active: event.target.checked })} />Show this calendar
+      </label>
+      <label className="flex min-h-11 items-center gap-3 text-sm text-ink">
+        <input type="color" value={form.color} onChange={(event) => setForm({ ...form, color: event.target.value })} className="h-10 w-14 cursor-pointer rounded-control border border-border bg-panel p-1" />Color
+      </label>
+      {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+      <button type="submit" disabled={saving} className="hz-button hz-button--primary w-full">{saving ? 'Saving…' : editing ? 'Save Changes' : 'Add Calendar'}</button>
+    </form>
   );
 }
 
@@ -111,43 +85,19 @@ export function SourceManager() {
   const [adding, setAdding] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
-  const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
   const [form, setForm] = useState({ ...EMPTY_FORM });
   const timezone = useTimezone();
 
   const load = () => {
-    api.get<CalendarSource[]>('/api/calendar/sources').then(setSources).catch(() => {});
+    api.get<CalendarSource[]>('/api/calendar/sources').then(setSources).catch((error) => toastError(error, 'Could not load calendars.'));
   };
 
   useEffect(load, []);
 
   useWebSocket((msg) => {
-    if (msg.type === 'calendar_synced') {
-
-      setSyncingAll(false);
-      load();
-      const payload = msg.payload as { results?: { sourceId: string; error?: string }[] } | undefined;
-      if (payload?.results) {
-        const errors: Record<string, string> = {};
-        for (const r of payload.results) {
-          if (r.error) errors[r.sourceId] = r.error;
-        }
-        setSyncErrors(errors);
-        if (Object.keys(errors).length > 0) {
-          setTimeout(() => setSyncErrors({}), 10000);
-        }
-      }
-    }
-    if (msg.type === 'calendar_sync_error') {
-
-      setSyncingAll(false);
-      load();
-      const payload = msg.payload as { sourceId?: string; error?: string } | undefined;
-      if (payload?.sourceId && payload?.error) {
-        setSyncErrors(prev => ({ ...prev, [payload.sourceId!]: payload.error! }));
-        setTimeout(() => setSyncErrors({}), 10000);
-      }
-    }
+    if (msg.type !== 'calendar_synced' && msg.type !== 'calendar_sync_error') return;
+    setSyncingAll(false);
+    load();
   });
 
   const handleAdd = async (e: React.FormEvent) => {
@@ -175,16 +125,29 @@ export function SourceManager() {
       username: form.username, color: form.color, syncInterval: form.syncInterval, active: form.active,
     };
     if (form.password) payload.password = form.password;
-    await api.put(`/api/calendar/sources/${editingSource.id}`, payload);
-    setEditingSource(null);
-    setForm({ ...EMPTY_FORM });
-    load();
+    setAdding(true);
+    setAddError('');
+    try {
+      await api.put(`/api/calendar/sources/${editingSource.id}`, payload);
+      setEditingSource(null);
+      setForm({ ...EMPTY_FORM });
+      load();
+    } catch (error) {
+      setAddError(error instanceof Error ? error.message : 'Could not save this calendar.');
+    } finally {
+      setAdding(false);
+    }
   };
 
-  const handleDelete = async (id: string) => {
-    await api.delete(`/api/calendar/sources/${id}`);
-    setEditingSource(null);
-    load();
+  const handleDelete = async (source: CalendarSource) => {
+    if (!(await askConfirm(`Remove “${source.name}” and all its events from Horizon?`, 'Remove'))) return;
+    try {
+      await api.delete(`/api/calendar/sources/${source.id}`);
+      setEditingSource(null);
+      load();
+    } catch (error) {
+      toastError(error, 'Could not remove this calendar.');
+    }
   };
 
   const handleSyncAll = async () => {
@@ -202,13 +165,13 @@ export function SourceManager() {
   };
 
   return (
-    <div className="bg-surface rounded-2xl p-5">
+    <div className="bg-panel rounded-2xl p-5">
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold text-text-bright">Calendar Sources</h2>
+        <h2 className="text-lg font-semibold text-ink">Calendars</h2>
         <button
           onClick={handleSyncAll}
           disabled={syncingAll}
-          className="text-primary-light text-sm font-medium px-3 py-2 min-h-[44px] disabled:opacity-50"
+          className="text-brand-soft text-sm font-medium px-3 py-2 min-h-[44px] disabled:opacity-50"
         >
           {syncingAll ? 'Syncing...' : 'Sync All'}
         </button>
@@ -219,98 +182,46 @@ export function SourceManager() {
           <button
             key={src.id}
             onClick={() => openEdit(src)}
-            className="bg-surface-light rounded-xl p-3 text-left transition-colors hover:bg-surface-lighter active:scale-[0.98] transition-transform"
+            className="bg-panel-raised rounded-xl p-3 text-left transition-colors hover:bg-panel-hover active:scale-[0.98] transition-transform"
           >
             <div className="flex items-center gap-2 mb-1.5">
               <div className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: src.color }} />
-              <p className="text-text-bright font-medium text-sm truncate">{src.name}</p>
+              <p className="text-ink font-medium text-sm truncate">{src.name}</p>
             </div>
-            <p className="text-text-dim text-xs">
-              {src.type === 'caldav' ? 'CalDAV' : src.type === 'google_calendar' ? 'Google' : 'ICS'}
+            <p className="text-ink-muted text-xs">
+              {TYPES.find(({ id }) => id === src.type)?.label}
               {src.calendarName && ` · ${formatCalendarLabel(src.calendarName)}`}
             </p>
             {src.lastSyncedAt && (
-              <p className="text-text-dim text-xs mt-1">
-                {formatDate(parseSqliteUtc(src.lastSyncedAt), timezone, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+              <p className="text-ink-muted text-xs mt-1">
+                Updated {formatDate(parseSqliteUtc(src.lastSyncedAt), timezone, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
               </p>
             )}
-            {!src.active && <p className="text-accent-red text-xs mt-1">Disabled</p>}
-            {syncErrors[src.id] && <p className="text-accent-red text-xs mt-1 truncate">{syncErrors[src.id]}</p>}
-
+            {!src.active && <p className="text-negative text-xs mt-1">Disabled</p>}
+            {src.lastError && <p className="text-negative text-xs mt-1">Not up to date: {src.lastError}</p>}
           </button>
         ))}
 
         {showAddForm ? (
-          <Dialog title="New calendar source" onClose={() => { if (!adding) { setShowAddForm(false); setForm({ ...EMPTY_FORM }); setAddError(''); } }}>
-            <form onSubmit={handleAdd} className="space-y-3">
-              <input type="text" placeholder="Display name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full bg-surface-lighter text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary" required />
-
-              <div className="flex gap-2">
-                {(['ics_url', 'google_calendar', 'caldav'] as const).map((t) => (
-                  <button key={t} type="button" onClick={() => setForm({ ...form, type: t })} className={`flex-1 py-3 rounded-lg font-medium transition-colors min-h-[48px] text-sm ${form.type === t ? 'bg-primary text-white' : 'bg-surface-lighter text-text-dim'}`}>
-                    {t === 'ics_url' ? 'ICS URL' : t === 'google_calendar' ? 'Google' : 'CalDAV'}
-                  </button>
-                ))}
-              </div>
-
-              <input type="url" placeholder={form.type === 'caldav' ? 'CalDAV URL' : form.type === 'google_calendar' ? 'Google Calendar ICS URL' : 'ICS feed URL'} value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} className="w-full bg-surface-lighter text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary" required />
-
-              {form.type === 'google_calendar' && (
-                <p className="text-text-dim text-xs">Paste the private secret ICS URL from Google Calendar settings.</p>
-              )}
-
-              {form.type === 'caldav' && (
-                <>
-                  <input type="text" placeholder="Calendar name (optional)" value={form.calendarName} onChange={(e) => setForm({ ...form, calendarName: e.target.value })} className="w-full bg-surface-lighter text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary" />
-                  <div className="flex gap-3">
-                    <input type="text" placeholder="Username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} className="flex-1 bg-surface-lighter text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary" />
-                    <input type="password" placeholder="Password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="flex-1 bg-surface-lighter text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary" />
-                  </div>
-                </>
-              )}
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm text-text-dim mb-1">Sync Interval (min)</label>
-                  <input type="number" min={1} value={form.syncInterval} onChange={(e) => setForm({ ...form, syncInterval: Number(e.target.value) || 5 })} className="w-full bg-surface-lighter text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary" />
-                </div>
-                <label className="flex items-center gap-3 py-8">
-                  <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />
-                  <span className="text-text-bright text-sm">Active</span>
-                </label>
-              </div>
-
-              <div>
-                <label className="flex min-h-11 items-center gap-3 text-sm text-ink-muted">
-                  <input type="color" value={form.color} onChange={event => setForm({ ...form, color: event.target.value })} className="h-10 w-14 cursor-pointer rounded-control border border-border bg-panel p-1" />
-                  Calendar color <span className="font-mono text-xs text-ink-muted">{form.color}</span>
-                </label>
-              </div>
-
-              {addError && <p role="alert" className="text-sm text-negative">{addError}</p>}
-              <button type="submit" disabled={adding} className="w-full rounded-control bg-primary-light py-3 font-semibold text-surface disabled:opacity-50">{adding ? 'Adding…' : 'Add Calendar'}</button>
-            </form>
+          <Dialog title="New calendar" onClose={() => { if (!adding) { setShowAddForm(false); setForm({ ...EMPTY_FORM }); setAddError(''); } }}>
+            <SourceForm form={form} setForm={setForm} onSubmit={handleAdd} error={addError} saving={adding} />
           </Dialog>
         ) : (
           <button
             onClick={() => setShowAddForm(true)}
-            className="bg-surface-light rounded-xl p-3 flex flex-col items-center justify-center gap-2 text-text-dim hover:text-text-bright hover:bg-surface-lighter transition-colors min-h-[100px] border-2 border-dashed border-surface-lighter"
+            className="bg-panel-raised rounded-xl p-3 flex flex-col items-center justify-center gap-2 text-ink-muted hover:text-ink hover:bg-panel-hover transition-colors min-h-[100px] border-2 border-dashed border-panel-hover"
           >
             <span className="text-2xl leading-none">+</span>
-            <span className="text-sm font-medium">Add Source</span>
+            <span className="text-sm font-medium">Add Calendar</span>
           </button>
         )}
       </div>
 
       {editingSource && (
-        <SourceEditPopup
-          source={editingSource}
-          form={form}
-          setForm={setForm}
-          onSave={handleUpdate}
-          onDelete={() => handleDelete(editingSource.id)}
-          onClose={() => { setEditingSource(null); setForm({ ...EMPTY_FORM }); }}
-        />
+        <Dialog title={`Edit ${editingSource.name}`} onClose={() => { if (!adding) { setEditingSource(null); setForm({ ...EMPTY_FORM }); setAddError(''); } }}>
+          <SourceForm form={form} setForm={setForm} onSubmit={handleUpdate} editing error={addError} saving={adding} />
+          <button type="button" disabled={adding} className="hz-button mt-3 text-negative" onClick={() => void handleDelete(editingSource)}>Remove calendar</button>
+        </Dialog>
       )}
     </div>
   );

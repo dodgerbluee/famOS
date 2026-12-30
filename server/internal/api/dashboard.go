@@ -2,13 +2,14 @@ package api
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/sandershome/server/internal/ai"
+	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/db"
 	"github.com/sandershome/server/internal/service"
 	"golang.org/x/sync/errgroup"
@@ -23,7 +24,6 @@ type DashboardHandler struct {
 	ai       *ai.Engine
 	gatus    *service.GatusService
 	seerr    *service.SeerrService
-	vikunja  *service.VikunjaService
 	currency *service.CurrencyService
 	location *time.Location
 }
@@ -33,6 +33,8 @@ type DashboardEvent struct {
 	SourceID            string `json:"sourceId"`
 	ExternalID          string `json:"externalId"`
 	Title               string `json:"title"`
+	Description         string `json:"description"`
+	RecurrenceRule      string `json:"recurrenceRule"`
 	Location            string `json:"location"`
 	StartAt             string `json:"startAt"`
 	EndAt               string `json:"endAt"`
@@ -41,6 +43,8 @@ type DashboardEvent struct {
 	SourceName          string `json:"sourceName"`
 	SourceCalendarName  string `json:"sourceCalendarName"`
 	SourceCalendarColor string `json:"sourceCalendarColor"`
+	SourceType          string `json:"sourceType"`
+	Editable            bool   `json:"editable"`
 }
 
 type DashboardResponse struct {
@@ -53,10 +57,13 @@ type DashboardResponse struct {
 	Briefing       *ai.DailyBriefing                 `json:"briefing"`
 	Gatus          *service.GatusStatus              `json:"gatus"`
 	Seerr          *service.SeerrStatus              `json:"seerr"`
-	Vikunja        *service.VikunjaStatus            `json:"vikunja"`
 	AI             map[string]any                    `json:"ai"`
 	Errors         map[string]string                 `json:"errors"`
 }
+
+// statusWait is how long the family's day may wait for a status card. The card
+// asks again by itself.
+const statusWait = 300 * time.Millisecond
 
 func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	resp := DashboardResponse{
@@ -76,11 +83,21 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load settings")
 		return
 	}
+	hideServiceSettings(settings, auth.UserFromContext(r.Context()))
 	resp.Settings = settings
-	needed := dashboardCardSet(settings["home_layout"])
+	user := auth.UserFromContext(r.Context())
+	may := func(permission string) bool { return auth.HasPermission(user, permission) }
 
 	var mu sync.Mutex
-	setErr := func(key, msg string) {
+	// Kids and wall screens read this too, so the details, which can name servers
+	// inside the home, only go to the log.
+	setErr := func(key string, err error) {
+		msg := "unavailable right now"
+		if errors.Is(err, service.ErrNoLocation) {
+			msg = err.Error()
+		} else {
+			log.Printf("dashboard %s: %v", key, err)
+		}
 		mu.Lock()
 		resp.Errors[key] = msg
 		mu.Unlock()
@@ -89,9 +106,12 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	g, ctx := errgroup.WithContext(r.Context())
 
 	g.Go(func() error {
+		if !may("sanders_cash.view") {
+			return nil
+		}
 		accounts, err := h.cash.ListAccounts()
 		if err != nil {
-			setErr("accounts", err.Error())
+			setErr("accounts", err)
 			return nil
 		}
 		mu.Lock()
@@ -103,7 +123,7 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	})
 
 	g.Go(func() error {
-		if !needed["day-calendar"] && !needed["week-calendar"] && !needed["month-calendar"] {
+		if !may("calendar.view") {
 			return nil
 		}
 		now := time.Now().In(h.location)
@@ -111,7 +131,7 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 		end := start.AddDate(0, 1, 14)
 		events, err := h.cal.GetEvents(start, end)
 		if err != nil {
-			setErr("events", err.Error())
+			setErr("events", err)
 			return nil
 		}
 		out := make([]DashboardEvent, 0, len(events))
@@ -121,6 +141,8 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 				SourceID:            ev.SourceID,
 				ExternalID:          ev.ExternalID,
 				Title:               ev.Title,
+				Description:         ev.Description,
+				RecurrenceRule:      ev.RecurrenceRule,
 				Location:            ev.Location,
 				StartAt:             ev.StartAt,
 				EndAt:               ev.EndAt,
@@ -129,6 +151,8 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 				SourceName:          ev.SourceName,
 				SourceCalendarName:  ev.SourceCalendarName,
 				SourceCalendarColor: ev.SourceCalendarColor,
+				SourceType:          ev.SourceType,
+				Editable:            ev.Editable,
 			})
 		}
 		mu.Lock()
@@ -138,12 +162,9 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	})
 
 	g.Go(func() error {
-		if !needed["chores"] && !needed["sanders-cash"] {
-			// family is still useful for chores; fetch when chores shown
-		}
 		members, err := listFamilyMembers(h.db)
 		if err != nil {
-			setErr("family", err.Error())
+			setErr("family", err)
 			return nil
 		}
 		mu.Lock()
@@ -153,14 +174,14 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	})
 
 	g.Go(func() error {
-		if !needed["chores"] {
+		if !may("chores.view") {
 			return nil
 		}
 		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		templates, err := h.chores.ListTemplatesWithStatus(cctx)
 		if err != nil {
-			setErr("choreTemplates", err.Error())
+			setErr("choreTemplates", err)
 			return nil
 		}
 		mu.Lock()
@@ -172,14 +193,11 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	})
 
 	g.Go(func() error {
-		if !needed["weather"] && !needed["briefing"] {
-			return nil
-		}
 		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		weather, err := h.weather.GetWeather(cctx)
 		if err != nil {
-			setErr("weather", err.Error())
+			setErr("weather", err)
 			return nil
 		}
 		mu.Lock()
@@ -189,6 +207,9 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	})
 
 	g.Go(func() error {
+		if !maySeeBriefing(user) {
+			return nil
+		}
 		briefing := h.ai.CachedBriefing()
 		mu.Lock()
 		resp.Briefing = briefing
@@ -200,14 +221,14 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	})
 
 	g.Go(func() error {
-		if !needed["services"] {
-			return nil
-		}
-		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		cctx, cancel := context.WithTimeout(ctx, statusWait)
 		defer cancel()
 		status, err := h.gatus.GetStatus(cctx)
+		if errors.Is(err, service.ErrStillLoading) {
+			return nil
+		}
 		if err != nil {
-			setErr("gatus", err.Error())
+			setErr("gatus", err)
 			return nil
 		}
 		mu.Lock()
@@ -217,40 +238,18 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	})
 
 	g.Go(func() error {
-		if !needed["media"] {
-			return nil
-		}
-		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		cctx, cancel := context.WithTimeout(ctx, statusWait)
 		defer cancel()
 		status, err := h.seerr.GetRequests(cctx)
+		if errors.Is(err, service.ErrStillLoading) {
+			return nil
+		}
 		if err != nil {
-			setErr("seerr", err.Error())
+			setErr("seerr", err)
 			return nil
 		}
 		mu.Lock()
 		resp.Seerr = status
-		mu.Unlock()
-		return nil
-	})
-
-	g.Go(func() error {
-		// The Living Horizon family-progress stream shows parent task counts
-		// directly beneath kid chore counts, so chores also needs task status.
-		if !needed["tasks"] && !needed["chores"] {
-			return nil
-		}
-		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		defer cancel()
-		status, err := h.vikunja.GetTasks(cctx)
-		if err != nil {
-			setErr("vikunja", err.Error())
-			return nil
-		}
-		if status != nil && len(status.Tasks) > 20 {
-			status.Tasks = status.Tasks[:20]
-		}
-		mu.Lock()
-		resp.Vikunja = status
 		mu.Unlock()
 		return nil
 	})
@@ -264,7 +263,7 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 func listFamilyMembers(database *db.DB) ([]FamilyMember, error) {
-	rows, err := database.Query(`SELECT id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at, cash_enabled, chores_enabled FROM family_members WHERE role != 'kiosk' ORDER BY sort_order, name`)
+	rows, err := database.Query(`SELECT ` + familyMemberColumns + ` FROM family_members WHERE role != 'kiosk' ORDER BY sort_order, name`)
 	if err != nil {
 		return nil, err
 	}
@@ -273,35 +272,10 @@ func listFamilyMembers(database *db.DB) ([]FamilyMember, error) {
 	members := []FamilyMember{}
 	for rows.Next() {
 		var m FamilyMember
-		var canLogin int
-		if err := rows.Scan(&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &canLogin, &m.Username, &m.CreatedAt, &m.CashEnabled, &m.ChoresEnabled); err != nil {
+		if err := rows.Scan(m.fields()...); err != nil {
 			return nil, err
 		}
-		m.CanLogin = canLogin == 1
 		members = append(members, m)
 	}
-	return members, nil
-}
-
-func dashboardCardSet(rawLayout string) map[string]bool {
-	needed := map[string]bool{
-		"briefing": true, "day-calendar": true, "week-calendar": true, "month-calendar": true,
-		"chores": true, "tasks": true, "services": true, "media": true, "sanders-cash": true, "weather": true,
-	}
-	if rawLayout == "" {
-		return needed
-	}
-	var parsed struct {
-		Cards []struct {
-			ID string `json:"id"`
-		} `json:"cards"`
-	}
-	if err := json.Unmarshal([]byte(rawLayout), &parsed); err != nil || len(parsed.Cards) == 0 {
-		return needed
-	}
-	out := map[string]bool{}
-	for _, c := range parsed.Cards {
-		out[c.ID] = true
-	}
-	return out
+	return members, rows.Err()
 }

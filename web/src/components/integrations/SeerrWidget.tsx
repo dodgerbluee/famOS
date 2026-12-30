@@ -1,15 +1,19 @@
-import { api, type SeerrStatus } from '../../api/client';
+import { useAuth } from '../../contexts/AuthContext';
+import { api, ApiError, type SeerrStatus } from '../../api/client';
 import { Surface } from '../layout/Page';
 import { useQuery } from '../../lib/query';
 
 export function SeerrWidget() {
   const { data, error } = useQuery<SeerrStatus>('/api/seerr/requests', () => api.get('/api/seerr/requests'), { refetchInterval: 60_000 });
 
+  const { hasPermission } = useAuth();
+  const notSetUp = error instanceof ApiError && error.status === 404;
+
   return (
     <Surface className="min-w-0 overflow-hidden">
       <header className="space-y-4 p-4 sm:p-5">
         <h2 className="text-xl font-semibold text-ink">Media requests</h2>
-        {error ? <p role="status" className="text-sm text-ink-muted">{error.message}</p> : !data ? (
+        {error ? <p role="status" className="text-sm text-ink-muted">{notSetUp ? `Media requests are not set up.${hasPermission('settings.edit') ? ' Add Overseerr in Settings › Integrations.' : ''}` : 'Could not read media requests. Horizon keeps trying.'}</p> : !data ? (
           <p role="status" className="text-sm text-ink-muted">Checking requests…</p>
         ) : (
           <dl className={`grid divide-x divide-border-subtle rounded-control border border-border-subtle bg-canvas/55 ${data.total === undefined ? 'grid-cols-2' : 'grid-cols-3'}`}>

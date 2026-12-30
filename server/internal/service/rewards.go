@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -9,12 +11,11 @@ import (
 )
 
 type RewardsService struct {
-	db   *db.DB
-	cash *SandersCashService
+	db *db.DB
 }
 
-func NewRewardsService(database *db.DB, cash *SandersCashService) *RewardsService {
-	return &RewardsService{db: database, cash: cash}
+func NewRewardsService(database *db.DB) *RewardsService {
+	return &RewardsService{db: database}
 }
 
 type Reward struct {
@@ -36,6 +37,8 @@ type Redemption struct {
 	RequestedAt string `json:"requestedAt"`
 	ResolvedAt  string `json:"resolvedAt"`
 	ResolvedBy  string `json:"resolvedBy"`
+	// RequestedBy is the account that asked, which can be a wall screen.
+	RequestedBy string `json:"requestedBy"`
 }
 
 type RedemptionWithDetails struct {
@@ -67,7 +70,7 @@ func (s *RewardsService) ListRewards(activeOnly bool) ([]Reward, error) {
 		}
 		rewards = append(rewards, r)
 	}
-	return rewards, nil
+	return rewards, rows.Err()
 }
 
 func (s *RewardsService) CreateReward(name, description string, cost int, imageURL, category string) (*Reward, error) {
@@ -87,112 +90,128 @@ func (s *RewardsService) CreateReward(name, description string, cost int, imageU
 }
 
 func (s *RewardsService) UpdateReward(id string, name, description *string, cost *int, imageURL, category *string, active *bool) error {
-	if name != nil {
-		s.db.Exec(`UPDATE rewards SET name = ? WHERE id = ?`, *name, id)
+	result, err := s.db.Exec(`UPDATE rewards SET name = COALESCE(?, name), description = COALESCE(?, description), cost = COALESCE(?, cost),
+		image_url = COALESCE(?, image_url), category = COALESCE(?, category), active = COALESCE(?, active) WHERE id = ?`,
+		name, description, cost, imageURL, category, active, id)
+	if err != nil {
+		return err
 	}
-	if description != nil {
-		s.db.Exec(`UPDATE rewards SET description = ? WHERE id = ?`, *description, id)
-	}
-	if cost != nil {
-		s.db.Exec(`UPDATE rewards SET cost = ? WHERE id = ?`, *cost, id)
-	}
-	if imageURL != nil {
-		s.db.Exec(`UPDATE rewards SET image_url = ? WHERE id = ?`, *imageURL, id)
-	}
-	if category != nil {
-		s.db.Exec(`UPDATE rewards SET category = ? WHERE id = ?`, *category, id)
-	}
-	if active != nil {
-		s.db.Exec(`UPDATE rewards SET active = ? WHERE id = ?`, *active, id)
+	if changed, _ := result.RowsAffected(); changed == 0 {
+		return sql.ErrNoRows
 	}
 	return nil
 }
 
+// DeleteReward retires a reward. Past redemptions still refer to it by name.
 func (s *RewardsService) DeleteReward(id string) error {
-	_, err := s.db.Exec(`DELETE FROM rewards WHERE id = ?`, id)
-	return err
+	return changedOne(s.db.Exec(`UPDATE rewards SET active = FALSE WHERE id = ?`, id))
 }
 
-func (s *RewardsService) RequestRedemption(rewardID, memberID, photoURL string) (*Redemption, error) {
-	var cost int
-	err := s.db.QueryRow(`SELECT cost FROM rewards WHERE id = ? AND active = TRUE`, rewardID).Scan(&cost)
-	if err != nil {
-		return nil, fmt.Errorf("reward not found or inactive")
-	}
-
-	account, err := s.cash.GetAccountByMemberID(memberID)
-	if err != nil {
-		return nil, fmt.Errorf("member account not found")
-	}
-
-	if account.Balance < cost {
-		return nil, fmt.Errorf("insufficient balance: have $%.2f, need $%.2f", float64(account.Balance)/100, float64(cost)/100)
-	}
-
-	id := uuid.New().String()
-	_, err = s.db.Exec(`
-		INSERT INTO redemptions (id, reward_id, member_id, status, photo_url)
-		VALUES (?, ?, ?, 'pending', ?)
-	`, id, rewardID, memberID, photoURL)
+// RequestRedemption asks an adult to trade cash for a reward. Requests already
+// waiting count against the balance, so a kid cannot promise the same money twice.
+func (s *RewardsService) RequestRedemption(rewardID, memberID, requestedBy, photoURL string) (*Redemption, error) {
+	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
+	defer tx.Rollback()
 
-	return &Redemption{
-		ID:          id,
-		RewardID:    rewardID,
-		MemberID:    memberID,
-		Status:      "pending",
-		RequestedAt: time.Now().Format(time.RFC3339),
-	}, nil
+	var cost int
+	if err := tx.QueryRow(`SELECT cost FROM rewards WHERE id = ? AND active = TRUE`, rewardID).Scan(&cost); err != nil {
+		return nil, fmt.Errorf("reward not found or inactive")
+	}
+	var waiting bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM redemptions WHERE reward_id = ? AND member_id = ? AND status = 'pending')`,
+		rewardID, memberID).Scan(&waiting); err != nil {
+		return nil, err
+	}
+	if waiting {
+		return nil, fmt.Errorf("this reward is already waiting for a parent")
+	}
+	var balance, promised int
+	if err := tx.QueryRow(`SELECT a.balance, COALESCE((
+			SELECT SUM(COALESCE(NULLIF(r.cost, 0), rw.cost)) FROM redemptions r JOIN rewards rw ON rw.id = r.reward_id
+			WHERE r.member_id = a.member_id AND r.status = 'pending'), 0)
+		FROM sanders_cash_accounts a JOIN family_members m ON m.id = a.member_id
+		WHERE a.member_id = ? AND m.cash_enabled = TRUE`, memberID).Scan(&balance, &promised); err != nil {
+		return nil, fmt.Errorf("member account not found")
+	}
+	if balance-promised < cost {
+		if promised > 0 {
+			return nil, fmt.Errorf("not enough left: %s of %s is waiting on other requests", moneyText(tx, promised), moneyText(tx, balance))
+		}
+		return nil, fmt.Errorf("insufficient balance: have %s, need %s", moneyText(tx, balance), moneyText(tx, cost))
+	}
+
+	id := uuid.New().String()
+	if _, err := tx.Exec(`INSERT INTO redemptions (id, reward_id, member_id, status, photo_url, cost, requested_by)
+		VALUES (?, ?, ?, 'pending', ?, ?, ?)`, id, rewardID, memberID, photoURL, cost, requestedBy); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &Redemption{ID: id, RewardID: rewardID, MemberID: memberID, Status: "pending", RequestedBy: requestedBy, RequestedAt: time.Now().Format(time.RFC3339)}, nil
 }
 
+// ResolveRedemption records the decision and moves the money together, so a
+// failure leaves the request pending and the balance untouched.
 func (s *RewardsService) ResolveRedemption(redemptionID, resolvedBy, status string) error {
 	if status != "approved" && status != "denied" {
 		return fmt.Errorf("status must be approved or denied")
 	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 
-	var rewardID, memberID, currentStatus string
-	err := s.db.QueryRow(`SELECT reward_id, member_id, status FROM redemptions WHERE id = ?`, redemptionID).
-		Scan(&rewardID, &memberID, &currentStatus)
+	var memberID, currentStatus, rewardName, photo string
+	var cost int
+	err = tx.QueryRow(`SELECT r.member_id, r.status, COALESCE(NULLIF(r.cost, 0), rw.cost), rw.name, COALESCE(r.photo_url, '')
+		FROM redemptions r JOIN rewards rw ON rw.id = r.reward_id WHERE r.id = ?`, redemptionID).
+		Scan(&memberID, &currentStatus, &cost, &rewardName, &photo)
 	if err != nil {
 		return fmt.Errorf("redemption not found")
 	}
 	if currentStatus != "pending" {
 		return fmt.Errorf("redemption already resolved")
 	}
-
 	if status == "approved" {
-		var cost int
-		s.db.QueryRow(`SELECT cost FROM rewards WHERE id = ?`, rewardID).Scan(&cost)
-
-		account, err := s.cash.GetAccountByMemberID(memberID)
-		if err != nil {
+		var accountID string
+		var balance int
+		if err := tx.QueryRow(`SELECT a.id, a.balance FROM sanders_cash_accounts a JOIN family_members m ON m.id = a.member_id
+			WHERE a.member_id = ? AND m.cash_enabled = TRUE`, memberID).Scan(&accountID, &balance); err != nil {
 			return fmt.Errorf("member account not found")
 		}
-
-		var rewardName string
-		s.db.QueryRow(`SELECT name FROM rewards WHERE id = ?`, rewardID).Scan(&rewardName)
-
-		var redemptionPhoto string
-		s.db.QueryRow(`SELECT COALESCE(photo_url, '') FROM redemptions WHERE id = ?`, redemptionID).Scan(&redemptionPhoto)
-
-		_, err = s.cash.CreateTransaction(account.ID, cost, "spend", "Redeemed: "+rewardName, resolvedBy, redemptionPhoto, "")
-		if err != nil {
+		if balance < cost {
+			return fmt.Errorf("insufficient balance: have %s, need %s", moneyText(tx, balance), moneyText(tx, cost))
+		}
+		if err := insertTransaction(context.Background(), tx, newTransaction{
+			id: uuid.New().String(), accountID: accountID, amount: -cost, kind: "spend",
+			reason: "Redeemed: " + rewardName, awardedBy: resolvedBy, photo: photo,
+		}); err != nil {
 			return err
 		}
 	}
+	if _, err := tx.Exec(`UPDATE redemptions SET status = ?, resolved_at = CURRENT_TIMESTAMP, resolved_by = NULLIF(?, '') WHERE id = ?`,
+		status, resolvedBy, redemptionID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
-	_, err = s.db.Exec(`UPDATE redemptions SET status = ?, resolved_at = CURRENT_TIMESTAMP, resolved_by = ? WHERE id = ?`,
-		status, resolvedBy, redemptionID)
-	return err
+// WithdrawRedemption removes a waiting request. People can take back what
+// is for them or what they asked for; an empty memberID is any person.
+func (s *RewardsService) WithdrawRedemption(id, memberID string) error {
+	return changedOne(s.db.Exec(`DELETE FROM redemptions WHERE id = ?1 AND status = 'pending' AND (?2 = '' OR member_id = ?2 OR requested_by = ?2)`, id, memberID))
 }
 
 func (s *RewardsService) ListRedemptions(status string) ([]RedemptionWithDetails, error) {
 	query := `
-		SELECT r.id, r.reward_id, r.member_id, r.status, r.requested_at,
+		SELECT r.id, r.reward_id, r.member_id, r.status, r.requested_at, r.requested_by,
 		       COALESCE(r.resolved_at, ''), COALESCE(r.resolved_by, ''),
-		       rw.name, rw.cost, m.name, m.color
+		       rw.name, COALESCE(NULLIF(r.cost, 0), rw.cost), m.name, m.color
 		FROM redemptions r
 		JOIN rewards rw ON rw.id = r.reward_id
 		JOIN family_members m ON m.id = r.member_id
@@ -213,11 +232,11 @@ func (s *RewardsService) ListRedemptions(status string) ([]RedemptionWithDetails
 	var redemptions []RedemptionWithDetails
 	for rows.Next() {
 		var rd RedemptionWithDetails
-		if err := rows.Scan(&rd.ID, &rd.RewardID, &rd.MemberID, &rd.Status, &rd.RequestedAt,
+		if err := rows.Scan(&rd.ID, &rd.RewardID, &rd.MemberID, &rd.Status, &rd.RequestedAt, &rd.RequestedBy,
 			&rd.ResolvedAt, &rd.ResolvedBy, &rd.RewardName, &rd.RewardCost, &rd.MemberName, &rd.MemberColor); err != nil {
 			return nil, err
 		}
 		redemptions = append(redemptions, rd)
 	}
-	return redemptions, nil
+	return redemptions, rows.Err()
 }

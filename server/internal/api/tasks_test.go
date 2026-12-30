@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/auth"
+	"github.com/sandershome/server/internal/service"
 )
 
 func TestChoreCompletionDeadlineAllowsThreeHoursAfterDueDay(t *testing.T) {
@@ -21,7 +22,7 @@ func TestChoreCompletionDeadlineAllowsThreeHoursAfterDueDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	due := time.Date(2026, time.November, 2, 23, 59, 0, 0, loc)
-	got := choreCompletionDeadline(due, loc)
+	got := service.ChoreDeadline(due, loc)
 	want := time.Date(2026, time.November, 3, 3, 0, 0, 0, loc)
 	if !got.Equal(want) {
 		t.Fatalf("deadline = %v, want %v", got, want)

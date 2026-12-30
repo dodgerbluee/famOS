@@ -35,10 +35,10 @@ export function PairKiosk() {
     return (
       <div className="horizon-entry flex items-center justify-center p-4">
         <div className="w-full max-w-sm text-center space-y-4">
-          <h1 className="text-2xl font-bold text-text-bright">Use this device as a kiosk?</h1>
-          <p className="text-text-dim">You are signed in as {user.name}. Pairing will turn this device into a shared kiosk until an adult logs it out in Settings.</p>
-          <button onClick={() => setConfirmed(true)} className="w-full bg-primary text-white font-bold py-3 rounded-xl min-h-[48px]">Pair this device</button>
-          <button onClick={() => navigate('/')} className="text-text-dim text-sm">Cancel</button>
+          <h1 className="text-2xl font-bold text-ink">Use this device as a kiosk?</h1>
+          <p className="text-ink-muted">You are signed in as {user.name}. Pairing will turn this device into a shared kiosk until an adult logs it out in Settings.</p>
+          <button onClick={() => setConfirmed(true)} className="w-full bg-brand-strong text-white font-bold py-3 rounded-xl min-h-[48px]">Pair this device</button>
+          <button onClick={() => navigate('/')} className="text-ink-muted text-sm">Cancel</button>
         </div>
       </div>
     );
@@ -47,14 +47,14 @@ export function PairKiosk() {
   return (
     <div className="horizon-entry flex items-center justify-center p-4">
       <div className="w-full max-w-sm text-center space-y-4">
-        <h1 className="text-2xl font-bold text-text-bright">Kiosk pairing</h1>
+        <h1 className="text-2xl font-bold text-ink">Kiosk pairing</h1>
         {error ? (
           <>
-            <p className="text-accent-red">{error}</p>
-            <button onClick={() => navigate('/kiosk/setup')} className="text-primary underline">Set up as kiosk instead</button>
+            <p className="text-negative">{error}</p>
+            <button onClick={() => navigate('/kiosk/setup')} className="text-brand underline">Set up as kiosk instead</button>
           </>
         ) : (
-          <p className="text-text-dim">{status}</p>
+          <p className="text-ink-muted">{status}</p>
         )}
       </div>
     </div>

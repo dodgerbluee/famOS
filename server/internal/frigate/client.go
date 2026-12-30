@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -38,9 +41,7 @@ func NewClient(baseURL string) *Client {
 func (c *Client) Configure(baseURL, username, password string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if baseURL != "" {
-		c.baseURL = strings.TrimRight(baseURL, "/")
-	}
+	c.baseURL = strings.TrimRight(baseURL, "/")
 	c.username = username
 	c.password = password
 	jar, _ := cookiejar.New(nil)
@@ -181,33 +182,47 @@ func (c *Client) GetSnapshot(ctx context.Context, cameraName string, height int)
 	if height <= 0 {
 		height = 720
 	}
-	url := fmt.Sprintf("%s/api/%s/latest.jpg?h=%d", base, cameraName, height)
-	resp, err := c.doRequest(ctx, http.MethodGet, url)
+	// The name goes into an address that is asked with the family's sign-in.
+	if !streamIdentifier.MatchString(cameraName) {
+		return nil, "", ErrUnknownCamera
+	}
+	known, err := c.streamMembership(ctx, false)
 	if err != nil {
-		return nil, "", fmt.Errorf("snapshot request failed: %w", err)
+		return nil, "", err
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("snapshot returned %d", resp.StatusCode)
+	if _, ok := known.cameras[cameraName]; !ok {
+		return nil, "", ErrUnknownCamera
 	}
-
-	data, err := io.ReadAll(resp.Body)
-	return data, resp.Header.Get("Content-Type"), err
+	return c.picture(ctx, fmt.Sprintf("%s/api/%s/latest.jpg?h=%d", base, url.PathEscape(cameraName), min(height, 2160)))
 }
 
-func (c *Client) GetEventThumbnail(ctx context.Context, eventID string) ([]byte, string, error) {
-	c = c.pinned()
-	base, _, _ := c.config()
-	url := fmt.Sprintf("%s/api/events/%s/thumbnail.jpg", base, eventID)
-	resp, err := c.doRequest(ctx, http.MethodGet, url)
+// picture fetches an image and refuses anything else.
+func (c *Client) picture(ctx context.Context, address string) ([]byte, string, error) {
+	resp, err := c.doRequest(ctx, http.MethodGet, address)
 	if err != nil {
-		return nil, "", fmt.Errorf("thumbnail request failed: %w", err)
+		return nil, "", fmt.Errorf("camera server not reachable: %w", err)
 	}
 	defer resp.Body.Close()
+	kind := resp.Header.Get("Content-Type")
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(kind, "image/") {
+		return nil, "", fmt.Errorf("the camera server sent no picture (%d)", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 20<<20))
+	return data, kind, err
+}
 
-	data, err := io.ReadAll(resp.Body)
-	return data, resp.Header.Get("Content-Type"), err
+var eventID = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
+
+// ErrUnknownEvent means the text is not the ID of a camera event.
+var ErrUnknownEvent = errors.New("unknown camera event")
+
+func (c *Client) GetEventThumbnail(ctx context.Context, id string) ([]byte, string, error) {
+	if !eventID.MatchString(id) {
+		return nil, "", ErrUnknownEvent
+	}
+	c = c.pinned()
+	base, _, _ := c.config()
+	return c.picture(ctx, base+"/api/events/"+id+"/thumbnail.jpg")
 }
 
 func (c *Client) ListEvents(ctx context.Context, limit int) ([]Event, error) {

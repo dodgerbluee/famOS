@@ -1,7 +1,12 @@
+import { Dialog } from '../ui/Dialog';
 import { Select } from '../ui/Select';
+import { RepeatFields } from './RepeatFields';
+import { NEVER, repeatPayload, type Repeat } from './repeats';
 import { useEffect, useState } from 'react';
-import { api, type CalendarEvent, type CalendarSource, type RemoteCalendar } from '../../api/client';
-import { getDateKey, useTimezone } from '../../lib/timezone';
+import { api, CALENDAR_TIMEOUT, type CalendarEvent, type CalendarSource, type RemoteCalendar } from '../../api/client';
+import { EventTimeFields } from './EventTimeFields';
+import { newTimes, timesPayload, timesProblem, type EventTimes } from './eventTimes';
+import { formatTime, getDateKey, useTimezone } from '../../lib/timezone';
 
 interface AddEventFormProps {
   defaultDate: Date;
@@ -10,12 +15,31 @@ interface AddEventFormProps {
   onCancel: () => void;
 }
 
+const LAST_CALENDAR = 'horizon-last-calendar';
+
+function lastCalendar() {
+  try {
+    return localStorage.getItem(LAST_CALENDAR);
+  } catch {
+    return null;
+  }
+}
+
+function rememberCalendar(id: string) {
+  try {
+    localStorage.setItem(LAST_CALENDAR, id);
+  } catch {
+    // Private browsing: the first calendar is offered again.
+  }
+}
+
 interface DropdownOption {
   value: string;
   label: string;
 }
 
-function Dropdown({ value, options, onChange, disabled, placeholder }: {
+function Dropdown({ label, value, options, onChange, disabled, placeholder }: {
+  label: string;
   value: string;
   options: DropdownOption[];
   onChange: (value: string) => void;
@@ -23,7 +47,7 @@ function Dropdown({ value, options, onChange, disabled, placeholder }: {
   placeholder?: string;
 }) {
   return (
-    <Select value={value} onValueChange={(value) => onChange(value)} disabled={disabled} className="w-full px-3 text-sm">
+    <Select aria-label={label} value={value} onValueChange={(value) => onChange(value)} disabled={disabled} className="w-full px-3 text-sm">
       {!value && <option value="">{placeholder ?? 'Select…'}</option>}
       {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </Select>
@@ -36,7 +60,8 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
   const activeSources = sources.filter((source) => source.active);
 
   const [chosenSourceId, setSourceId] = useState('');
-  const selectedSource = activeSources.find(source => source.id === chosenSourceId) ?? activeSources[0];
+  const selectedSource = activeSources.find(source => source.id === chosenSourceId) ?? activeSources.find(source => source.id === lastCalendar())
+    ?? activeSources.find(source => source.type === 'local' || source.type === 'caldav') ?? activeSources[0];
   const sourceId = selectedSource?.id ?? '';
   const isCaldav = selectedSource?.type === 'caldav';
   const [discovery, setDiscovery] = useState<{ sourceId: string; calendars: RemoteCalendar[]; error?: string }>();
@@ -48,11 +73,9 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
     ?? remoteCalendars.find(calendar => calendar.name === selectedSource?.calendarName)?.name
     ?? remoteCalendars[0]?.name ?? '';
   const [title, setTitle] = useState('');
-  const [date, setDate] = useState(dateStr);
-  const [endDate, setEndDate] = useState(dateStr);
-  const [allDay, setAllDay] = useState(false);
-  const [startTime, setStartTime] = useState('09:00');
-  const [endTime, setEndTime] = useState('10:00');
+  const [times, setTimes] = useState<EventTimes>(() => newTimes(dateStr, getDateKey(new Date(), timezone) === dateStr
+    ? formatTime(new Date(), timezone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : undefined));
+  const [repeat, setRepeat] = useState<Repeat>(NEVER);
   const [location, setLocation] = useState('');
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
@@ -77,8 +100,9 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
 
   const handleSubmit = async () => {
     if (saving || loadingCalendars) return;
-    if (!date || (allDay ? !endDate : !startTime || !endTime)) {
-      setError('Enter a valid date and time');
+    const problem = timesProblem(times);
+    if (problem) {
+      setError(problem);
       return;
     }
     if (!title.trim()) {
@@ -96,30 +120,17 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
     setSaving(true);
     setError('');
     try {
-      const startAt = allDay ? `${date}T00:00` : `${date}T${startTime}`;
-      const endAt = allDay ? `${endDate}T23:59` : `${date}T${endTime}`;
-
-      if (!allDay && endAt <= startAt) {
-        setError('End time must be after start time');
-        setSaving(false);
-        return;
-      }
-      if (allDay && endDate < date) {
-        setError('End date must be on or after start date');
-        setSaving(false);
-        return;
-      }
-
       const ev = await api.post<CalendarEvent>('/api/calendar/events', {
         sourceId,
         calendarName: selectedCalendarName,
         title: title.trim(),
         description: description.trim(),
         location: location.trim(),
-        startAt,
-        endAt: endAt || undefined,
-        allDay,
-      });
+        repeat: repeatPayload(repeat, times.startDate),
+        repeatUntil: repeat.repeat ? repeat.until : '',
+        ...timesPayload(times),
+      }, CALENDAR_TIMEOUT);
+      rememberCalendar(sourceId);
       onCreated(ev);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to create event');
@@ -132,28 +143,18 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
   const calendarOptions: DropdownOption[] = remoteCalendars.map((c) => ({ value: c.name, label: c.name }));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 sm:items-center">
+    <Dialog keepsTyping title="New event" onClose={() => { if (!saving) onCancel(); }}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           handleSubmit();
         }}
-        className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl bg-surface p-4 space-y-3"
+        className="space-y-3"
       >
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-text-bright">New Event</h3>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center text-2xl leading-none text-text-dim"
-          >
-            ×
-          </button>
-        </div>
-
         <div>
-          <label className="block text-sm text-text-dim mb-1">Calendar</label>
+          <p className="block text-sm text-ink-muted mb-1">Calendar</p>
           <Dropdown
+            label="Calendar"
             value={sourceId}
             options={sourceOptions}
             onChange={(id) => {
@@ -166,22 +167,23 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
             placeholder="No active calendars"
             disabled={sourceOptions.length === 0}
           />
-          {selectedSource && !isCaldav && (
-            <p className="mt-1 text-xs text-text-dim">Events added to this feed are saved in Horizon only.</p>
+          {selectedSource && !isCaldav && selectedSource.type !== 'local' && (
+            <p className="mt-1 text-xs text-ink-muted">Events added to this feed are saved in Horizon only.</p>
           )}
         </div>
 
         {sourceId && isCaldav && (
           <div>
-            <label className="block text-sm text-text-dim mb-1">Calendar Option</label>
+            <p className="block text-sm text-ink-muted mb-1">Which calendar in this account</p>
             <Dropdown
+              label="Which calendar in this account"
               value={selectedCalendarName}
               options={calendarOptions}
               onChange={setChosenCalendar}
               disabled={loadingCalendars || remoteCalendars.length === 0}
               placeholder={loadingCalendars ? 'Loading...' : 'Select...'}
             />
-            <p className="text-text-dim text-xs mt-1">
+            <p className="text-ink-muted text-xs mt-1">
               {loadingCalendars
                 ? 'Loading remote calendars...'
                 : remoteCalendars.length > 0
@@ -192,139 +194,63 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
         )}
 
         <div>
-          <label className="block text-sm text-text-dim mb-1">Title</label>
-          <input
+          <label htmlFor="new-event-Title" className="block text-sm text-ink-muted mb-1">Title</label>
+          <input id="new-event-Title"
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Event title"
             autoFocus
-            className="w-full bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+            className="w-full bg-panel-raised text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
           />
         </div>
 
-        <label className="flex items-center gap-3 py-1">
-        <div
-          role="switch"
-          aria-checked={allDay}
-          onClick={() => setAllDay(!allDay)}
-          className={`relative w-11 h-6 rounded-full cursor-pointer transition-colors ${
-            allDay ? 'bg-primary' : 'bg-surface-lighter'
-          }`}
-        >
-          <div
-            className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
-              allDay ? 'translate-x-5' : ''
-            }`}
-          />
-        </div>
-        <span className="text-sm text-text-bright">All day</span>
-        </label>
+        <EventTimeFields times={times} onChange={setTimes} />
 
-        {allDay ? (
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm text-text-dim mb-1">Start Date</label>
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => {
-                  setDate(e.target.value);
-                  if (e.target.value > endDate) setEndDate(e.target.value);
-                }}
-                className="w-full bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-text-dim mb-1">End Date</label>
-              <input
-                type="date"
-                value={endDate}
-                min={date}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="w-full bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
-              />
-            </div>
-          </div>
-        ) : (
-          <>
-            <div>
-              <label className="block text-sm text-text-dim mb-1">Date</label>
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => {
-                setDate(e.target.value);
-                if (e.target.value > endDate) setEndDate(e.target.value);
-              }}
-                className="w-full bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm text-text-dim mb-1">Start</label>
-                <input
-                  type="time"
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="w-full bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
-                />
-              </div>
-              <div>
-                <label className="block text-sm text-text-dim mb-1">End</label>
-                <input
-                  type="time"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="w-full bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
-                />
-              </div>
-            </div>
-          </>
-        )}
+        <RepeatFields value={repeat} onChange={setRepeat} firstDay={times.startDate} />
 
         <div>
-          <label className="block text-sm text-text-dim mb-1">Location</label>
-          <input
+          <label htmlFor="new-event-Location" className="block text-sm text-ink-muted mb-1">Location</label>
+          <input id="new-event-Location"
             type="text"
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             placeholder="Optional"
-            className="w-full bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary"
+            className="w-full bg-panel-raised text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
           />
         </div>
 
         <div>
-          <label className="block text-sm text-text-dim mb-1">Description</label>
-          <textarea
+          <label htmlFor="new-event-Description" className="block text-sm text-ink-muted mb-1">Description</label>
+          <textarea id="new-event-Description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Optional"
             rows={2}
-            className="w-full bg-surface-light text-text-bright rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary resize-none"
+            className="w-full bg-panel-raised text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand resize-none"
           />
         </div>
 
-        {error && <p role="alert" className="text-accent-red text-sm">{error}</p>}
-        {!activeSources.length && <p className="text-text-dim text-sm">Add or enable a calendar in Settings before creating events.</p>}
+        {error && <p role="alert" className="text-negative text-sm">{error}</p>}
+        {!activeSources.length && <p className="text-ink-muted text-sm">Add or enable a calendar in Settings before creating events.</p>}
 
         <div className="flex gap-2">
           <button
             type="submit"
             disabled={saving || activeSources.length === 0 || !sourceId || (isCaldav && loadingCalendars) || (isCaldav && remoteCalendars.length > 0 && !selectedCalendarName)}
-            className="flex-1 bg-primary text-white font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
+            className="flex-1 bg-brand-strong text-white font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
           >
             {saving ? 'Creating...' : 'Add Event'}
           </button>
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-3 rounded-xl text-text-dim font-medium min-h-[48px]"
+            className="px-4 py-3 rounded-xl text-ink-muted font-medium min-h-[48px]"
           >
             Cancel
           </button>
         </div>
       </form>
-    </div>
+    </Dialog>
   );
 }

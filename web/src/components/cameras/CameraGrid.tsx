@@ -25,6 +25,7 @@ const QUALITY_KEY = 'camera-quality';
 export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, streamGrid = false, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraGridProps) {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [available, setAvailable] = useState<boolean | null>(null);
+  const [configured, setConfigured] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [snapshotVersion, setSnapshotVersion] = useState(() => Date.now());
   const dragItem = useRef<number | null>(null);
@@ -51,8 +52,9 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
   const cameraFitModes = parseCameraFitModes(settings?.camera_fit_modes || '');
 
   const load = useCallback(() => {
-    api.get<{ available: boolean }>('/api/cameras/status')
+    api.get<{ available: boolean; configured: boolean }>('/api/cameras/status')
       .then((status) => {
+        setConfigured(status.configured);
         setAvailable(status.available);
         if (status.available) {
           return api.get<Camera[]>('/api/cameras').then(setCameras);
@@ -65,9 +67,14 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
     load();
   }, [load]);
 
+  const retry = () => {
+    setError(null);
+    load();
+  };
+
   useEffect(() => {
     if (selectedCameraName) return;
-    const timer = window.setInterval(() => setSnapshotVersion(Date.now()), SNAPSHOT_REFRESH_MS);
+    const timer = window.setInterval(() => { if (!document.hidden) setSnapshotVersion(Date.now()); }, SNAPSHOT_REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [selectedCameraName]);
 
@@ -110,11 +117,20 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
   if (error) {
     return (
       <div className="text-center py-12">
-        <p className="text-accent-red text-lg mb-2">Camera Error</p>
-        <p className="text-text-dim text-sm">{error}</p>
-        <button onClick={load} className="mt-4 text-primary-light text-sm font-medium">
+        <p className="text-negative text-lg mb-2">Could not load the cameras</p>
+        <p className="text-ink-muted text-sm">{error}</p>
+        <button onClick={retry} type="button" className="hz-button mt-4">
           Retry
         </button>
+      </div>
+    );
+  }
+
+  if (!configured) {
+    return (
+      <div className="py-12 text-center">
+        <p className="mb-2 text-2xl text-ink-muted">Cameras are not set up</p>
+        <p className="text-sm text-ink-muted">An admin can add a Frigate server in Settings › Integrations.</p>
       </div>
     );
   }
@@ -122,9 +138,9 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
   if (available === false) {
     return (
       <div className="text-center py-12">
-        <p className="text-text-dim text-2xl mb-2">Frigate not reachable</p>
-        <p className="text-text-dim text-sm">Check URL and credentials in Settings</p>
-        <button onClick={load} className="mt-4 text-primary-light text-sm font-medium">
+        <p className="text-ink-muted text-2xl mb-2">Cameras are offline</p>
+        <p className="text-ink-muted text-sm">The camera server is not answering. An admin can check it in Settings.</p>
+        <button onClick={retry} type="button" className="hz-button mt-4">
           Retry
         </button>
       </div>
@@ -134,7 +150,7 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
   if (available === null) {
     return (
       <div className="text-center py-12">
-        <p className="text-text-dim">Checking cameras...</p>
+        <p className="text-ink-muted">Checking cameras...</p>
       </div>
     );
   }
@@ -142,7 +158,7 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
   if (sortedCameras.length === 0) {
     return (
       <div className="text-center py-12">
-        <p className="text-text-dim">No cameras found in Frigate</p>
+        <p className="text-ink-muted">No cameras found</p>
       </div>
     );
   }
@@ -163,7 +179,8 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
           selected={selectedCameraName === cam.name}
           shouldStream={streamGrid || liveCameraName === cam.name}
           snapshotVersion={snapshotVersion}
-          quality={quality}
+          // Small tiles never need the full stream; decoding several is what heats a Pi.
+          quality={selectedCameraName === cam.name ? quality : 'sd'}
           onToggleQuality={toggleQuality}
           onClose={onClose}
           screensaverLocked={screensaverLocked}
@@ -202,6 +219,7 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
   const candidates = effectiveCandidates(camera.name, camera.streamSources);
   const candidatesKey = JSON.stringify(orderForQuality(candidates, quality));
   const { name, streamUrl } = camera;
+  const startDelay = selected ? 0 : index * 300;
 
   useEffect(() => {
     const video = videoRef.current;
@@ -252,8 +270,14 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
   }, [name, streamUrl, candidatesKey]);
 
   useEffect(() => {
-    if (shouldStream) controller.current?.activate(); else controller.current?.deactivate();
-  }, [name, streamUrl, candidatesKey, shouldStream]);
+    if (!shouldStream) {
+      controller.current?.deactivate();
+      return;
+    }
+    // A wall of cameras starts one after another instead of all at once.
+    const timer = window.setTimeout(() => controller.current?.activate(), startDelay);
+    return () => window.clearTimeout(timer);
+  }, [name, streamUrl, candidatesKey, shouldStream, startDelay]);
 
   return (
     <div
@@ -266,6 +290,14 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
       className={selected ? 'fixed inset-0 z-[60] cursor-default bg-black' : 'relative cursor-pointer rounded-card border border-border-subtle bg-panel-raised transition-transform active:scale-[0.98]'}
       style={{ overflow: 'clip' }}
       onClick={selected ? undefined : () => onSelect?.(camera)}
+      role={selected ? undefined : 'button'}
+      tabIndex={selected ? undefined : 0}
+      aria-label={selected ? undefined : `Open ${camera.name.replace(/_/g, ' ')}`}
+      onKeyDown={selected ? undefined : (event) => {
+        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault();
+        onSelect?.(camera);
+      }}
     >
       <div className={selected ? 'relative h-full w-full bg-black' : 'relative aspect-video w-full bg-black'}>
         {(!shouldStream || !liveReady) && (
@@ -318,14 +350,14 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
       )}
 
       {liveReady && shouldStream && !selected && (
-        <div className="absolute top-2 right-2 bg-accent-red/90 rounded-full px-2 py-0.5 flex items-center gap-1">
+        <div className="absolute top-2 right-2 bg-negative/90 rounded-full px-2 py-0.5 flex items-center gap-1">
           <div className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-          <span className="text-white text-[10px] font-bold uppercase">Live</span>
+          <span className="text-white text-2xs font-bold uppercase">Live</span>
         </div>
       )}
 
 	  {!shouldStream && !selected && (
-		<div className="absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold uppercase text-white/70">Snapshot</div>
+		<div className="absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-2xs font-semibold uppercase text-white/70">Snapshot</div>
 	  )}
 
       {!selected && <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/75 to-transparent p-2">

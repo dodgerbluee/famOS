@@ -4,18 +4,33 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/service"
 )
 
 type SandersCashHandler struct {
 	svc *service.SandersCashService
 	hub *Hub
+	loc *time.Location
 }
 
-func NewSandersCashHandler(svc *service.SandersCashService, hub *Hub) *SandersCashHandler {
-	return &SandersCashHandler{svc: svc, hub: hub}
+// broadcastCashAccounts pushes fresh balances to every open screen.
+func broadcastCashAccounts(hub *Hub, cash *service.SandersCashService) {
+	accounts, err := cash.ListAccounts()
+	if err != nil {
+		return
+	}
+	if accounts == nil {
+		accounts = []service.AccountWithMember{}
+	}
+	hub.Broadcast("sanders_cash_accounts", accounts)
+}
+
+func NewSandersCashHandler(svc *service.SandersCashService, hub *Hub, loc *time.Location) *SandersCashHandler {
+	return &SandersCashHandler{svc: svc, hub: hub, loc: loc}
 }
 
 func (h *SandersCashHandler) ListAccounts(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +61,6 @@ func (h *SandersCashHandler) CreateTransaction(w http.ResponseWriter, r *http.Re
 		Amount    int      `json:"amount"`
 		Type      string   `json:"type"`
 		Reason    string   `json:"reason"`
-		AwardedBy string   `json:"awardedBy"`
 		PhotoURL  string   `json:"photoUrl"`
 		PhotoURLs []string `json:"photoUrls"`
 		Date      string   `json:"date"`
@@ -60,15 +74,28 @@ func (h *SandersCashHandler) CreateTransaction(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusBadRequest, "amount cannot be zero")
 		return
 	}
+	if err := checkAmount(req.Amount); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if req.Type != "earn" && req.Type != "spend" && req.Type != "adjust" {
 		writeError(w, http.StatusBadRequest, "type must be earn, spend, or adjust")
 		return
 	}
-	if req.Reason == "" {
-		writeError(w, http.StatusBadRequest, "reason is required")
+	if err := cleanTitle(&req.Reason, "a reason"); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
+	if err := checkPastDate(req.Date, "the date", h.loc); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if err := checkPicture(append(req.PhotoURLs, req.PhotoURL)...); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	// Build photo storage: prefer photoUrls array, fall back to single photoUrl
 	photoStore := req.PhotoURL
 	if len(req.PhotoURLs) > 0 {
@@ -79,7 +106,13 @@ func (h *SandersCashHandler) CreateTransaction(w http.ResponseWriter, r *http.Re
 		photoStore = string(encoded)
 	}
 
-	txn, err := h.svc.CreateTransaction(req.AccountID, req.Amount, req.Type, req.Reason, req.AwardedBy, photoStore, req.Date)
+	// Noon at home is that day in every list, whatever the household's timezone.
+	var day time.Time
+	if req.Date != "" {
+		day, _ = time.ParseInLocation(time.DateOnly, req.Date, h.loc)
+		day = day.Add(12 * time.Hour)
+	}
+	txn, err := h.svc.CreateTransaction(req.AccountID, req.Amount, req.Type, req.Reason, auth.UserFromContext(r.Context()).MemberID, photoStore, day)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -87,10 +120,7 @@ func (h *SandersCashHandler) CreateTransaction(w http.ResponseWriter, r *http.Re
 
 	h.hub.Broadcast("sanders_cash_transaction", txn)
 
-	accounts, _ := h.svc.ListAccounts()
-	if accounts != nil {
-		h.hub.Broadcast("sanders_cash_accounts", accounts)
-	}
+	h.broadcastAccounts()
 
 	writeJSON(w, http.StatusCreated, txn)
 }
@@ -102,10 +132,7 @@ func (h *SandersCashHandler) DeleteTransaction(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	accounts, _ := h.svc.ListAccounts()
-	if accounts != nil {
-		h.hub.Broadcast("sanders_cash_accounts", accounts)
-	}
+	h.broadcastAccounts()
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
@@ -121,6 +148,34 @@ func (h *SandersCashHandler) UpdateTransaction(w http.ResponseWriter, r *http.Re
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
+	}
+
+	if req.Amount != nil && *req.Amount == 0 {
+		writeError(w, http.StatusBadRequest, "amount cannot be zero")
+		return
+	}
+	if req.Reason != nil {
+		if err := cleanTitle(req.Reason, "a reason"); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	var pictures []string
+	if req.PhotoURLs != nil {
+		pictures = *req.PhotoURLs
+	} else if req.PhotoURL != nil {
+		pictures = []string{*req.PhotoURL}
+	}
+	if err := checkPicture(pictures...); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if req.Amount != nil {
+		if err := checkAmount(*req.Amount); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 
 	// If photoUrls is provided, encode as JSON for storage
@@ -149,10 +204,7 @@ func (h *SandersCashHandler) UpdateTransaction(w http.ResponseWriter, r *http.Re
 	}
 
 	h.hub.Broadcast("sanders_cash_transaction", txn)
-	accounts, _ := h.svc.ListAccounts()
-	if accounts != nil {
-		h.hub.Broadcast("sanders_cash_accounts", accounts)
-	}
+	h.broadcastAccounts()
 
 	writeJSON(w, http.StatusOK, txn)
 }
@@ -163,6 +215,7 @@ func (h *SandersCashHandler) GetTransactions(w http.ResponseWriter, r *http.Requ
 	if limit <= 0 {
 		limit = 50
 	}
+	limit = min(limit, 1000)
 
 	txns, err := h.svc.GetTransactions(accountID, limit)
 	if err != nil {
@@ -187,13 +240,26 @@ func (h *SandersCashHandler) QuickAward(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if req.Amount <= 0 {
+		writeError(w, http.StatusBadRequest, "a positive amount is required")
+		return
+	}
+	if err := cleanTitle(&req.Reason, "a reason"); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if err := checkAmount(req.Amount); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	account, err := h.svc.GetAccountByMemberID(memberID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "account not found for member")
 		return
 	}
 
-	txn, err := h.svc.CreateTransaction(account.ID, req.Amount, "earn", req.Reason, "", "", "")
+	txn, err := h.svc.CreateTransaction(account.ID, req.Amount, "earn", req.Reason, auth.UserFromContext(r.Context()).MemberID, "", time.Time{})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -201,10 +267,7 @@ func (h *SandersCashHandler) QuickAward(w http.ResponseWriter, r *http.Request) 
 
 	h.hub.Broadcast("sanders_cash_transaction", txn)
 
-	accounts, _ := h.svc.ListAccounts()
-	if accounts != nil {
-		h.hub.Broadcast("sanders_cash_accounts", accounts)
-	}
+	h.broadcastAccounts()
 
 	writeJSON(w, http.StatusCreated, txn)
 }

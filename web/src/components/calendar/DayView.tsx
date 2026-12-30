@@ -1,3 +1,4 @@
+import { useToday } from '../../hooks/useToday';
 import { memo, useMemo } from 'react';
 import { EventCard } from './EventCard';
 import type { CalendarEvent } from '../../api/client';
@@ -16,6 +17,7 @@ interface DayViewProps {
 
 export const DayView = memo(function DayView({ date, events, compact, narrow, onDateChange, onEventSelect, referenceTime, showHeader = true }: DayViewProps) {
   const timezone = useTimezone();
+  const today = useToday();
   const allDayEvents = useMemo(() => events.filter((e) => e.allDay), [events]);
   const timedEvents = useMemo(() => events.filter((e) => !e.allDay), [events]);
 
@@ -27,7 +29,7 @@ export const DayView = memo(function DayView({ date, events, compact, narrow, on
     onDateChange?.(addDaysInTimezone(date, 1, timezone));
   };
 
-  const isToday = getDateKey(date, timezone) === getDateKey(new Date(), timezone);
+  const isToday = getDateKey(date, timezone) === today;
 
   return (
     <div className={narrow ? "mx-auto max-w-3xl" : undefined}>
@@ -35,15 +37,15 @@ export const DayView = memo(function DayView({ date, events, compact, narrow, on
         <div className="flex items-center justify-between mb-4">
           <button
             onClick={prevDay}
-            className="text-text-dim px-3 py-2 min-h-[48px] min-w-[48px] flex items-center justify-center text-xl"
+            className="text-ink-muted px-3 py-2 min-h-[48px] min-w-[48px] flex items-center justify-center text-xl"
           >
             ‹
           </button>
           <div className="text-center">
-            <p className="text-text-bright font-semibold text-lg">
+            <p className="text-ink font-semibold text-lg">
               {formatDate(date, timezone, { weekday: 'long' })}
             </p>
-            <p className="text-text-dim text-sm">
+            <p className="text-ink-muted text-sm">
               {formatDate(date, timezone, {
                 month: 'long',
                 day: 'numeric',
@@ -53,7 +55,7 @@ export const DayView = memo(function DayView({ date, events, compact, narrow, on
           </div>
           <button
             onClick={nextDay}
-            className="text-text-dim px-3 py-2 min-h-[48px] min-w-[48px] flex items-center justify-center text-xl"
+            className="text-ink-muted px-3 py-2 min-h-[48px] min-w-[48px] flex items-center justify-center text-xl"
           >
             ›
           </button>
@@ -61,7 +63,7 @@ export const DayView = memo(function DayView({ date, events, compact, narrow, on
       )}
 
       {compact && !isToday && (
-        <p className="text-text-dim text-xs mb-2">
+        <p className="text-ink-muted text-xs mb-2">
           {formatDate(date, timezone, { weekday: 'short', month: 'short', day: 'numeric' })}
         </p>
       )}
@@ -83,10 +85,10 @@ export const DayView = memo(function DayView({ date, events, compact, narrow, on
       {events.length === 0 && (
         <div className={`text-center ${compact ? 'py-2' : 'flex min-h-[16rem] flex-col items-center justify-center py-8'}`}>
           {!compact && (
-            <div className="mb-3 grid h-12 w-12 place-items-center rounded-2xl border border-border-subtle bg-surface-light text-xl text-primary-light">✓</div>
+            <div className="mb-3 grid h-12 w-12 place-items-center rounded-2xl border border-border-subtle bg-panel-raised text-xl text-brand-soft">✓</div>
           )}
-          <p className="font-medium text-text-bright">{isToday ? 'A clear day ahead' : 'Nothing scheduled'}</p>
-          {!compact && <p className="mt-1 text-xs text-text-dim">Enjoy the open space or add something new.</p>}
+          <p className="font-medium text-ink">{isToday ? 'A clear day ahead' : 'Nothing scheduled'}</p>
+          {!compact && <p className="mt-1 text-xs text-ink-muted">Enjoy the open space or add something new.</p>}
         </div>
       )}
     </div>

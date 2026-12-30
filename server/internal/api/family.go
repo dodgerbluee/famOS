@@ -2,11 +2,14 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -39,21 +42,27 @@ type FamilyMember struct {
 	ChoresEnabled    bool   `json:"choresEnabled"`
 }
 
+const familyMemberColumns = `id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at, cash_enabled, chores_enabled`
+
+// fields matches familyMemberColumns.
+func (m *FamilyMember) fields() []any {
+	return []any{&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &m.CanLogin, &m.Username, &m.CreatedAt, &m.CashEnabled, &m.ChoresEnabled}
+}
+
 type CreateFamilyMemberRequest struct {
 	Name     string `json:"name"`
 	Role     string `json:"role"`
 	Color    string `json:"color"`
-	Pin      string `json:"pin,omitempty"`
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
 }
 
 func (h *FamilyHandler) List(w http.ResponseWriter, r *http.Request) {
 	if h.vikunja != nil {
-		go backfillVikunjaProjects(context.WithoutCancel(r.Context()), h.db, h.vikunja)
+		go ensureTaskLists(context.WithoutCancel(r.Context()), h.db, h.vikunja, h.choreTemplates)
 	}
 
-	query := `SELECT id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at, cash_enabled, chores_enabled FROM family_members WHERE role != 'kiosk'`
+	query := `SELECT ` + familyMemberColumns + ` FROM family_members WHERE role != 'kiosk'`
 	args := []any{}
 	if user := auth.UserFromContext(r.Context()); user != nil && user.FamilyID != "" {
 		query += ` AND family_id = ?`
@@ -71,12 +80,10 @@ func (h *FamilyHandler) List(w http.ResponseWriter, r *http.Request) {
 	members := []FamilyMember{}
 	for rows.Next() {
 		var m FamilyMember
-		var canLogin int
-		if err := rows.Scan(&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &canLogin, &m.Username, &m.CreatedAt, &m.CashEnabled, &m.ChoresEnabled); err != nil {
+		if err := rows.Scan(m.fields()...); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to scan family member")
 			return
 		}
-		m.CanLogin = canLogin == 1
 		members = append(members, m)
 	}
 
@@ -86,20 +93,18 @@ func (h *FamilyHandler) List(w http.ResponseWriter, r *http.Request) {
 func (h *FamilyHandler) Get(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var m FamilyMember
-	var canLogin int
-	query := `SELECT id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at, cash_enabled, chores_enabled FROM family_members WHERE id = ?`
+	query := `SELECT ` + familyMemberColumns + ` FROM family_members WHERE id = ?`
 	args := []any{id}
 	if user := auth.UserFromContext(r.Context()); user != nil && user.FamilyID != "" {
 		query += ` AND family_id = ?`
 		args = append(args, user.FamilyID)
 	}
 	err := h.db.QueryRow(query, args...).
-		Scan(&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &canLogin, &m.Username, &m.CreatedAt, &m.CashEnabled, &m.ChoresEnabled)
+		Scan(m.fields()...)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "family member not found")
 		return
 	}
-	m.CanLogin = canLogin == 1
 	writeJSON(w, http.StatusOK, m)
 }
 
@@ -137,95 +142,101 @@ func (h *FamilyHandler) UpdateParticipation(w http.ResponseWriter, r *http.Reque
 	h.Get(w, r)
 }
 
-func getOrCreateFamilyProject(ctx context.Context, database *db.DB, vikunja *service.VikunjaService) int64 {
-	if vikunja == nil {
-		return 0
-	}
+// familyProject is the Vikunja project that everyone's own list sits under.
+func familyProject(ctx context.Context, database *db.DB, vikunja *service.VikunjaService) (int64, error) {
 	var raw string
-	err := database.QueryRow(`SELECT value FROM app_settings WHERE key = 'vikunja_family_project_id'`).Scan(&raw)
+	err := database.QueryRowContext(ctx, `SELECT value FROM app_settings WHERE key = 'vikunja_family_project_id'`).Scan(&raw)
 	if err == nil && raw != "" {
 		var id int64
 		if json.Unmarshal([]byte(raw), &id) == nil && id > 0 {
-			return id
+			return id, nil
 		}
 	}
 
 	projectID, err := vikunja.CreateProject(ctx, "Family", 0)
 	if err != nil {
-		log.Printf("failed to create Vikunja family project: %v", err)
-		return 0
+		return 0, err
 	}
-
 	encoded, _ := json.Marshal(projectID)
-	database.Exec(`INSERT INTO app_settings (key, value) VALUES ('vikunja_family_project_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, string(encoded))
-	return projectID
+	_, err = database.ExecContext(ctx, `INSERT INTO app_settings (key, value) VALUES ('vikunja_family_project_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, string(encoded))
+	return projectID, err
 }
 
-func ensureVikunjaProject(ctx context.Context, database *db.DB, vikunja *service.VikunjaService, memberID, name, role string) {
+// ensureTaskList gives a person somewhere to keep chores and tasks: a project in
+// Vikunja when it is connected, otherwise a list in this app. A list kept here
+// moves over once Vikunja is connected.
+func ensureTaskList(ctx context.Context, database *db.DB, vikunja *service.VikunjaService, memberID, name, role string) {
 	if vikunja == nil || role == "kiosk" || memberID == "" || name == "" {
 		return
 	}
 
-	var projectID int64
-	database.QueryRow(`SELECT COALESCE(vikunja_project_id, 0) FROM family_members WHERE id = ?`, memberID).Scan(&projectID)
-	if projectID > 0 {
+	var listID int64
+	if err := database.QueryRowContext(ctx, `SELECT COALESCE(vikunja_project_id, 0) FROM family_members WHERE id = ?`, memberID).Scan(&listID); err != nil {
+		return
+	}
+	connected := vikunja.Configured()
+	if listID > 0 && !(connected && vikunja.KeptHere(listID)) {
 		return
 	}
 
-	parentProjectID := getOrCreateFamilyProject(ctx, database, vikunja)
-	if parentProjectID == 0 {
+	var parentID int64
+	if connected {
+		var err error
+		if parentID, err = familyProject(ctx, database, vikunja); err != nil {
+			log.Printf("could not create the family project in Vikunja: %v", err)
+			return
+		}
+	}
+	if listID > 0 {
+		if err := vikunja.MoveToVikunja(ctx, memberID, name, listID, parentID); err != nil {
+			log.Printf("could not move a task list to Vikunja: %v", err)
+		}
 		return
 	}
-
-	newID, err := vikunja.CreateProject(ctx, name, parentProjectID)
+	listID, err := vikunja.CreateProject(ctx, name, parentID)
 	if err != nil {
-		log.Printf("failed to create Vikunja project for member %s: %v", name, err)
+		log.Printf("could not create a task list for %s: %v", memberID, err)
 		return
 	}
-	database.Exec(`UPDATE family_members SET vikunja_project_id = ? WHERE id = ?`, newID, memberID)
+	if _, err := database.ExecContext(ctx, `UPDATE family_members SET vikunja_project_id = ? WHERE id = ?`, listID, memberID); err != nil {
+		log.Printf("could not save the task list for %s: %v", memberID, err)
+	}
 }
 
-var vikunjaBackfillRunning atomic.Bool
+var taskListsRunning atomic.Bool
 
-func backfillVikunjaProjects(ctx context.Context, database *db.DB, vikunja *service.VikunjaService) {
-	if vikunja == nil || !vikunjaConfigured(database) {
+// ensureTaskLists covers people who were added while Vikunja was unreachable or
+// before it was connected.
+func ensureTaskLists(ctx context.Context, database *db.DB, vikunja *service.VikunjaService, chores *service.ChoreTemplateService) {
+	if vikunja == nil || !taskListsRunning.CompareAndSwap(false, true) {
 		return
 	}
-	if !vikunjaBackfillRunning.CompareAndSwap(false, true) {
-		return
-	}
-	defer vikunjaBackfillRunning.Store(false)
+	defer taskListsRunning.Store(false)
 
-	rows, err := database.Query(`SELECT id, name, role FROM family_members WHERE role != 'kiosk' AND COALESCE(vikunja_project_id, 0) = 0`)
+	rows, err := database.QueryContext(ctx, `SELECT id, name, role, COALESCE(vikunja_project_id, 0) FROM family_members WHERE role != 'kiosk'`)
 	if err != nil {
 		return
 	}
-
-	type member struct {
-		id, name, role string
-	}
-	var missing []member
+	type member struct{ id, name, role string }
+	var waiting []member
 	for rows.Next() {
 		var m member
-		if rows.Scan(&m.id, &m.name, &m.role) == nil {
-			missing = append(missing, m)
+		var listID int64
+		if rows.Scan(&m.id, &m.name, &m.role, &listID) == nil && (listID == 0 || vikunja.KeptHere(listID)) {
+			waiting = append(waiting, m)
 		}
 	}
 	rows.Close()
-
-	for _, m := range missing {
-		ensureVikunjaProject(ctx, database, vikunja, m.id, m.name, m.role)
+	if len(waiting) == 0 {
+		return
 	}
-}
-
-func vikunjaConfigured(database *db.DB) bool {
-	var rawURL, rawKey string
-	database.QueryRow(`SELECT value FROM app_settings WHERE key = 'vikunja_url'`).Scan(&rawURL)
-	database.QueryRow(`SELECT value FROM app_settings WHERE key = 'vikunja_api_key'`).Scan(&rawKey)
-	var url, key string
-	json.Unmarshal([]byte(rawURL), &url)
-	json.Unmarshal([]byte(rawKey), &key)
-	return strings.TrimSpace(url) != "" && strings.TrimSpace(key) != ""
+	if chores != nil && vikunja.Configured() {
+		// A check-off during the move would land on the old copy.
+		defer chores.LockTaskChanges()()
+	}
+	for _, m := range waiting {
+		ensureTaskList(ctx, database, vikunja, m.id, m.name, m.role)
+	}
 }
 
 func (h *FamilyHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -235,8 +246,16 @@ func (h *FamilyHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Name == "" || req.Role == "" || req.Color == "" {
-		writeError(w, http.StatusBadRequest, "name, role, and color are required")
+	if err := cleanTitle(&req.Name, "a name"); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := checkColor(&req.Color); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.Role == "" || req.Color == "" {
+		writeError(w, http.StatusBadRequest, "role and color are required")
 		return
 	}
 
@@ -245,33 +264,29 @@ func (h *FamilyHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	isAdult := req.Role == "admin" || req.Role == "parent"
-	if isAdult {
-		req.Username = strings.TrimSpace(req.Username)
-		if req.Username == "" || req.Password == "" {
-			writeError(w, http.StatusBadRequest, "username and password are required for adult accounts")
-			return
-		}
-		if usernameTaken(h.db, req.Username, "") {
-			writeError(w, http.StatusConflict, "username already in use")
-			return
-		}
+	if req.Role == "admin" && !isAdmin(r) {
+		writeError(w, http.StatusForbidden, "only an admin can add an admin")
+		return
+	}
+
+	req.Username = strings.TrimSpace(req.Username)
+	if (req.Role != "kid" || req.Username != "" || req.Password != "") && (req.Username == "" || req.Password == "") {
+		writeError(w, http.StatusBadRequest, "a username and password are both needed to sign in")
+		return
+	}
+	if usernameTaken(h.db, req.Username, "") {
+		writeError(w, http.StatusConflict, "username already in use")
+		return
 	}
 
 	id := uuid.New().String()
-	var pinHash string
-	if req.Pin != "" {
-		var err error
-		pinHash, err = auth.HashPin(req.Pin)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to hash pin")
-			return
-		}
-	}
-
 	var passwordHash string
 	if req.Password != "" {
-		var err error
+		err := auth.CheckNewPassword(req.Password, req.Role)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		passwordHash, err = auth.HashPassword(req.Password)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to hash password")
@@ -293,8 +308,12 @@ func (h *FamilyHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
-	_, err = tx.Exec(`INSERT INTO family_members (id, name, role, pin_hash, color, family_id, username, password_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, req.Name, req.Role, pinHash, req.Color, familyID, req.Username, passwordHash)
+	_, err = tx.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		id, req.Name, req.Role, req.Color, familyID, req.Username, passwordHash)
+	if db.IsDuplicate(err) {
+		writeError(w, http.StatusConflict, "username already in use")
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create family member")
 		return
@@ -314,8 +333,9 @@ func (h *FamilyHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ensureVikunjaProject(r.Context(), h.db, h.vikunja, id, req.Name, req.Role)
+	ensureTaskList(r.Context(), h.db, h.vikunja, id, req.Name, req.Role)
 
+	h.hub.Broadcast("family_updated", nil)
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
@@ -330,49 +350,126 @@ func (h *FamilyHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Birthday  *string `json:"birthday"`
 		Username  *string `json:"username"`
 		Password  *string `json:"password"`
+		Role      *string `json:"role"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if err := checkColor(req.Color); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
-	var role string
-	err := h.db.QueryRow(`SELECT role FROM family_members WHERE id = ?`, id).Scan(&role)
+	user := auth.UserFromContext(r.Context())
+	var role, username, passwordHash string
+	err := h.db.QueryRow(`SELECT role, COALESCE(username, ''), COALESCE(password_hash, '') FROM family_members WHERE id = ? AND family_id = ?`, id, user.FamilyID).
+		Scan(&role, &username, &passwordHash)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "family member not found")
 		return
 	}
+	if role == "admin" && user.Role != "admin" {
+		writeError(w, http.StatusForbidden, "only an admin can change an admin")
+		return
+	}
 
 	if req.Name != nil {
-		h.db.Exec(`UPDATE family_members SET name = ? WHERE id = ?`, *req.Name, id)
-	}
-	if req.Color != nil {
-		h.db.Exec(`UPDATE family_members SET color = ? WHERE id = ?`, *req.Color, id)
+		if err := cleanTitle(req.Name, "a name"); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	if req.AvatarURL != nil {
-		h.db.Exec(`UPDATE family_members SET avatar_url = ? WHERE id = ?`, *req.AvatarURL, id)
-	}
-	if req.SortOrder != nil {
-		h.db.Exec(`UPDATE family_members SET sort_order = ? WHERE id = ?`, *req.SortOrder, id)
+		if err := checkPicture(*req.AvatarURL); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	if req.Birthday != nil {
-		h.db.Exec(`UPDATE family_members SET birthday = ? WHERE id = ?`, *req.Birthday, id)
+		if err := checkPastDate(*req.Birthday, "the birthday", time.UTC); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	newRole := role
+	if req.Role != nil && *req.Role != role {
+		adults := map[string]bool{"admin": true, "parent": true}
+		switch newRole = *req.Role; {
+		case user.Role != "admin":
+			writeError(w, http.StatusForbidden, "only an admin can change what someone may do")
+			return
+		case !adults[role] || !adults[newRole]:
+			writeError(w, http.StatusBadRequest, "only a parent can become an admin, and an admin a parent")
+			return
+		case user.MemberID == id:
+			writeError(w, http.StatusBadRequest, "ask another admin to change your own role")
+			return
+		}
+	}
+	if req.Password != nil && *req.Password == "" {
+		req.Password = nil
 	}
 	if req.Username != nil {
-		username := strings.TrimSpace(*req.Username)
-		if username != "" && usernameTaken(h.db, username, id) {
+		*req.Username = strings.TrimSpace(*req.Username)
+		username = *req.Username
+		if usernameTaken(h.db, username, id) {
 			writeError(w, http.StatusConflict, "username already in use")
 			return
 		}
-		h.db.Exec(`UPDATE family_members SET username = ? WHERE id = ?`, username, id)
 	}
-	if req.Password != nil && *req.Password != "" {
+	if username == "" && (req.Password != nil || (req.Username != nil && passwordHash != "")) {
+		writeError(w, http.StatusBadRequest, "a username is needed to sign in")
+		return
+	}
+	var newHash *string
+	if req.Password != nil {
+		if err := auth.CheckNewPassword(*req.Password, role); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		hash, err := auth.HashPassword(*req.Password)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to hash password")
 			return
 		}
-		h.db.Exec(`UPDATE family_members SET password_hash = ? WHERE id = ?`, hash, id)
+		newHash = &hash
+	}
+
+	tx, err := h.db.Begin()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not save changes")
+		return
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE family_members SET name = COALESCE(?, name), color = COALESCE(?, color),
+		avatar_url = COALESCE(?, avatar_url), sort_order = COALESCE(?, sort_order), birthday = COALESCE(?, birthday),
+		username = COALESCE(?, username), password_hash = COALESCE(?, password_hash), role = ? WHERE id = ?`,
+		req.Name, req.Color, req.AvatarURL, req.SortOrder, req.Birthday, req.Username, newHash, newRole, id); err != nil {
+		if db.IsDuplicate(err) {
+			writeError(w, http.StatusConflict, "username already in use")
+			return
+		}
+		log.Printf("update family member: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not save changes")
+		return
+	}
+	if role == "admin" && newRole != "admin" {
+		if err := keepsAnAdmin(tx); err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+	}
+	// A new password signs out every other device, such as a lost phone.
+	if newHash != nil {
+		if err := auth.DeleteOtherMemberSessions(tx, id, user.SessionID); err != nil {
+			writeError(w, http.StatusInternalServerError, "could not save changes")
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not save changes")
+		return
 	}
 
 	var memberName string
@@ -383,7 +480,7 @@ func (h *FamilyHandler) Update(w http.ResponseWriter, r *http.Request) {
 		h.db.QueryRow(`SELECT COALESCE(vikunja_project_id, 0) FROM family_members WHERE id = ?`, id).Scan(&vikunjaProjectID)
 
 		if vikunjaProjectID == 0 {
-			ensureVikunjaProject(r.Context(), h.db, h.vikunja, id, memberName, role)
+			ensureTaskList(r.Context(), h.db, h.vikunja, id, memberName, role)
 		} else if req.Name != nil {
 			if err := h.vikunja.UpdateProject(r.Context(), vikunjaProjectID, *req.Name); err != nil {
 				log.Printf("failed to rename Vikunja project %d: %v", vikunjaProjectID, err)
@@ -391,6 +488,10 @@ func (h *FamilyHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	h.hub.Broadcast("family_updated", nil)
+	if newRole != role {
+		h.hub.Broadcast("permissions_updated", map[string]string{"memberId": id})
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
 }
 
@@ -404,29 +505,22 @@ func (h *FamilyHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	var role string
 	var vikunjaProjectID int64
-	err := h.db.QueryRow(`SELECT role, COALESCE(vikunja_project_id, 0) FROM family_members WHERE id = ?`, id).Scan(&role, &vikunjaProjectID)
+	err := h.db.QueryRow(`SELECT role, COALESCE(vikunja_project_id, 0) FROM family_members WHERE id = ? AND family_id = ?`, id, auth.UserFromContext(r.Context()).FamilyID).Scan(&role, &vikunjaProjectID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "family member not found")
 		return
 	}
 
-	if role == "admin" {
-		var adminCount int
-		h.db.QueryRow(`SELECT COUNT(*) FROM family_members WHERE role = 'admin'`).Scan(&adminCount)
-		if adminCount <= 1 {
-			writeError(w, http.StatusBadRequest, "cannot remove the last admin")
-			return
-		}
-	}
-
-	result, err := h.db.Exec(`DELETE FROM family_members WHERE id = ?`, id)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to delete")
+	if role == "admin" && !isAdmin(r) {
+		writeError(w, http.StatusForbidden, "only an admin can remove an admin")
 		return
 	}
-	rows, _ := result.RowsAffected()
-	if rows == 0 {
-		writeError(w, http.StatusNotFound, "family member not found")
+	if err := deleteFamilyMember(r.Context(), h.db, id, auth.UserFromContext(r.Context()).MemberID); errors.Is(err, errLastAdmin) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	} else if err != nil {
+		log.Printf("delete family member %s: %v", id, err)
+		writeError(w, http.StatusInternalServerError, "failed to remove family member")
 		return
 	}
 
@@ -442,18 +536,67 @@ func (h *FamilyHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	h.hub.Broadcast("family_updated", nil)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+var errLastAdmin = errors.New("the family needs at least one admin")
+
+// keepsAnAdmin is asked inside the change itself, since two admins may remove
+// each other at the same moment.
+func keepsAnAdmin(tx *sql.Tx) error {
+	var admins int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM family_members WHERE role = 'admin'`).Scan(&admins); err != nil {
+		return err
+	}
+	if admins == 0 {
+		return errLastAdmin
+	}
+	return nil
+}
+
+// deleteFamilyMember removes a person while keeping what they left for others.
+// Cash they awarded stays in the kid's history, and countdowns and timers pass to
+// the adult doing the removal. Notes are private, so they go with the person.
+func deleteFamilyMember(ctx context.Context, database *db.DB, id, heirID string) error {
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, statement := range []string{
+		`UPDATE sanders_cash_transactions SET awarded_by = NULL WHERE awarded_by = ?1`,
+		`UPDATE redemptions SET resolved_by = NULL WHERE resolved_by = ?1`,
+		`DELETE FROM redemptions WHERE member_id = ?1`,
+		`UPDATE invite_links SET used_by = NULL WHERE used_by = ?1`,
+		`UPDATE invite_links SET created_by = ?2 WHERE created_by = ?1`,
+		`UPDATE family_notes SET created_by = ?2 WHERE created_by = ?1 AND shared`,
+		`DELETE FROM family_notes WHERE created_by = ?1`,
+		`UPDATE family_countdowns SET created_by = ?2 WHERE created_by = ?1`,
+		`UPDATE family_timers SET created_by = ?2 WHERE created_by = ?1`,
+		`DELETE FROM family_members WHERE id = ?1`,
+	} {
+		if _, err := tx.ExecContext(ctx, statement, id, heirID); err != nil {
+			return err
+		}
+	}
+	if err := keepsAnAdmin(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// usernameTaken ignores case, as signing in does.
 func usernameTaken(database *db.DB, username, excludeID string) bool {
 	if username == "" {
 		return false
 	}
-	var count int
-	if excludeID == "" {
-		database.QueryRow(`SELECT COUNT(*) FROM family_members WHERE username = ?`, username).Scan(&count)
-	} else {
-		database.QueryRow(`SELECT COUNT(*) FROM family_members WHERE username = ? AND id != ?`, username, excludeID).Scan(&count)
-	}
-	return count > 0
+	var taken bool
+	err := database.QueryRow(`SELECT EXISTS(SELECT 1 FROM family_members WHERE LOWER(username) = LOWER(?) AND id != ?)`, username, excludeID).Scan(&taken)
+	return err != nil || taken
+}
+
+func isAdmin(r *http.Request) bool {
+	user := auth.UserFromContext(r.Context())
+	return user != nil && user.Role == "admin"
 }

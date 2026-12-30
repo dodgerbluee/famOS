@@ -235,6 +235,11 @@ func (s *MusicService) UpdateServer(id, familyID, name, rawURL, token string, se
 		if err != nil {
 			return nil, err
 		}
+		if strings.TrimSpace(token) == "" {
+			if err := CheckKeptKey(current.Token, current.URL, normalized); err != nil {
+				return nil, err
+			}
+		}
 		current.URL = normalized
 	}
 	if token = strings.TrimSpace(token); token != "" {

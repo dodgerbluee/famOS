@@ -2,8 +2,8 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  # build.yml runs these checks before it publishes an image from main or a tag.
+  workflow_call:
 
 jobs:
   test:
@@ -15,9 +15,11 @@ jobs:
         with:
           go-version: '1.25'
 
-      - name: Go tests
+      - name: Go vet and tests
         working-directory: server
-        run: go test ./...
+        run: |
+          go vet ./...
+          go test -race ./...
 
       - uses: actions/setup-node@v4
         with:
@@ -25,9 +27,30 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Frontend lint and typecheck
+      - name: Frontend lint, tests, typecheck and build
         working-directory: web
         run: |
           npm ci
           npm run lint
-          npx tsc -b
+          npm test
+          npm run build
+
+      - name: Click through the real app in a browser
+        working-directory: web
+        run: |
+          npx playwright install --with-deps chromium webkit
+          npm run test:browser
+
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the single image and start it
+        run: |
+          docker build -t horizon .
+          docker run -d --name horizon -p 8080:8080 horizon
+          curl --fail --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz
+
+      - name: Build the Docker Compose images
+        run: docker compose build

@@ -31,12 +31,12 @@ export function MotionAlertTray({ alerts, onDismiss, onDismissAll, onViewCamera,
     <div className="fixed bottom-[var(--dock-clearance)] right-4 z-[10001] max-w-[calc(100vw-2rem)] animate-[fadein_180ms_ease]">
       {alerts.length > 1 && (
         <div className="flex items-center justify-between mb-2 px-1">
-          <span className="text-xs font-semibold text-accent-yellow">
+          <span className="text-xs font-semibold text-warning">
             {alerts.length} cameras with motion
           </span>
           <button
             onClick={onDismissAll}
-            className="text-xs text-text-dim hover:text-text-bright"
+            className="text-xs text-ink-muted hover:text-ink"
           >
             Dismiss all
           </button>
@@ -195,7 +195,7 @@ function AlertCard({
   const thumbnailUrl = `/api/cameras/events/${alert.eventId}/thumbnail?t=${alert.eventId}`;
 
   return (
-    <div className={`${cardWidth} max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-accent-yellow/30 bg-surface shadow-2xl`}>
+    <div className={`${cardWidth} max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-warning/30 bg-panel shadow-2xl`}>
       <div onClick={onView} className="relative bg-black cursor-pointer" style={{ paddingBottom: '56.25%' }}>
         {!liveReady && (
           <img
@@ -218,27 +218,27 @@ function AlertCard({
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
             </svg>
-            <span className="text-white text-[10px] font-semibold">Connecting</span>
+            <span className="text-white text-2xs font-semibold">Connecting</span>
           </div>
         )}
 
         {liveReady && (
-          <div className="absolute top-2 left-2 bg-accent-red/90 rounded-full px-2 py-0.5 flex items-center gap-1">
+          <div className="absolute top-2 left-2 bg-negative/90 rounded-full px-2 py-0.5 flex items-center gap-1">
             <div className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-            <span className="text-white text-[10px] font-bold uppercase">Live</span>
+            <span className="text-white text-2xs font-bold uppercase">Live</span>
           </div>
         )}
 
         <button
           onClick={(e) => { e.stopPropagation(); onOpenSnapshot(); }}
-          className="absolute bottom-2 right-2 w-[35%] rounded-lg overflow-hidden border-2 border-accent-yellow/50 shadow-lg hover:border-accent-yellow transition-colors z-10"
+          className="absolute bottom-2 right-2 w-[35%] rounded-lg overflow-hidden border-2 border-warning/50 shadow-lg hover:border-warning transition-colors z-10"
         >
           <img
             src={thumbnailUrl}
             alt="Detection"
             className="w-full aspect-video object-cover"
           />
-          <span className="absolute top-0.5 left-0.5 bg-accent-yellow/80 text-black text-[8px] font-bold px-1 py-px rounded">
+          <span className="absolute top-0.5 left-0.5 bg-warning/80 text-black text-2xs font-bold px-1 py-px rounded">
             {alert.label.toUpperCase()}
           </span>
         </button>
@@ -248,24 +248,24 @@ function AlertCard({
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-lg leading-none">{icon}</span>
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-text-bright truncate">
+            <p className="text-sm font-semibold text-ink truncate">
               <span className="capitalize">{alert.camera.replace(/_/g, ' ')}</span>
             </p>
-            <p className="text-xs text-text-dim">{formatTime(alert.timestamp, timezone)}</p>
+            <p className="text-xs text-ink-muted">{formatTime(alert.timestamp, timezone)}</p>
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {solo && (
             <button
               onClick={(e) => { e.stopPropagation(); onOpenCameras(); }}
-              className="rounded-lg bg-primary px-2.5 py-1.5 text-xs font-medium text-white"
+              className="rounded-lg bg-brand-strong px-2.5 py-1.5 text-xs font-medium text-white"
             >
               Cameras
             </button>
           )}
           <button
             onClick={(e) => { e.stopPropagation(); onDismiss(); }}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-text-dim hover:text-text-bright text-lg"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted hover:text-ink text-lg"
           >
             &times;
           </button>

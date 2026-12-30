@@ -1,21 +1,31 @@
+import { wasWallScreen } from './lib/wallScreen';
+import { KioskCare } from './components/layout/KioskCare';
+import { useDelayed } from './hooks/useDelayed';
 import { useSmartAccess } from './components/smart/useSmartAccess';
 import { refreshParticipation } from './lib/participation';
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { lazyPage } from './lib/lazyPage';
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { WebSocketProvider, useWebSocket } from './contexts/WebSocketContext';
 import { IdleProvider } from './contexts/IdleContext';
 import { Shell } from './components/layout/Shell';
 import { Login } from './pages/Login';
 import { MotionAlertTray } from './components/cameras/MotionAlert';
-import { Screensaver } from './components/Screensaver';
+import { Screensaver } from './components/screensaver/Screensaver';
+import { TimerAlarm } from './components/TimerAlarm';
+import { ConfirmHost } from './components/ui/ConfirmHost';
+import { Toaster } from './components/ui/Toaster';
+import { Allowed } from './components/layout/Allowed';
+import { titleFor } from './lib/pageTitle';
+import { NotFound } from './pages/NotFound';
 import { invalidateQueriesWithPrefix, setQueryData, useQuery } from './lib/query';
 import { seedDashboard } from './lib/dashboardSeed';
 import { seedDashboardCalendarEvents } from './lib/calendarQuery';
-import { TimezoneProvider, useTimezone } from './lib/timezone';
+import { announceDisplayChange, TimezoneProvider, useTimezone } from './lib/timezone';
 import { api, type AccountWithMember, type DashboardPayload, type MotionAlert } from './api/client';
 
-const Smart = lazy(() => import('./pages/Smart'));
+const Smart = lazyPage(() => import('./pages/Smart'));
 
 function SmartRoute() {
   const { user } = useAuth();
@@ -24,38 +34,45 @@ function SmartRoute() {
   return allowed ? <Smart key={user?.sessionId + ':' + revision} /> : <Navigate to="/" replace />;
 }
 
-const Cameras = lazy(() => import('./pages/Cameras').then((m) => ({ default: m.Cameras })));
-const SandersCash = lazy(() => import('./pages/SandersCash').then((m) => ({ default: m.SandersCash })));
-const SandersCashKid = lazy(() => import('./pages/SandersCashKid').then((m) => ({ default: m.SandersCashKid })));
-const RewardStore = lazy(() => import('./pages/RewardStore').then((m) => ({ default: m.RewardStore })));
-const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
-const Homelab = lazy(() => import('./pages/Homelab').then((m) => ({ default: m.Homelab })));
-const Weather = lazy(() => import('./pages/Weather').then((m) => ({ default: m.Weather })));
-const BatchProcesses = lazy(() => import('./pages/BatchProcesses').then((m) => ({ default: m.BatchProcesses })));
-const Chores = lazy(() => import('./pages/Chores').then((m) => ({ default: m.Chores })));
-const ChoreManagement = lazy(() => import('./pages/ChoreManagement').then(m => ({ default: m.ChoreManagement })));
-const Tasks = lazy(() => import('./pages/Tasks').then((m) => ({ default: m.Tasks })));
-const Activity = lazy(() => import('./pages/Activity').then((m) => ({ default: m.Activity })));
-const Notes = lazy(() => import('./pages/Notes').then((m) => ({ default: m.Notes })));
-const Countdowns = lazy(() => import('./pages/Countdowns').then((m) => ({ default: m.Countdowns })));
-const Music = lazy(() => import('./pages/Music').then((m) => ({ default: m.Music })));
-const Setup = lazy(() => import('./pages/Setup').then((m) => ({ default: m.Setup })));
-const JoinFamily = lazy(() => import('./pages/JoinFamily').then((m) => ({ default: m.JoinFamily })));
-const PairKiosk = lazy(() => import('./pages/PairKiosk').then((m) => ({ default: m.PairKiosk })));
-const SetupKiosk = lazy(() => import('./pages/SetupKiosk').then((m) => ({ default: m.SetupKiosk })));
-const ApproveKiosk = lazy(() => import('./pages/ApproveKiosk').then((m) => ({ default: m.ApproveKiosk })));
-const OAuthComplete = lazy(() => import('./pages/OAuthComplete').then((m) => ({ default: m.OAuthComplete })));
+const Cameras = lazyPage(() => import('./pages/Cameras').then((m) => ({ default: m.Cameras })));
+const SandersCash = lazyPage(() => import('./pages/SandersCash').then((m) => ({ default: m.SandersCash })));
+const SandersCashKid = lazyPage(() => import('./pages/SandersCashKid').then((m) => ({ default: m.SandersCashKid })));
+const RewardStore = lazyPage(() => import('./pages/RewardStore').then((m) => ({ default: m.RewardStore })));
+const Settings = lazyPage(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
+const Homelab = lazyPage(() => import('./pages/Homelab').then((m) => ({ default: m.Homelab })));
+const Weather = lazyPage(() => import('./pages/Weather').then((m) => ({ default: m.Weather })));
+const BatchProcesses = lazyPage(() => import('./pages/BatchProcesses').then((m) => ({ default: m.BatchProcesses })));
+const Chores = lazyPage(() => import('./pages/Chores').then((m) => ({ default: m.Chores })));
+const ChoreManagement = lazyPage(() => import('./pages/ChoreManagement').then(m => ({ default: m.ChoreManagement })));
+const Tasks = lazyPage(() => import('./pages/Tasks').then((m) => ({ default: m.Tasks })));
+const Activity = lazyPage(() => import('./pages/Activity').then((m) => ({ default: m.Activity })));
+const Notes = lazyPage(() => import('./pages/Notes').then((m) => ({ default: m.Notes })));
+const Countdowns = lazyPage(() => import('./pages/Countdowns').then((m) => ({ default: m.Countdowns })));
+const Music = lazyPage(() => import('./pages/Music').then((m) => ({ default: m.Music })));
+const Setup = lazyPage(() => import('./pages/Setup').then((m) => ({ default: m.Setup })));
+const JoinFamily = lazyPage(() => import('./pages/JoinFamily').then((m) => ({ default: m.JoinFamily })));
+const PairKiosk = lazyPage(() => import('./pages/PairKiosk').then((m) => ({ default: m.PairKiosk })));
+const SetupKiosk = lazyPage(() => import('./pages/SetupKiosk').then((m) => ({ default: m.SetupKiosk })));
+const ApproveKiosk = lazyPage(() => import('./pages/ApproveKiosk').then((m) => ({ default: m.ApproveKiosk })));
+const OAuthComplete = lazyPage(() => import('./pages/OAuthComplete').then((m) => ({ default: m.OAuthComplete })));
 
 function RouteFallback() {
   return (
     <div className="min-h-[40vh] flex items-center justify-center">
-      <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+      <div className="w-8 h-8 border-2 border-brand border-t-transparent rounded-full animate-spin" />
     </div>
   );
 }
 
+function PageTitle() {
+  const { pathname } = useLocation();
+  useEffect(() => { document.title = titleFor(pathname); }, [pathname]);
+  return null;
+}
+
 function QuerySync() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
+  const memberId = user?.memberId;
   const timezone = useTimezone();
   const { data: dashboard } = useQuery<DashboardPayload>(
     '/api/dashboard',
@@ -84,11 +101,30 @@ function QuerySync() {
         invalidateQueriesWithPrefix('/api/chore-templates');
         invalidateQueriesWithPrefix('/api/dashboard');
       }
-      if (msg.type === 'participation_updated') refreshParticipation();
+      if (msg.type === 'tasks_updated') {
+        invalidateQueriesWithPrefix('/api/tasks');
+        invalidateQueriesWithPrefix('/api/activity');
+      }
+      if (msg.type === 'chore_templates_updated') invalidateQueriesWithPrefix('/api/activity');
+      if (msg.type === 'sanders_cash_accounts' || msg.type === 'sanders_cash_transaction') {
+        invalidateQueriesWithPrefix('/api/sanders-cash/insights');
+        invalidateQueriesWithPrefix('/api/sanders-cash/transactions');
+      }
+      if (msg.type === 'cash_goals_updated') invalidateQueriesWithPrefix('/api/sanders-cash/goals');
+      if (msg.type === 'rewards_updated' || msg.type === 'redemptions_updated') invalidateQueriesWithPrefix('/api/rewards');
+      if (msg.type === 'participation_updated' || msg.type === 'family_updated') refreshParticipation();
+      if (msg.type === 'family_updated') {
+        for (const prefix of ['/api/tasks', '/api/countdowns', '/api/friends-and-family', '/api/rewards']) invalidateQueriesWithPrefix(prefix);
+      }
       if (msg.type === 'notes_updated') invalidateQueriesWithPrefix('/api/notes');
       if (msg.type === 'countdowns_updated') invalidateQueriesWithPrefix('/api/countdowns');
+      if (msg.type === 'permissions_updated' && (msg.payload as { memberId: string }).memberId === memberId) refreshUser();
+      if (msg.type === 'settings_updated') {
+        for (const prefix of ['/api/settings', '/api/config', '/api/weather', '/api/dashboard', '/api/calendar', '/api/chore-templates', '/api/tasks', '/api/activity', '/api/countdowns']) invalidateQueriesWithPrefix(prefix);
+        announceDisplayChange();
+      }
       if (msg.type === 'timers_updated') invalidateQueriesWithPrefix('/api/timers');
-    }, [])
+    }, [memberId, refreshUser])
   );
   return null;
 }
@@ -125,31 +161,23 @@ function GlobalMotionAlert() {
 }
 
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { user, loading, needsSetup } = useAuth();
-  const [showSpinner, setShowSpinner] = useState(false);
-
-  useEffect(() => {
-    if (!loading) {
-      setShowSpinner(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setShowSpinner(true), 300);
-    return () => window.clearTimeout(timer);
-  }, [loading]);
+  const { user, loading, needsSetup, unreachable } = useAuth();
+  const showSpinner = useDelayed(loading, 300);
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-bg flex items-center justify-center">
+      <div className="min-h-screen bg-canvas flex flex-col items-center justify-center gap-4 p-6 text-center">
         {showSpinner && (
-          <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+          <div className="w-8 h-8 border-2 border-brand border-t-transparent rounded-full animate-spin" />
         )}
+        {unreachable && <p role="status" className="text-ink-muted">Horizon is not answering yet. This screen will open by itself when it does.</p>}
       </div>
     );
   }
 
   if (user) return <>{children}</>;
   if (needsSetup) return <Navigate to="/setup" replace />;
-  return <Navigate to="/login" replace />;
+  return <Navigate to={wasWallScreen() ? '/kiosk/setup' : '/login'} replace />;
 }
 
 function RealtimeLayer({ children }: { children: ReactNode }) {
@@ -162,8 +190,12 @@ function RealtimeLayer({ children }: { children: ReactNode }) {
             <QuerySync />
             <GlobalMotionAlert />
             <Screensaver />
+            <TimerAlarm />
+            <KioskCare />
           </>}
           {children}
+          <ConfirmHost />
+          <Toaster />
         </WebSocketProvider>
       </IdleProvider>
     </TimezoneProvider>
@@ -175,6 +207,7 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <RealtimeLayer>
+          <PageTitle />
           <Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route path="/login" element={<Login />} />
@@ -188,23 +221,24 @@ export default function App() {
                 <Route path="/" element={null} />
                 <Route path="/calendar" element={null} />
                 <Route path="/smart" element={<SmartRoute />} />
-                <Route path="/cameras" element={<Cameras />} />
-                <Route path="/sanders-cash" element={<SandersCash />} />
-                <Route path="/sanders-cash/store" element={<RewardStore />} />
-                <Route path="/sanders-cash/:memberId" element={<SandersCashKid />} />
-                <Route path="/weather" element={<Weather />} />
-                <Route path="/homelab" element={<Homelab />} />
-                <Route path="/chores" element={<Chores />} />
-                <Route path="/tasks" element={<Tasks />} />
-                <Route path="/chores/manage" element={<ChoreManagement />} />
-                <Route path="/chores/activity" element={<Activity key="chores" kind="chore" />} />
-                <Route path="/tasks/activity" element={<Activity key="tasks" kind="task" />} />
+                <Route path="/cameras" element={<Allowed to="cameras.view"><Cameras /></Allowed>} />
+                <Route path="/sanders-cash" element={<Allowed to="sanders_cash.view"><SandersCash /></Allowed>} />
+                <Route path="/sanders-cash/store" element={<Allowed to="rewards.view"><RewardStore /></Allowed>} />
+                <Route path="/sanders-cash/:memberId" element={<Allowed to="sanders_cash.view"><SandersCashKid /></Allowed>} />
+                <Route path="/weather" element={<Allowed to="dashboard.view"><Weather /></Allowed>} />
+                <Route path="/homelab" element={<Allowed to="dashboard.view"><Homelab /></Allowed>} />
+                <Route path="/chores" element={<Allowed to="chores.view"><Chores /></Allowed>} />
+                <Route path="/tasks" element={<Allowed to="tasks.view"><Tasks /></Allowed>} />
+                <Route path="/chores/manage" element={<Allowed to="chores.manage"><ChoreManagement /></Allowed>} />
+                <Route path="/chores/activity" element={<Allowed to="chores.view"><Activity key="chores" kind="chore" /></Allowed>} />
+                <Route path="/tasks/activity" element={<Allowed to="tasks.view"><Activity key="tasks" kind="task" /></Allowed>} />
                 <Route path="/activity" element={<Navigate to="/chores/activity" replace />} />
-                <Route path="/notes" element={<Notes />} />
-                <Route path="/countdowns" element={<Countdowns />} />
-                <Route path="/music" element={<Music />} />
-                <Route path="/batch" element={<BatchProcesses />} />
-                <Route path="/settings" element={<Settings />} />
+                <Route path="/notes" element={<Allowed to="notes.view"><Notes /></Allowed>} />
+                <Route path="/countdowns" element={<Allowed to="countdowns.view"><Countdowns /></Allowed>} />
+                <Route path="/music" element={<Allowed to="music.view"><Music /></Allowed>} />
+                <Route path="/batch" element={<Allowed to="settings.view"><BatchProcesses /></Allowed>} />
+                <Route path="/settings" element={<Allowed to="settings.view"><Settings /></Allowed>} />
+                <Route path="*" element={<NotFound />} />
               </Route>
             </Routes>
           </Suspense>

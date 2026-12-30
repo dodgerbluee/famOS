@@ -1,7 +1,8 @@
+import { askConfirm } from '../../lib/confirm';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Dialog } from '../ui/Dialog';
-import { Choose } from './SmartSettings';
+import { Choose } from './Choose';
 import { canControl, type Area, type Entity, type Settings, type View } from './model';
 import {
   roomAtPoint,
@@ -533,8 +534,8 @@ export function SmartMarkers({
             <footer>
               {!!selected && (
                 <button
-                  onClick={() => {
-                    if (window.confirm('Remove this icon?')) void save(true);
+                  onClick={async () => {
+                    if (await askConfirm('Remove this icon?', 'Remove')) void save(true);
                   }}
                 >
                   Remove

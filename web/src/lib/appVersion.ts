@@ -30,7 +30,22 @@ export function clearReloadParameter() {
   window.history.replaceState(window.history.state, '', url);
 }
 
-export function recoverFromStaleAssets(entryURL: string) {
+/** Whether the server has a different build than the page that is open. */
+export async function newBuildAvailable() {
+  const open = document.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/"]')?.src;
+  if (!open) return false;
+  try {
+    const response = await fetch(new URL('/', open), { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return false;
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const latest = page.querySelector('script[type="module"][src^="/assets/"]')?.getAttribute('src');
+    return Boolean(latest) && new URL(latest!, response.url).href !== open;
+  } catch {
+    return false;
+  }
+}
+
+export function recoverFromStaleAssets() {
   const recoveryKey = 'horizon-asset-recovery';
   let checking = false;
 
@@ -43,14 +58,7 @@ export function recoverFromStaleAssets(entryURL: string) {
 
       // Only reload when the server actually has a different build. A
       // temporary network failure on the same build should show the fallback.
-      const response = await fetch(new URL('/', entryURL), {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!response.ok) return;
-      const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-      const script = doc.querySelector('script[type="module"][src^="/assets/"]')?.getAttribute('src');
-      if (!script || new URL(script, response.url).href === entryURL) return;
+      if (!(await newBuildAvailable())) return;
 
       sessionStorage.setItem(recoveryKey, String(Date.now()));
       reloadLatestApp();

@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { appVersion, GITHUB_REPO } from '../lib/appVersion';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { FriendsAndFamilyTab } from '../components/settings/FriendsAndFamilyTab';
 import { CashTab } from '../components/settings/CashTab';
+import { DisplayTab } from '../components/settings/DisplayTab';
 import { FamilyTab } from '../components/settings/FamilyTab';
 import { SourceManager } from '../components/calendar/SourceManager';
 import { IntegrationsTab } from '../components/settings/IntegrationsTab';
@@ -10,13 +12,14 @@ import { KiosksTab } from '../components/settings/KiosksTab';
 import { SsoTab } from '../components/settings/SsoTab';
 import { Select } from '../components/ui/Select';
 
-type Tab = 'family' | 'cash' | 'friends-family' | 'kiosks' | 'calendars' | 'integrations' | 'invites' | 'sso';
+type Tab = 'display' | 'family' | 'cash' | 'friends-family' | 'kiosks' | 'calendars' | 'integrations' | 'invites' | 'sso';
 
 export function Settings() {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
 
   const tabs: { id: Tab; label: string; permission: string }[] = [
     { id: 'family', label: 'Family', permission: 'settings.view' },
+    { id: 'display', label: 'Display', permission: 'settings.edit' },
     { id: 'cash', label: 'Cash', permission: 'settings.edit' },
     { id: 'friends-family', label: 'Friends & Family', permission: 'family.manage' },
     { id: 'kiosks', label: 'Kiosks', permission: 'family.manage' },
@@ -26,13 +29,15 @@ export function Settings() {
     { id: 'integrations', label: 'Integrations', permission: 'settings.edit' },
   ];
 
-  const visible = tabs.filter((t) => hasPermission(t.permission));
-  const [activeTab, setActiveTab] = useState<Tab>(visible[0]?.id ?? 'family');
+  const visible = tabs.filter((t) => hasPermission(t.permission) && (t.id !== 'sso' || user?.role === 'admin'));
+  const [params, setParams] = useSearchParams();
+  const activeTab = visible.find((tab) => tab.id === params.get('section'))?.id ?? visible[0].id;
+  const setActiveTab = (section: Tab) => setParams({ section }, { replace: true });
 
   return (
     <div className="space-y-4 p-[var(--page-gutter)]">
       <header className="horizon-page-header flex items-center justify-between pt-2">
-        <h1 className="text-2xl font-bold text-text-bright">Settings</h1>
+        <h1 className="text-2xl font-bold text-ink">Settings</h1>
       </header>
 
       <div className="grid gap-4 min-[1100px]:grid-cols-[220px_minmax(0,1fr)]">
@@ -55,6 +60,7 @@ export function Settings() {
 
         <div className="min-w-0">
           {activeTab === 'family' && <FamilyTab />}
+          {activeTab === 'display' && <DisplayTab />}
           {activeTab === 'cash' && <CashTab />}
           {activeTab === 'friends-family' && <FriendsAndFamilyTab />}
           {activeTab === 'kiosks' && <KiosksTab />}
@@ -64,6 +70,18 @@ export function Settings() {
           {activeTab === 'integrations' && <IntegrationsTab />}
         </div>
       </div>
+      <footer className="horizon-version">
+        <a href={appVersion.url} target="_blank" rel="noopener noreferrer" title={appVersion.description} className="horizon-build-link">
+          <img src="/favicon.svg" width="25" height="25" alt="" />
+          <span className="horizon-build-name">Horizon</span>
+          <code>{appVersion.label}</code>
+        </a>
+        <a href={GITHUB_REPO} target="_blank" rel="noopener noreferrer" title="Horizon on GitHub" aria-label="Horizon on GitHub" className="horizon-repo-link">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M15 22v-4a3.5 3.5 0 0 0-1-2.7c3.3-.4 6.7-1.6 6.7-7.3a5.7 5.7 0 0 0-1.5-4c.1-.4.7-1.8-.2-3.7 0 0-1.3-.4-4.2 1.5a14.6 14.6 0 0 0-7.6 0C4.3-.1 3 .3 3 .3 2.1 2.2 2.7 3.6 2.8 4a5.7 5.7 0 0 0-1.5 4c0 5.7 3.4 6.9 6.7 7.3A3.5 3.5 0 0 0 7 18v4m0-3c-3 .9-4-1.5-5-2" transform="translate(1 1) scale(.92)" />
+          </svg>
+        </a>
+      </footer>
     </div>
   );
 }

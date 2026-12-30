@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/config"
 	"github.com/sandershome/server/internal/db"
 )
@@ -77,7 +78,7 @@ func TestBriefingSurvivesClientCancelAndSharesGeneration(t *testing.T) {
 	h := NewAIHandler(svc.AI, svc.Weather, svc.Calendar, svc.Cash, time.UTC)
 
 	// Request whose context is already canceled — the old code died here.
-	reqCtx, cancel := context.WithCancel(context.Background())
+	reqCtx, cancel := context.WithCancel(auth.WithUser(context.Background(), &auth.UserInfo{Role: "parent"}))
 	cancel()
 	req := httptest.NewRequest(http.MethodGet, "/api/ai/briefing", nil).WithContext(reqCtx)
 	rec := httptest.NewRecorder()
@@ -96,6 +97,14 @@ func TestBriefingSurvivesClientCancelAndSharesGeneration(t *testing.T) {
 		t.Fatalf("provider calls = %d, want 1", got)
 	}
 
+	// Someone who may not see balances or the calendar does not get the summary of them.
+	kid := auth.WithUser(context.Background(), &auth.UserInfo{Role: "kid", Overrides: map[string]bool{"sanders_cash.view": false}})
+	rec = httptest.NewRecorder()
+	h.GetDailyBriefing(rec, httptest.NewRequest(http.MethodGet, "/api/ai/briefing", nil).WithContext(kid))
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "calm") {
+		t.Fatalf("briefing without permission: %d %s", rec.Code, rec.Body)
+	}
+
 	// Follow-up loads are served from cache — no additional provider calls.
 	var wg sync.WaitGroup
 	for i := 0; i < 4; i++ {
@@ -103,7 +112,10 @@ func TestBriefingSurvivesClientCancelAndSharesGeneration(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			rec := httptest.NewRecorder()
-			h.GetDailyBriefing(rec, httptest.NewRequest(http.MethodGet, "/api/ai/briefing", nil))
+			h.GetDailyBriefing(rec, httptest.NewRequest(http.MethodGet, "/api/ai/briefing", nil).WithContext(reqCtx))
+			if !strings.Contains(rec.Body.String(), "A calm day ahead.") {
+				t.Errorf("cached briefing: %s", rec.Body)
+			}
 			if rec.Code != http.StatusOK {
 				t.Errorf("cached briefing: got %d, want 200", rec.Code)
 			}

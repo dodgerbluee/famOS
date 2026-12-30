@@ -48,6 +48,7 @@ export function fieldFromTarget(target: EventTarget | null): EditableField | nul
 
 export function fieldKind(field: EditableField): FieldKind {
   if (field instanceof HTMLInputElement && (field.type === 'number' || field.type === 'tel')) return field.type;
+  if (field.inputMode === 'decimal') return 'number';
   return 'text';
 }
 
@@ -111,6 +112,7 @@ export function keyboardFrame(
   field: Pick<DOMRect, 'left' | 'width' | 'top' | 'bottom'>,
   keyboard: { width: number; height: number },
   viewport: { width: number; height: number },
+  dialog?: Pick<DOMRect, 'left' | 'right'>,
 ) {
   const gutter = 12;
   const gap = 8;
@@ -118,6 +120,11 @@ export function keyboardFrame(
   const width = Math.min(keyboard.width, available);
   let left = field.left + (field.width - width) / 2;
   left = clamp(left, gutter, gutter + available - width);
+  // Beside a dialog the keyboard hides none of its other fields and buttons.
+  if (dialog && dialog.right + gap + width <= viewport.width - gutter) {
+    const top = clamp(field.top - keyboard.height / 2, gutter, Math.max(gutter, viewport.height - gutter - keyboard.height));
+    return { left: Math.round(dialog.right + gap), top: Math.round(top), width: Math.round(width) };
+  }
   const below = field.bottom + gap;
   const above = field.top - gap - keyboard.height;
   const docked = viewport.height - gutter - keyboard.height;
