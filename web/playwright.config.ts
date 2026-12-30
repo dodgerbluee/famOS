@@ -24,6 +24,7 @@ export default defineConfig({
     url: `http://localhost:${port}/healthz`,
     timeout: 180_000,
     reuseExistingServer: false,
+    // The first start moves FRIGATE_URL into Settings.
     env: {
       PORT: String(port), DATABASE_PATH: `${folder}/data/test.db`, STATIC_DIR: './dist', SESSION_SECRET: 'browser-tests',
       FRONTEND_URL: `http://localhost:${port}`, TZ: 'UTC', OLLAMA_URL: 'http://127.0.0.1:1', FRIGATE_URL: 'http://127.0.0.1:1',

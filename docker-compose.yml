@@ -13,15 +13,16 @@ services:
       # set in Settings.
       - OLLAMA_URL=http://host.docker.internal:11434
       - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.1}
-      - FRIGATE_URL=${FRIGATE_URL:-}
-      - MQTT_BROKER=${MQTT_BROKER:-}
-      - MQTT_HOST=${MQTT_HOST:-}
-      - MQTT_PORT=${MQTT_PORT:-}
-      - MQTT_USERNAME=${MQTT_USERNAME:-}
-      - MQTT_PASSWORD=${MQTT_PASSWORD:-}
-      - MQTT_DISCOVERY_PREFIX=${MQTT_DISCOVERY_PREFIX:-}
-      - MQTT_BASE_TOPIC=${MQTT_BASE_TOPIC:-}
-      - MQTT_CLIENT_ID=${MQTT_CLIENT_ID:-}
+      # Frigate and MQTT are set in Settings > Integrations. These are read once,
+      # to move an older .env there; a new setup does not need them.
+      - FRIGATE_URL
+      - MQTT_BROKER
+      - MQTT_HOST
+      - MQTT_PORT
+      - MQTT_USERNAME
+      - MQTT_PASSWORD
+      - MQTT_BASE_TOPIC
+      - MQTT_CLIENT_ID
       # Music is configured per family in Settings > Integrations > Music, so
       # the only music variable left is the development-only origin opt-in.
       - MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS=${MUSIC_ASSISTANT_ALLOW_DEV_ORIGINS:-false}

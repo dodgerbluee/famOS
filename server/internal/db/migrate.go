@@ -1,10 +1,13 @@
 package db
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/url"
+	"os"
 	"strings"
 )
 
@@ -30,6 +33,7 @@ var migrations = []func(*DB) error{
 	func(d *DB) error {
 		return addColumns(d, []column{{"calendar_sources", "last_error", "TEXT NOT NULL DEFAULT ''"}})
 	},
+	moveCameraVariablesToSettings,
 }
 
 // Migrate brings the database to the current schema. An existing database is
@@ -282,6 +286,64 @@ func allowCustomChoreSchedules(d *DB) error {
 		`DROP TABLE chore_templates`,
 		`ALTER TABLE chore_templates_new RENAME TO chore_templates`,
 	)
+}
+
+// moveCameraVariablesToSettings keeps Frigate and MQTT working for a household
+// that set them with environment variables, which are not read after this. What
+// is already saved in Settings wins.
+func moveCameraVariablesToSettings(d *DB) error {
+	broker := func(address string) (host, port string) {
+		if address == "" {
+			return "", ""
+		}
+		if !strings.Contains(address, "://") {
+			address = "tcp://" + address
+		}
+		parsed, err := url.Parse(address)
+		if err != nil {
+			return "", ""
+		}
+		return parsed.Hostname(), parsed.Port()
+	}
+	env := func(key string) string { return strings.TrimSpace(os.Getenv(key)) }
+	// An early version saved the broker as one address.
+	savedHost, savedPort := broker(d.setting("mqtt_broker"))
+	envHost, envPort := broker(env("MQTT_BROKER"))
+
+	for key, value := range map[string]string{
+		"frigate_url":     env("FRIGATE_URL"),
+		"mqtt_host":       cmp.Or(savedHost, env("MQTT_HOST"), envHost),
+		"mqtt_port":       cmp.Or(savedPort, env("MQTT_PORT"), envPort),
+		"mqtt_username":   env("MQTT_USERNAME"),
+		"mqtt_password":   os.Getenv("MQTT_PASSWORD"),
+		"mqtt_base_topic": env("MQTT_BASE_TOPIC"),
+		"mqtt_client_id":  env("MQTT_CLIENT_ID"),
+	} {
+		if value == "" || d.setting(key) != "" {
+			continue
+		}
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		if _, err := d.Exec(`INSERT INTO app_settings (key, value) VALUES (?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, string(encoded)); err != nil {
+			return err
+		}
+		log.Printf("copied %s from the environment or an older setting to Settings", key)
+	}
+	return nil
+}
+
+func (d *DB) setting(key string) string {
+	var raw, value string
+	if err := d.QueryRow(`SELECT value FROM app_settings WHERE key = ?`, key).Scan(&raw); err != nil {
+		return ""
+	}
+	if err := json.Unmarshal([]byte(raw), &value); err != nil {
+		return raw
+	}
+	return value
 }
 
 type column struct{ table, name, definition string }

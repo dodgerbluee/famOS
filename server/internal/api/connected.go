@@ -5,13 +5,12 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/sandershome/server/internal/config"
 	"github.com/sandershome/server/internal/db"
 )
 
 // connectedServices says which pages have something behind them, so a menu can
 // leave out the rest. It gives no addresses.
-func connectedServices(database *db.DB, cfg *config.Config, familyID string, hasLocation bool) map[string]bool {
+func connectedServices(database *db.DB, familyID string, hasLocation bool) map[string]bool {
 	set := func(query string, args ...any) bool {
 		var found bool
 		return database.QueryRow(`SELECT EXISTS(`+query+`)`, args...).Scan(&found) == nil && found
@@ -19,7 +18,7 @@ func connectedServices(database *db.DB, cfg *config.Config, familyID string, has
 	const setting = `SELECT 1 FROM app_settings WHERE key IN (?, ?) AND TRIM(value, ' "') != ''`
 	return map[string]bool{
 		"weather": hasLocation,
-		"cameras": cfg.FrigateURL != "" || set(setting, "frigate_url", ""),
+		"cameras": set(setting, "frigate_url", ""),
 		"homelab": set(setting, "gatus_url", "seerr_url"),
 		"smart":   set(`SELECT 1 FROM smart_home WHERE family_id = ? AND base_url != ''`, familyID),
 		"music":   set(`SELECT 1 FROM music_servers WHERE family_id = ? AND enabled = 1`, familyID),
