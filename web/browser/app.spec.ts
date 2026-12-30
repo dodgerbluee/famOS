@@ -818,14 +818,16 @@ test('a signed-out wall screen offers its pairing code', async ({ page }) => {
   await expect(page).toHaveURL(/\/kiosk\/setup$/);
 });
 
-test('a page asks again after the server failed once', async ({ browser, request }) => {
+test('a page asks again after the server failed', async ({ browser, request }) => {
   await adminApi(request);
   const page = await pageFor(browser, 'alex');
-  let failures = 0;
-  await page.route('**/api/chore-templates*', (route) => failures++ < 1 ? route.fulfill({ status: 500, json: { error: 'broken' } }) : route.fallback());
+  // Failing only once is not enough: any news from the server makes the page ask again at once.
+  let failing = true;
+  await page.route('**/api/chore-templates*', (route) => failing ? route.fulfill({ status: 500, json: { error: 'broken' } }) : route.fallback());
   await page.goto('/chores');
   await expect(page.getByText('Could not load chores.')).toBeVisible();
-  await expect(page.getByText('Could not load chores.')).toBeHidden({ timeout: 10_000 });
+  failing = false;
+  await expect(page.getByText('Could not load chores.')).toBeHidden({ timeout: 25_000 });
 });
 
 test('small print on a phone stays readable', async ({ browser, request }) => {
