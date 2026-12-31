@@ -11,10 +11,11 @@ interface SelectProps {
   children: ReactNode;
   className?: string;
   disabled?: boolean;
+  id?: string;
   'aria-label'?: string;
 }
 
-export function Select({ value, onValueChange, children, className = '', disabled, 'aria-label': label }: SelectProps) {
+export function Select({ value, onValueChange, children, className = '', disabled, id, 'aria-label': label }: SelectProps) {
   const listId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -87,7 +88,7 @@ export function Select({ value, onValueChange, children, className = '', disable
 
   if (typeof HTMLElement !== 'undefined' && !HTMLElement.prototype.showPopover) {
     return (
-      <select aria-label={label} value={value} disabled={disabled} onChange={event => onValueChange(event.target.value)} className={`horizon-select ${className}`}>
+      <select id={id} aria-label={label} value={value} disabled={disabled} onChange={event => onValueChange(event.target.value)} className={`horizon-select ${className}`}>
         {children}
       </select>
     );
@@ -97,6 +98,7 @@ export function Select({ value, onValueChange, children, className = '', disable
     <>
       <button
         ref={trigger}
+        id={id}
         type="button"
         className={`horizon-select ${className}`}
         aria-label={label && `${label}: ${selected?.label ?? 'nothing chosen'}`}

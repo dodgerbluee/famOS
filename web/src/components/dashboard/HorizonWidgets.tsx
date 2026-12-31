@@ -109,7 +109,7 @@ export function HorizonWeather({ weather, needsLocation, canSetUp }: { weather: 
   const now = useNow(60_000);
   const { age, hours } = asOf(weather, now);
   if (!weather && needsLocation) {
-    return <div className="horizon-empty-state"><div><b>Weather is not set up</b><p>{canSetUp ? <Link to="/settings/integrations?service=weather" className="underline">Add your location in Settings › Integrations</Link> : 'A grown-up can add your location in Settings.'}</p></div></div>;
+    return <div className="horizon-empty-state"><div><b>Weather is not set up</b><p>{canSetUp ? <Link to="/integrations/weather" className="underline">Add your location in Settings › Integrations</Link> : 'A grown-up can add your location in Settings.'}</p></div></div>;
   }
   if (!weather || age > WEATHER_GONE) return <div className="horizon-empty-state"><div><b>Weather unavailable</b><p>Waiting for the next update.</p></div></div>;
   return (

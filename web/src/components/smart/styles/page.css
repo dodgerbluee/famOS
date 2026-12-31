@@ -4,7 +4,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px 3%;
+  padding: 16px var(--page-gutter);
   background: transparent;
   color: #faf7f4;
 }

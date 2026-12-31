@@ -234,7 +234,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`every section of Set
   await adminApi(request);
   const page = await pageFor(browser, 'alex', { colorScheme });
   const found: string[] = [];
-  for (const [path, group, least] of [['/settings', 'Settings sections', 10], ['/settings/integrations', 'Integrations', 9], ['/admin', 'Admin sections', 4]] as const) {
+  for (const [path, group, least] of [['/settings', 'Settings sections', 9], ['/integrations', 'Integrations', 9], ['/admin', 'Admin sections', 4]] as const) {
     await page.goto(path);
     const links = page.getByRole('navigation', { name: group }).getByRole('link');
     await expect(links.nth(least - 1)).toBeAttached();
@@ -320,14 +320,18 @@ test('display choices reach every open screen', async ({ browser, request }) => 
   await expect(clock).toHaveText(/[AP]M/);
   const page = await pageFor(browser, 'alex');
   await page.goto('/settings?section=display');
-  await page.getByRole('button', { name: 'Edit dates and units' }).click();
-  await choose(page, /^Clock/, '13:30');
+  const clocks = page.getByRole('group', { name: 'Clock' });
+  await clocks.getByRole('button', { name: '13:30' }).click();
+  await expect(clocks.getByRole('button', { name: '13:30' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByLabel('Currency symbol').fill('€');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Currency symbol')).toBeFocused();
+  await page.getByRole('group', { name: 'Temperature and units' }).getByRole('button', { name: '°C' }).click();
+  await expect.poll(async () => (await (await request.get('/api/config')).json()).units).toBe('metric');
   await expect(clock).toHaveText(/^\d\d:\d\d$/);
   await expect(other.locator('.fixed-horizon-cash')).toContainText('€');
   await expect(page.getByRole('heading', { name: 'Dates and units' })).toBeVisible();
-  expect((await request.put('/api/settings', { data: { display_clock: '', display_currency_symbol: '' } })).ok()).toBeTruthy();
+  expect((await request.put('/api/settings', { data: { display_clock: '', display_currency_symbol: '', display_units: '' } })).ok()).toBeTruthy();
   await expect(clock).toHaveText(/[AP]M/);
 });
 
@@ -366,7 +370,7 @@ test('forms in dialogs are accessible', async ({ browser, request }) => {
   const found: string[] = [];
   for (const [path, button] of [
     ['/calendar', /add event|new event/i], ['/chores', /add chore/i], ['/settings?section=calendars', /add calendar/i],
-    ['/settings/people', /^edit /i], ['/settings/people', /^add someone/i], ['/settings/integrations?service=frigate', /^(connect|edit) frigate/i], ['/settings/account', /change password/i], ['/admin/sign-in', /add provider/i], ['/tasks', /add task/i], ['/sanders-cash/store', /add reward/i], ['/countdowns', /countdown/i],
+    ['/settings/people', /^edit /i], ['/settings/people', /^add someone/i], ['/integrations/immich', /add album/i], ['/settings/account', /change password/i], ['/admin/sign-in', /add provider/i], ['/tasks', /add task/i], ['/sanders-cash/store', /add reward/i], ['/countdowns', /countdown/i],
   ] as const) {
     await page.goto(path);
     await page.getByRole('main').getByRole('button', { name: button }).first().click();
@@ -649,7 +653,6 @@ test('the weather location is found by name, and saving one service leaves the o
   const page = await pageFor(browser, 'alex');
   await page.route('**/api/weather/places?q=Springfield', (route) => route.fulfill({ json: [{ name: 'Springfield, Illinois', lat: 39.8, lon: -89.64 }] }));
   await page.goto('/settings?section=integrations&service=weather');
-  await page.getByRole('button', { name: /^(Connect|Edit) Weather$/ }).click();
   await page.getByLabel('Town or postal code').fill('Springfield');
   await request.put('/api/settings', { data: { gatus_url: 'http://status.test' } });
   await page.keyboard.press('Enter');
@@ -657,7 +660,8 @@ test('the weather location is found by name, and saving one service leaves the o
   await expect(page.getByLabel('Latitude')).toHaveValue('39.8');
   expect(await problems(page)).toEqual([]);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await expect(page.getByLabel('Latitude')).toHaveValue('39.8');
   const saved = await (await request.get('/api/settings')).json() as Record<string, string>;
   expect([saved.location_lat, saved.location_lon, saved.gatus_url]).toEqual(['39.8', '-89.64', 'http://status.test']);
   await request.put('/api/settings', { data: { gatus_url: '', location_lat: '', location_lon: '' } });

@@ -296,7 +296,7 @@ export function Notes() {
   }
 
   return (
-    <div className="flex h-full min-h-[24rem] flex-col gap-2 p-2 sm:px-[var(--page-gutter)]">
+    <div className="flex h-full min-h-[24rem] flex-col gap-2 px-[var(--page-gutter)] py-2">
       <h1 className="sr-only">Notes</h1>
       <div className="grid min-h-0 flex-1 gap-2 md:grid-cols-[clamp(10rem,18vw,14rem)_minmax(0,1fr)]">
         <aside className={`${editorOpen ? 'hidden md:flex' : 'flex'} min-h-0 flex-col rounded-control border border-border-subtle bg-panel p-2`}>
