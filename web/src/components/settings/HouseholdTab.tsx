@@ -1,6 +1,5 @@
 import { api } from '../../api/client';
 import { changeSetting, useSettings } from '../../hooks/useSettingsDraft';
-import { announceDisplayChange } from '../../lib/timezone';
 import { invalidateQueriesWithPrefix, useQuery } from '../../lib/query';
 import { IDLE } from '../../lib/screensaver';
 import { Segmented } from '../ui/Segmented';
@@ -20,11 +19,9 @@ const TIMEZONES = Intl.supportedValuesOf('timeZone');
 
 const words = (zone: string) => zone.replaceAll('_', ' ');
 
-/** Every screen draws dates, weather and money again. */
+/** The weather comes from the server in the chosen units. */
 async function changeDisplay(key: string, value: string) {
-  if (!await changeSetting(key, value)) return;
-  invalidateQueriesWithPrefix('/api/weather');
-  announceDisplayChange();
+  if (await changeSetting(key, value)) invalidateQueriesWithPrefix('/api/weather');
 }
 
 export function HouseholdTab() {

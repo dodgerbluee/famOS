@@ -23,7 +23,7 @@ import { NotFound } from './pages/NotFound';
 import { invalidateQueriesWithPrefix, setQueryData, useQuery } from './lib/query';
 import { seedDashboard } from './lib/dashboardSeed';
 import { seedDashboardCalendarEvents } from './lib/calendarQuery';
-import { announceDisplayChange, TimezoneProvider, useTimezone } from './lib/timezone';
+import { TimezoneProvider, useTimezone } from './lib/timezone';
 import { api, type AccountWithMember, type DashboardPayload, type MotionAlert } from './api/client';
 
 const Smart = lazyPage(() => import('./pages/Smart'));
@@ -126,7 +126,6 @@ function QuerySync() {
       if (msg.type === 'permissions_updated' && (msg.payload as { memberId: string }).memberId === memberId) refreshUser();
       if (msg.type === 'settings_updated') {
         for (const prefix of ['/api/settings', '/api/config', '/api/weather', '/api/dashboard', '/api/calendar', '/api/chore-templates', '/api/tasks', '/api/activity', '/api/countdowns']) invalidateQueriesWithPrefix(prefix);
-        announceDisplayChange();
       }
       if (msg.type === 'timers_updated') invalidateQueriesWithPrefix('/api/timers');
     }, [memberId, refreshUser])
