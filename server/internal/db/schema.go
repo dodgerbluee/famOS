@@ -282,6 +282,31 @@ CREATE TABLE IF NOT EXISTS immich_sources (
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+-- A photo someone at the screen reported as not belonging in the album.
+CREATE TABLE IF NOT EXISTS immich_photo_reports (
+	id TEXT PRIMARY KEY,
+	source_id TEXT NOT NULL REFERENCES immich_sources(id) ON DELETE CASCADE,
+	asset_id TEXT NOT NULL,
+	source_name TEXT NOT NULL DEFAULT '',
+	photo_created_at TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'ignored', 'removed')),
+	reported_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	resolved_at DATETIME
+);
+
+-- One pending report per source and photo.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_immich_photo_reports_pending
+	ON immich_photo_reports(source_id, asset_id) WHERE status = 'pending';
+
+-- Photos an adult removed from this app's screensaver album. The photo stays
+-- in Immich; only this app stops showing it.
+CREATE TABLE IF NOT EXISTS immich_photo_exclusions (
+	source_id TEXT NOT NULL REFERENCES immich_sources(id) ON DELETE CASCADE,
+	asset_id TEXT NOT NULL,
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	PRIMARY KEY (source_id, asset_id)
+);
+
 CREATE TABLE IF NOT EXISTS music_servers (
 	id TEXT PRIMARY KEY,
 	family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
