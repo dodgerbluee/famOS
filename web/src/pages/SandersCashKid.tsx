@@ -17,6 +17,7 @@ import { useCurrencyName } from '../hooks/useCurrencyName';
 import { formatMoney, signedMoney } from '../lib/money';
 import { ageOn } from '../lib/people';
 import { useQuery } from '../lib/query';
+import { useToday } from '../hooks/useNow';
 import { formatDate, getDateKey, useTimezone } from '../lib/timezone';
 
 type View = 'all' | 'earned' | 'spent' | 'photos';
@@ -26,6 +27,7 @@ export function SandersCashKid() {
   const { memberId } = useParams<{ memberId: string }>();
   const { hasPermission } = useAuth();
   const timezone = useTimezone();
+  const today = useToday();
   const currencyName = useCurrencyName();
   const canAct = useCanActFor()(memberId ?? '');
   const canAward = hasPermission('sanders_cash.award');
@@ -51,7 +53,6 @@ export function SandersCashKid() {
   }
 
   const { account, member, goals, insight } = kid;
-  const today = getDateKey(new Date(), timezone);
   const age = ageOn(member?.birthday, today);
   const transactions = history.data ?? [];
   const photos = transactions.flatMap((item) => getPhotos(item).map((url) => ({ url, reason: item.reason })));

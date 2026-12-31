@@ -51,7 +51,7 @@ export function Calendar() {
   const canEdit = hasPermission('calendar.edit');
   const [hiddenSources, setHiddenSources] = useState<string[]>([]);
   const [manualView, setManualView] = useState<ViewMode | null>(null);
-  const [currentDate, setCurrentDate] = useState(new Date());
+  const [currentDate, setCurrentDate] = useState(() => new Date());
   useWallRest(() => { setCurrentDate(new Date()); setManualView(null); });
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState('');

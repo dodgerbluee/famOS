@@ -11,6 +11,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useCurrencyName } from '../hooks/useCurrencyName';
 import { formatMoney } from '../lib/money';
 import { invalidateQueriesWithPrefix, updateQueryData, useQuery } from '../lib/query';
+import { useToday } from '../hooks/useNow';
 import { addDaysInTimezone, formatDate, fromDateKey, getDateKey, useTimezone } from '../lib/timezone';
 import { toast, toastError } from '../lib/toast';
 
@@ -20,7 +21,7 @@ export function Chores() {
   const { user, hasPermission } = useAuth();
   const timezone = useTimezone();
   const currencyName = useCurrencyName();
-  const today = getDateKey(new Date(), timezone);
+  const today = useToday();
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [hideDone, setHideDone] = useState(false);
   const [editing, setEditing] = useState<ChoreTemplate | 'new' | null>(null);

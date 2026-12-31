@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Select } from '../components/ui/Select';
 import { Dialog } from '../components/ui/Dialog';
 import { useActivity } from '../hooks/useActivity';
+import { useToday } from '../hooks/useNow';
 import { addDaysInTimezone, formatDate, getDateKey, todayInTimezone, useTimezone } from '../lib/timezone';
 
 type Kind = 'chore' | 'task';
@@ -21,7 +22,7 @@ export function Activity({ kind }: { kind: Kind }) {
   const [period, setPeriod] = useState(0);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(() => getDateKey(new Date(), timezone));
-  const today = getDateKey(new Date(), timezone);
+  const today = useToday();
   const { data = [], error } = useActivity(kind);
   const chores = kind === 'chore';
 

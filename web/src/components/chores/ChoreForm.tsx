@@ -1,5 +1,6 @@
 import { MoneyInput } from '../ui/MoneyInput';
 import { useState } from 'react';
+import { useToday } from '../../hooks/useNow';
 import { addDaysInTimezone, formatDate, fromDateKey, getDateKey, useTimezone } from '../../lib/timezone';
 import { api, type ChoreTemplate, type FamilyMember } from '../../api/client';
 import { parseMoney } from '../../lib/money';
@@ -30,7 +31,7 @@ export function ChoreForm({
   const [recurrence, setRecurrence] = useState(editingTemplate?.recurrence || 'daily');
   const [weekdays, setWeekdays] = useState(editingTemplate?.weekdays || EVERY_DAY);
   const timezone = useTimezone();
-  const today = getDateKey(new Date(), timezone);
+  const today = useToday();
   // Seven days from today, so each weekday has its next date.
   const nextDays = Array.from({ length: 7 }, (_, days) => getDateKey(addDaysInTimezone(fromDateKey(today, timezone), days, timezone), timezone));
   const [firstDay, setFirstDay] = useState(editingTemplate ? '' : today);

@@ -10,6 +10,7 @@ import { EmptyState, LoadError, LoadingRows } from '../components/ui/States';
 import { useAuth } from '../contexts/AuthContext';
 import { invalidateQueriesWithPrefix, updateQueryData, useQuery } from '../lib/query';
 import { compareTasks, taskDateKey, taskGroup, type TaskGroup } from '../lib/taskDates';
+import { useToday } from '../hooks/useNow';
 import { addDaysInTimezone, formatDate, fromDateKey, getDateKey, useTimezone } from '../lib/timezone';
 import { toast, toastError } from '../lib/toast';
 
@@ -24,7 +25,7 @@ const GROUPS: { id: Exclude<TaskGroup, 'done'>; title: string }[] = [
 export function Tasks() {
   const { user, hasPermission } = useAuth();
   const timezone = useTimezone();
-  const today = getDateKey(new Date(), timezone);
+  const today = useToday();
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState<VikunjaTaskSimple | null>(null);
   const [adding, setAdding] = useState(false);
