@@ -322,7 +322,7 @@ test('display choices reach every open screen', async ({ browser, request }) => 
   await page.getByRole('button', { name: 'Edit dates and units' }).click();
   await choose(page, /^Clock/, '13:30');
   await page.getByLabel('Currency symbol').fill('€');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(clock).toHaveText(/^\d\d:\d\d$/);
   await expect(other.locator('.fixed-horizon-cash')).toContainText('€');
   await expect(page.getByRole('heading', { name: 'Dates and units' })).toBeVisible();
@@ -365,7 +365,7 @@ test('forms in dialogs are accessible', async ({ browser, request }) => {
   const found: string[] = [];
   for (const [path, button] of [
     ['/calendar', /add event|new event/i], ['/chores', /add chore/i], ['/settings?section=calendars', /add calendar/i],
-    ['/settings/people', /^edit /i], ['/settings/people', /^add someone/i], ['/settings/integrations', /^connect frigate/i], ['/settings/account', /change password/i], ['/admin/sign-in', /add provider/i], ['/tasks', /add task/i], ['/sanders-cash/store', /add reward/i], ['/countdowns', /countdown/i],
+    ['/settings/people', /^edit /i], ['/settings/people', /^add someone/i], ['/settings/integrations', /^(connect|edit) frigate/i], ['/settings/account', /change password/i], ['/admin/sign-in', /add provider/i], ['/tasks', /add task/i], ['/sanders-cash/store', /add reward/i], ['/countdowns', /countdown/i],
   ] as const) {
     await page.goto(path);
     await page.getByRole('main').getByRole('button', { name: button }).first().click();
@@ -697,7 +697,7 @@ test('a chore can be meant for some days of the week', async ({ browser, request
   await page.getByLabel('Title').fill('Practise piano');
   for (const day of ['Sun', 'Sat']) await page.getByRole('button', { name: day, exact: true }).click();
   expect(await problems(page)).toEqual([]);
-  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('button', { name: 'Add chore', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const history = await (await request.get('/api/chore-templates/history')).json() as { chores: { id: string; title: string; weekdays?: string; scheduleLabel?: string }[] };
   const chore = history.chores.find((one) => one.title === 'Practise piano');
@@ -867,6 +867,7 @@ test('an event over several days shows both ends, and Enter saves a change', asy
   await dialog.getByRole('button', { name: 'Edit' }).click();
   await dialog.getByLabel('Title').fill('Wrong');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
   await dialog.getByRole('button', { name: 'Edit' }).click();
   await expect(dialog.getByLabel('Title')).toHaveValue('Ski trip');
   await dialog.getByLabel('Title').fill('Snow trip');
@@ -954,7 +955,7 @@ test('a countdown that cannot be saved says so, and its day says Today', async (
   await form.getByLabel('Date').press('Enter');
   await expect(form.getByRole('alert')).toBeVisible();
   await page.unroute('**/api/countdowns');
-  await form.getByRole('button', { name: 'Create countdown' }).click();
+  await form.getByRole('button', { name: 'Add countdown' }).click();
   await expect(form).toBeHidden();
   await expect(page.getByTitle(/Science fair/).first()).toContainText('Today');
 });

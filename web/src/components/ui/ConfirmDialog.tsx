@@ -22,7 +22,7 @@ export function ConfirmDialog({ title, message, action, keep = 'Cancel', danger 
     <Dialog size="small" title={title} description={message} busy={busy} onClose={onClose}>
       {error && <p role="alert" className="hz-form-error">{error}</p>}
       <div className="hz-dialog-actions">
-        <button type="button" className="hz-button" disabled={busy} onClick={onClose}>{keep}</button>
+        <button type="button" data-keep className="hz-button" disabled={busy} onClick={onClose}>{keep}</button>
         <button type="button" className={`hz-button ${danger ? 'hz-button--danger' : 'hz-button--primary'}`} disabled={busy} onClick={confirm}>{busy ? 'Working…' : action}</button>
       </div>
     </Dialog>

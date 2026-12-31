@@ -243,6 +243,7 @@
 .fixed-horizon-cash b { min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .fixed-horizon-cash strong { color: var(--color-positive); font-size: 0.82rem; }
 .fixed-horizon-empty-copy { padding: 1rem 0; color: var(--color-ink-faint); font-size: 0.76rem; }
+.fixed-horizon-timer-stream .dashboard-eyebrow { letter-spacing: 0.02em; }
 .fixed-horizon-timer-stream .horizon-timers { position: relative; }
 .fixed-horizon-timer-stream .horizon-timer-actions { top: -2.9rem; right: 0; }
 .fixed-horizon-timer-stream .horizon-timer { padding: 0.45rem 0.5rem; border-radius: 0.78rem; }
