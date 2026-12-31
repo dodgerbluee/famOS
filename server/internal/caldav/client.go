@@ -191,7 +191,7 @@ func (c *CalDAVClient) CreateCalDAVEvent(ctx context.Context, endpoint, username
 		return ParsedEvent{}, err
 	}
 
-	if _, err := client.PutCalendarObject(ctx, objectPath, calendar); err != nil {
+	if _, err := client.PutCalendarObject(ctx, objectPath, calendar, nil); err != nil {
 		return ParsedEvent{}, fmt.Errorf("create caldav event: %w", err)
 	}
 
