@@ -46,6 +46,8 @@ export function AccountMenu() {
 
   if (!user) return null;
   const close = () => setOpenAt(null);
+  // A wall screen has no username.
+  const name = user.username || user.name;
   const signOut = () => {
     close();
     logout().catch((error) => toastError(error, 'Could not sign out. Check the connection and try again.'));
@@ -54,17 +56,16 @@ export function AccountMenu() {
   return (
     <div ref={ref} className="relative flex min-w-0 items-center">
       <button type="button" onClick={() => setOpenAt(open ? null : pathname)} aria-expanded={open} className="flex min-h-11 min-w-0 items-center gap-2 rounded-control px-2 py-1.5 transition-colors hover:bg-panel-hover">
-        <ProfileAvatar key={photo || user.memberId} name={user.name} photo={photo} />
-        <span className="sr-only">Account menu for {user.name}</span>
-        <span aria-hidden="true" className="hidden max-w-32 truncate text-sm font-medium text-ink xs:inline sm:max-w-52">{user.name}</span>
+        <ProfileAvatar key={photo || user.memberId} name={name} photo={photo} />
+        <span className="sr-only">Account menu for {name}</span>
+        <span aria-hidden="true" className="hidden max-w-32 truncate text-sm font-medium text-ink xs:inline sm:max-w-52">{name}</span>
         {isKiosk && <span className="hidden rounded-md bg-panel-hover px-1.5 py-0.5 text-2xs text-ink-muted sm:inline">Wall screen</span>}
         <svg aria-hidden="true" className={`h-4 w-4 shrink-0 text-ink-muted transition-transform ${open ? 'rotate-180' : ''}`} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m5 7.5 5 5 5-5" /></svg>
       </button>
       {open && (
         <div className="absolute right-0 top-full z-50 mt-2 max-h-[80dvh] w-60 overflow-y-auto rounded-dialog border border-border bg-panel-raised py-1.5 shadow-2xl">
           <div className="border-b border-border-subtle px-4 pb-2.5 pt-1.5">
-            <p className="font-semibold text-ink [overflow-wrap:anywhere]">{user.name}</p>
-            {user.username && <p className="text-sm text-ink-muted [overflow-wrap:anywhere]">{user.username}</p>}
+            <p className="font-semibold text-ink [overflow-wrap:anywhere]">{name}</p>
           </div>
           <button type="button" className={ITEM} onClick={() => chooseTheme(shown === 'dark' ? 'light' : 'dark')}>
             <Icon>{shown === 'dark' ? <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></> : <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" />}</Icon>
