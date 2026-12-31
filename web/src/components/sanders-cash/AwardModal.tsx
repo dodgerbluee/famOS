@@ -112,7 +112,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
             type="button"
             onClick={() => setDirection('subtract')}
             className={`flex-1 py-3 rounded-xl font-semibold min-h-[48px] transition-colors ${
-              direction === 'subtract' ? 'bg-negative text-white' : 'bg-panel-raised text-ink-muted'
+              direction === 'subtract' ? 'bg-negative text-canvas' : 'bg-panel-raised text-ink-muted'
             }`}
           >
             − Subtract
@@ -136,7 +136,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
                   }`}
                 >
                   <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-canvas"
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-[#0b1522]"
                     style={{ backgroundColor: account.memberColor }}
                   >
                     {account.memberName[0]}
@@ -298,7 +298,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
           onClick={handleSubmit}
           disabled={submitting || effectiveAmount <= 0 || !selectedKid || !effectiveReason}
           className={`w-full font-bold py-4 rounded-xl text-lg min-h-[56px] active:scale-95 transition-transform disabled:opacity-50 ${
-            direction === 'subtract' ? 'bg-negative text-white' : 'bg-positive text-canvas'
+            direction === 'subtract' ? 'bg-negative text-canvas' : 'bg-positive text-canvas'
           }`}
         >
           {submitting

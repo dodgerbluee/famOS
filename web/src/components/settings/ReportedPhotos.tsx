@@ -9,6 +9,7 @@ import {
   reportResolvedFrom,
   type PendingPhotoReport,
 } from '../../lib/photoReports';
+import { LoadError, LoadingRows } from '../ui/States';
 import { toast, toastError } from '../../lib/toast';
 import { formatDate, useTimezone } from '../../lib/timezone';
 
@@ -20,21 +21,22 @@ export function ReportedPhotos() {
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const timezone = useTimezone();
 
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
     api.get<PendingPhotoReport[]>(photoReportsPath)
       .then((list) => {
-        if (current) setReports(list);
+        if (current) { setReports(list); setLoadFailed(false); }
       })
       .catch(() => {
         if (current) setLoadFailed(true);
       });
     return () => { current = false; };
-  }, []);
+  }, [attempt]);
 
-  const resolve = async (report: PendingPhotoReport, path: string, confirmText: string, confirmAction: string) => {
+  const resolve = async (report: PendingPhotoReport, path: string, ask = false) => {
     if (busyId) return;
-    if (confirmText && !(await askConfirm(confirmText, confirmAction))) return;
+    if (ask && !(await askConfirm(`Remove this photo from ${reportAlbumLabel(report)}?`, 'Remove from album', { message: 'It stays in the Immich library.' }))) return;
     setBusyId(report.id);
     try {
       await api.post(path, {});
@@ -52,18 +54,13 @@ export function ReportedPhotos() {
     }
   };
 
-  if (loadFailed) return <p className="text-ink-muted text-sm">Could not load the reported photos.</p>;
-  if (!reports) return <p className="text-ink-muted text-sm">Loading…</p>;
+  if (loadFailed) return <LoadError what="the reported photos" onRetry={() => setAttempt(attempt + 1)} />;
+  if (!reports) return <LoadingRows label="Loading reported photos" />;
 
   return (
     <div className="space-y-4">
-      <p className="text-ink-muted text-sm">
-        Photos reported from the screensaver. Ignore one to keep it in the album; remove it to take
-        it out of the album in Immich. The photo stays in the Immich library either way.
-      </p>
-
       {reports.length === 0 && (
-        <p className="text-ink-muted text-sm text-center py-4">No reported photos</p>
+        <p className="py-3 text-ink-muted">No reported photos.</p>
       )}
 
       {reports.map((report) => (
@@ -98,21 +95,16 @@ export function ReportedPhotos() {
               <button
                 type="button"
                 disabled={busyId !== null}
-                onClick={() => void resolve(report, reportIgnorePath(report.id), '', '')}
-                className="border border-panel-raised text-ink-muted hover:text-ink text-xs font-medium px-3 py-1.5 rounded-lg min-h-[36px] disabled:opacity-50"
+                onClick={() => void resolve(report, reportIgnorePath(report.id))}
+                className="hz-button"
               >
                 Ignore
               </button>
               <button
                 type="button"
                 disabled={busyId !== null}
-                onClick={() => void resolve(
-                  report,
-                  reportRemovePath(report.id),
-                  `Remove this photo from ${reportAlbumLabel(report)}? It stays in the Immich library.`,
-                  'Remove',
-                )}
-                className="bg-negative/10 text-negative text-xs font-medium px-3 py-1.5 rounded-lg min-h-[36px] disabled:opacity-50"
+                onClick={() => void resolve(report, reportRemovePath(report.id), true)}
+                className="hz-button hz-button--ghost text-negative"
               >
                 Remove from album
               </button>

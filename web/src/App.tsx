@@ -5,10 +5,11 @@ import { useSmartAccess } from './components/smart/useSmartAccess';
 import { refreshParticipation } from './lib/participation';
 import { lazyPage } from './lib/lazyPage';
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { WebSocketProvider, useWebSocket } from './contexts/WebSocketContext';
 import { IdleProvider } from './contexts/IdleContext';
+import { LeaveGuard } from './components/layout/LeaveGuard';
 import { Shell } from './components/layout/Shell';
 import { Login } from './pages/Login';
 import { MotionAlertTray } from './components/cameras/MotionAlert';
@@ -41,7 +42,7 @@ const RewardStore = lazyPage(() => import('./pages/RewardStore').then((m) => ({ 
 const Settings = lazyPage(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 const Homelab = lazyPage(() => import('./pages/Homelab').then((m) => ({ default: m.Homelab })));
 const Weather = lazyPage(() => import('./pages/Weather').then((m) => ({ default: m.Weather })));
-const BatchProcesses = lazyPage(() => import('./pages/BatchProcesses').then((m) => ({ default: m.BatchProcesses })));
+const Admin = lazyPage(() => import('./pages/Admin').then((m) => ({ default: m.Admin })));
 const Chores = lazyPage(() => import('./pages/Chores').then((m) => ({ default: m.Chores })));
 const ChoreManagement = lazyPage(() => import('./pages/ChoreManagement').then(m => ({ default: m.ChoreManagement })));
 const Tasks = lazyPage(() => import('./pages/Tasks').then((m) => ({ default: m.Tasks })));
@@ -202,12 +203,25 @@ function RealtimeLayer({ children }: { children: ReactNode }) {
   );
 }
 
+// Pages are matched by Routes below. This kind of router is what can ask before leaving one.
+const router = createBrowserRouter([{ path: '*', element: <Pages /> }]);
+
 export default function App() {
+  return <RouterProvider router={router} />;
+}
+
+/** The history of jobs moved into Admin. A parent finds the briefing next to its AI provider. */
+function OldJobsPage() {
+  const { user } = useAuth();
+  return <Navigate to={user?.role === 'admin' ? '/admin/jobs' : '/settings/integrations'} replace />;
+}
+
+function Pages() {
   return (
-    <BrowserRouter>
       <AuthProvider>
         <RealtimeLayer>
           <PageTitle />
+          <LeaveGuard />
           <Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route path="/login" element={<Login />} />
@@ -236,14 +250,14 @@ export default function App() {
                 <Route path="/notes" element={<Allowed to="notes.view"><Notes /></Allowed>} />
                 <Route path="/countdowns" element={<Allowed to="countdowns.view"><Countdowns /></Allowed>} />
                 <Route path="/music" element={<Allowed to="music.view"><Music /></Allowed>} />
-                <Route path="/batch" element={<Allowed to="settings.view"><BatchProcesses /></Allowed>} />
-                <Route path="/settings" element={<Allowed to="settings.view"><Settings /></Allowed>} />
+                <Route path="/batch" element={<Allowed to="settings.view"><OldJobsPage /></Allowed>} />
+                <Route path="/settings/:tab?" element={<Allowed to="settings.view"><Settings /></Allowed>} />
+                <Route path="/admin/:tab?" element={<Admin />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
             </Routes>
           </Suspense>
         </RealtimeLayer>
       </AuthProvider>
-    </BrowserRouter>
   );
 }

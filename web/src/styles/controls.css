@@ -11,19 +11,19 @@
 }
 
 .weather-forecast {
-  background: linear-gradient(145deg, #101e30, #0b1624);
+  background: linear-gradient(145deg, var(--color-panel), color-mix(in srgb, var(--color-panel) 55%, var(--color-canvas)));
 }
-.weather-forecast-icon { color: #b5c5d7; }
+.weather-forecast-icon { color: var(--color-ink-muted); }
 .weather-forecast-icon .horizon-icon { width: 1.375rem; height: 1.375rem; }
 .weather-forecast-icon [data-icon="sun"],
-.weather-forecast-icon [data-icon="partlyCloudy"] { color: #f3ce8b; }
-.weather-forecast-icon [data-icon="rain"] { color: #83caef; }
-.weather-forecast-icon [data-icon="storm"] { color: #c8b1fa; }
-.weather-forecast-icon [data-icon="snow"] { color: #d9eafd; }
-.weather-forecast-low { color: #afc6df; }
-.weather-forecast-high { color: #f4cb9c; }
-.weather-forecast-precip { color: #86d2f4; }
-.weather-forecast-track { background-color: #26374c; }
+.weather-forecast-icon [data-icon="partlyCloudy"] { color: var(--color-warning); }
+.weather-forecast-icon [data-icon="rain"] { color: var(--color-info); }
+.weather-forecast-icon [data-icon="storm"] { color: var(--color-brand-soft); }
+.weather-forecast-icon [data-icon="snow"] { color: var(--color-ink); }
+.weather-forecast-low { color: var(--color-ink-muted); }
+.weather-forecast-high { color: var(--color-accent-peach); }
+.weather-forecast-precip { color: var(--color-info); }
+.weather-forecast-track { background-color: var(--color-panel-hover); }
 .weather-forecast-range { background: linear-gradient(90deg, #74a9d3, #a59ad3, #e7b982); }
 
 .horizon-select {
@@ -69,7 +69,7 @@
 .horizon-range:disabled { opacity: 0.55; }
 
 .horizon-dialog {
-  width: min(34rem, calc(100% - 1.5rem));
+  width: min(42.5rem, calc(100% - 1.5rem));
   max-height: calc(100dvh - 2rem);
   margin: auto;
   overflow: auto;
@@ -79,6 +79,8 @@
   color: var(--color-ink);
   box-shadow: 0 1.2rem 4rem rgb(0 0 0 / 0.5);
 }
+.horizon-dialog[data-size='small'] { width: min(26.25rem, calc(100% - 1.5rem)); }
+.horizon-dialog[data-size='wide'] { width: min(60rem, calc(100% - 1.5rem)); }
 .horizon-dialog::backdrop { background: rgb(2 8 16 / 0.8); }
 .horizon-dialog-content { padding: clamp(0.85rem, 2vw, 1.35rem); }
 

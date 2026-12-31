@@ -1,3 +1,4 @@
+import { applyTheme } from '../lib/theme';
 import { rememberWallScreen } from '../lib/wallScreen';
 import { createContext, useContext, useEffect, useRef, useState, useCallback, type ReactNode } from 'react';
 import { api, ApiError, setUnauthorizedHandler } from '../api/client';
@@ -47,6 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (next) {
       setNeedsSetup(false);
       rememberWallScreen(next.role === 'kiosk');
+      applyTheme();
     }
   }, []);
 

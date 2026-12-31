@@ -95,6 +95,8 @@ export interface FamilyMember {
   cashEnabled?: boolean;
   choresEnabled?: boolean;
   username?: string;
+  email?: string;
+  disabled?: boolean;
   createdAt: string;
 }
 

@@ -8,11 +8,11 @@ import { addDaysInTimezone, formatDate, getDateKey, todayInTimezone, useTimezone
 type Kind = 'chore' | 'task';
 
 function statusClass(total: number, completed: number, today: boolean) {
-  if (total === 0) return 'text-ink-muted bg-white/[0.045] border-white/[0.035]';
-  if (completed >= total) return 'text-canvas bg-emerald-500 border-emerald-300/40';
-  if (completed > 0) return 'text-canvas bg-amber-400 border-amber-200/40';
-  if (today) return 'text-ink bg-white/[0.12] border-brand-soft/70';
-  return 'text-canvas bg-rose-500 border-rose-300/40';
+  if (total === 0) return 'text-ink-muted bg-panel-hover/60 border-border-subtle';
+  if (completed >= total) return 'text-[#07180f] bg-emerald-500 border-emerald-300/40';
+  if (completed > 0) return 'text-[#07180f] bg-amber-400 border-amber-200/40';
+  if (today) return 'text-ink bg-panel-hover border-brand-soft/70';
+  return 'text-[#07180f] bg-rose-500 border-rose-300/40';
 }
 
 export function Activity({ kind }: { kind: Kind }) {
@@ -86,7 +86,7 @@ export function Activity({ kind }: { kind: Kind }) {
           <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm bg-emerald-500" />All done</span>
           <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm bg-amber-400" />Some</span>
           <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm bg-rose-500" />Missed</span>
-          <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm border border-brand-soft/70 bg-white/[0.12]" />Today, not started</span>
+          <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm border border-brand-soft/70 bg-panel-hover" />Today, not started</span>
         </div>
       </section>
 

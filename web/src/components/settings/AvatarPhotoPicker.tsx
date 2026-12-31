@@ -209,7 +209,7 @@ function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading, erro
   };
 
   return (
-    <Dialog title="Adjust photo" onClose={() => { if (!uploading) onClose(); }}>
+    <Dialog title="Adjust photo" busy={uploading} onClose={onClose}>
       <div className="space-y-4">
         <div
           ref={containerRef}
@@ -262,18 +262,9 @@ function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading, erro
         </div>
 
         {error && <p role="alert" className="text-sm text-negative">{error}</p>}
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={uploading}
-            className="flex-1 bg-positive text-canvas font-bold py-3 rounded-xl min-h-[48px] disabled:opacity-50"
-          >
-            {uploading ? 'Uploading...' : 'Save Avatar'}
-          </button>
-          <button type="button" onClick={onClose} disabled={uploading} className="px-4 py-3 rounded-xl text-ink-muted font-medium min-h-[48px]">
-            Cancel
-          </button>
+        <div className="hz-dialog-actions">
+          <button type="button" onClick={onClose} disabled={uploading} className="hz-button">Cancel</button>
+          <button type="button" onClick={handleSave} disabled={uploading} className="hz-button hz-button--primary">{uploading ? 'Uploading…' : 'Use photo'}</button>
         </div>
       </div>
     </Dialog>

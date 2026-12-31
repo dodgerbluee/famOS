@@ -1,0 +1,128 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { api, type OAuthProvidersResponse } from '../../api/client';
+import { useAuth } from '../../contexts/AuthContext';
+import { useAccount, type Account } from '../../hooks/useAccount';
+import { refreshFamily } from '../../lib/family';
+import { useQuery } from '../../lib/query';
+import { formatDate, useTimezone } from '../../lib/timezone';
+import { toast, toastError } from '../../lib/toast';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { ColorChoice } from '../ui/ColorChoice';
+import { FormDialog } from '../ui/FormDialog';
+import { Badge, Section, SettingRow } from '../ui/SettingRow';
+import { LoadError, LoadingRows } from '../ui/States';
+import { PhotoField } from './MemberDialog';
+
+export function AccountTab() {
+  const timezone = useTimezone();
+  const { data: account, error, refetch } = useAccount();
+  const { data: sso } = useQuery<OAuthProvidersResponse>('/api/auth/oauth/providers', () => api.get('/api/auth/oauth/providers'));
+  const [params, setParams] = useSearchParams();
+  const [open, setOpen] = useState<'profile' | 'username' | 'password' | 'disconnect' | 'devices' | null>(null);
+  const close = () => { setOpen(null); refetch(); };
+
+  // Single sign-on comes back here after connecting.
+  const connected = params.get('connected');
+  const problem = params.get('error');
+  useEffect(() => {
+    if (!connected && !problem) return;
+    if (problem) toastError(new Error(problem), 'Could not connect it.');
+    else toast('Connected. You can now sign in with it.', 'success');
+    setParams({}, { replace: true });
+  }, [connected, problem, setParams]);
+
+  if (!account) return error ? <LoadError what="your account" onRetry={refetch} /> : <LoadingRows label="Loading your account" />;
+  const providers = sso?.providers ?? [];
+  return (
+    <>
+      <Section title="Account">
+        <div className="hz-rows">
+          <SettingRow title="Profile" about={[account.name, account.email].filter(Boolean).join(' · ')}>
+            <button type="button" className="hz-button" aria-label="Edit profile" onClick={() => setOpen('profile')}>Edit</button>
+          </SettingRow>
+          <SettingRow title="Username" about={account.username || 'Not set'}>
+            <button type="button" className="hz-button" aria-label="Change username" onClick={() => setOpen('username')}>Change</button>
+          </SettingRow>
+          <SettingRow title="Password" about={account.hasPassword ? 'Changing it signs your other devices out.' : 'Not set. You sign in with single sign-on.'}>
+            <button type="button" className="hz-button" aria-label={account.hasPassword ? 'Change password' : 'Set a password'} onClick={() => setOpen('password')}>{account.hasPassword ? 'Change' : 'Set'}</button>
+          </SettingRow>
+          {account.provider ? (
+            <SettingRow title={account.providerName} badge={<Badge status="on">Connected</Badge>} about="You can sign in with it.">
+              <button type="button" className="hz-button" aria-label={`Disconnect ${account.providerName}`} disabled={!account.hasPassword} title={account.hasPassword ? undefined : 'Set a password first'} onClick={() => setOpen('disconnect')}>Disconnect</button>
+            </SettingRow>
+          ) : providers.map((provider) => (
+            <SettingRow key={provider.name} title={provider.displayName} badge={<Badge status="off">Not connected</Badge>} about="Connect it to sign in without a password.">
+              <a className="hz-button" aria-label={`Connect ${provider.displayName}`} href={`${import.meta.env.VITE_API_URL || ''}/api/auth/oauth/login?provider=${encodeURIComponent(provider.name)}&connect=1`}>Connect</a>
+            </SettingRow>
+          ))}
+        </div>
+      </Section>
+      <Section title="Devices">
+        <div className="hz-rows">
+          <SettingRow title="This device" about={`Signed in until ${formatDate(new Date(account.signedInUntil), timezone, { month: 'long', day: 'numeric', year: 'numeric' })}, and longer each time you use it.`} />
+          <SettingRow title="Other devices" about={account.otherDevices ? `Signed in on ${account.otherDevices} other ${account.otherDevices === 1 ? 'device or browser' : 'devices or browsers'}.` : 'You are not signed in anywhere else.'}>
+            {account.otherDevices > 0 && <button type="button" className="hz-button" onClick={() => setOpen('devices')}>Sign out others</button>}
+          </SettingRow>
+        </div>
+      </Section>
+      {open === 'profile' && <ProfileDialog account={account} onClose={close} />}
+      {(open === 'username' || open === 'password') && <CredentialDialog what={open} account={account} onClose={close} />}
+      {open === 'disconnect' && <DisconnectDialog account={account} onClose={close} />}
+      {open === 'devices' && <ConfirmDialog title="Sign out your other devices?" message="Everywhere else you will have to sign in again. This device stays signed in." action="Sign out others" onConfirm={() => api.post('/api/account/sign-out-others', {})} onClose={close} />}
+    </>
+  );
+}
+
+function ProfileDialog({ account, onClose }: { account: Account; onClose: () => void }) {
+  const { user, refreshUser } = useAuth();
+  const [form, setForm] = useState({ name: account.name, email: account.email, color: account.color, avatarUrl: account.avatarUrl });
+  const set = (change: Partial<typeof form>) => setForm({ ...form, ...change });
+  const save = async () => {
+    await api.put(`/api/family/${user!.memberId}`, { ...form, name: form.name.trim(), email: form.email.trim() });
+    refreshFamily();
+    refreshUser();
+  };
+  return (
+    <FormDialog title="Edit profile" save={save} canSave={Boolean(form.name.trim())} onClose={onClose}>
+      <PhotoField name={form.name} color={form.color} photo={form.avatarUrl} onChange={(avatarUrl) => set({ avatarUrl })} />
+      <label className="hz-field">Name<input className="hz-input" required autoComplete="name" value={form.name} onChange={(event) => set({ name: event.target.value })} /></label>
+      <label className="hz-field">Email<input type="email" className="hz-input" autoComplete="email" value={form.email} onChange={(event) => set({ email: event.target.value })} /></label>
+      <ColorChoice value={form.color} onChange={(color) => set({ color })} />
+    </FormDialog>
+  );
+}
+
+function CurrentPassword({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return <label className="hz-field">Current password<input type="password" className="hz-input" required autoComplete="current-password" value={value} onChange={(event) => onChange(event.target.value)} /></label>;
+}
+
+function CredentialDialog({ what, account, onClose }: { what: 'username' | 'password'; account: Account; onClose: () => void }) {
+  const { user, refreshUser } = useAuth();
+  const [current, setCurrent] = useState('');
+  const [username, setUsername] = useState(account.username);
+  const [password, setPassword] = useState('');
+  const save = async () => {
+    await api.put(`/api/family/${user!.memberId}`, { username: username.trim(), currentPassword: current, ...(what === 'password' ? { password } : {}) });
+    refreshFamily();
+    refreshUser();
+    toast(what === 'password' ? 'Password changed' : 'Username changed', 'success');
+  };
+  const title = what === 'username' ? 'Change username' : account.hasPassword ? 'Change password' : 'Set a password';
+  return (
+    <FormDialog size="small" title={title} action={title} save={save} onClose={onClose}>
+      {account.hasPassword && <CurrentPassword value={current} onChange={setCurrent} />}
+      {(what === 'username' || !account.username) && <label className="hz-field">Username<input className="hz-input" required autoCapitalize="none" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} /></label>}
+      {what === 'password' && <label className="hz-field">New password<input type="password" className="hz-input" required minLength={10} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /><span>At least 10 characters.</span></label>}
+    </FormDialog>
+  );
+}
+
+function DisconnectDialog({ account, onClose }: { account: Account; onClose: () => void }) {
+  const [current, setCurrent] = useState('');
+  return (
+    <FormDialog size="small" title={`Disconnect ${account.providerName}?`} description="You then sign in with your username and password." action={`Disconnect ${account.providerName}`} save={() => api.post('/api/account/disconnect', { currentPassword: current })} onClose={onClose}>
+      <CurrentPassword value={current} onChange={setCurrent} />
+    </FormDialog>
+  );
+}

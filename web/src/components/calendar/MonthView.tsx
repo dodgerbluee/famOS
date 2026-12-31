@@ -1,3 +1,4 @@
+import { tinted } from '../../lib/tinted';
 import { weekHeights } from '../../lib/weekHeights';
 import { useToday } from '../../hooks/useToday';
 import { useEffect, useRef, useState } from 'react';
@@ -164,7 +165,7 @@ export function MonthView({ date, events, onDateChange, onDaySelect, onEventSele
                           backgroundColor: `${seg.event.sourceColor || '#6366f1'}25`,
                           borderLeft: seg.isStart ? `2px solid ${seg.event.sourceColor || '#6366f1'}` : undefined,
                           borderRadius: `${seg.isStart ? '4px' : '0'} ${seg.isEnd ? '4px' : '0'} ${seg.isEnd ? '4px' : '0'} ${seg.isStart ? '4px' : '0'}`,
-                          color: seg.event.sourceColor || '#6366f1',
+                          color: tinted(seg.event.sourceColor || '#6366f1'),
                         }}
                       >
                         {barLabel(seg.event, seg.isStart, timezone)}
@@ -209,9 +210,9 @@ export function MonthView({ date, events, onDateChange, onDaySelect, onEventSele
                             <button
                               key={ev.id}
                               onClick={(e) => { e.stopPropagation(); onEventSelect?.(ev); }}
-                              className="flex h-[26px] w-full items-center gap-1.5 rounded-md px-1 text-left transition-colors hover:bg-white/5"
+                              className="flex h-[26px] w-full items-center gap-1.5 rounded-md px-1 text-left transition-colors hover:bg-panel-hover"
                             >
-                              <div className="h-1.5 w-1.5 flex-shrink-0 rounded-full shadow-[0_0_8px_currentColor]" style={{ backgroundColor: ev.sourceColor || '#6366f1', color: ev.sourceColor || '#6366f1' }} />
+                              <div className="h-1.5 w-1.5 flex-shrink-0 rounded-full shadow-[0_0_8px_currentColor]" style={{ backgroundColor: ev.sourceColor || '#6366f1', color: tinted(ev.sourceColor || '#6366f1') }} />
                               <span className="text-2xs text-ink truncate leading-[14px] wall:leading-5">
                                 {ev.allDay ? ev.title : `${formatTime(ev.startAt, timezone)} ${ev.title}`}
                               </span>
