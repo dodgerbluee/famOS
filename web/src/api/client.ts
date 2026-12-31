@@ -95,8 +95,10 @@ export interface FamilyMember {
   cashEnabled?: boolean;
   choresEnabled?: boolean;
   username?: string;
+  /** These three only come to people who manage the family. */
   email?: string;
   disabled?: boolean;
+  singleSignOn?: boolean;
   createdAt: string;
 }
 

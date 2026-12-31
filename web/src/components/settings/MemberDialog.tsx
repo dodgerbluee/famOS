@@ -24,15 +24,15 @@ export function PhotoField({ name, color, photo, onChange }: { name: string; col
 }
 
 /** How someone signs in, as another person sets it for them. */
-function SignInFields({ role, known, username, password, onChange }: {
-  role: string; known: boolean; username: string; password: string; onChange: (change: { username?: string; password?: string }) => void;
+function SignInFields({ role, known, singleSignOn = false, username, password, onChange }: {
+  role: string; known: boolean; singleSignOn?: boolean; username: string; password: string; onChange: (change: { username?: string; password?: string }) => void;
 }) {
   const shortest = shortestPassword(role);
-  const required = role !== 'kid' || Boolean(username || password);
+  const required = !singleSignOn && (role !== 'kid' || Boolean(username || password));
   return (
     <fieldset className="space-y-4">
       <legend className="font-semibold">Sign-in</legend>
-      <p className="text-ink-muted">{known ? 'A new password signs their devices out.' : role === 'kid' ? 'Optional. With a username and password they can use their own device.' : 'They sign in with this on their own phone or computer.'}</p>
+      <p className="text-ink-muted">{known ? 'A new password signs their devices out.' : singleSignOn ? 'They sign in with single sign-on. A password is optional and works beside it.' : role === 'kid' ? 'Optional. With a username and password they can use their own device.' : 'They sign in with this on their own phone or computer.'}</p>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="hz-field">Username<input className="hz-input" autoCapitalize="none" autoComplete="off" required={known || required} value={username} onChange={(event) => onChange({ username: event.target.value })} /></label>
         <label className="hz-field">{known ? 'New password' : 'Password'}<input type="password" className="hz-input" autoComplete="new-password" minLength={shortest} required={!known && required} value={password} onChange={(event) => onChange({ password: event.target.value })} /><span>{known ? 'Leave blank to keep it. ' : ''}At least {shortest} characters.</span></label>
@@ -45,6 +45,7 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const self = member.id === user?.memberId;
+  const signsIn = member.canLogin || Boolean(member.singleSignOn);
   const isAdult = member.role !== 'kid';
   const [form, setForm] = useState({
     name: member.name, color: member.color, birthday: member.birthday || '', avatarUrl: member.avatarUrl || '',
@@ -54,13 +55,15 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
   const today = getDateKey(new Date(), useTimezone());
 
   const save = async () => {
-    const { username, password, role, disabled, ...profile } = form;
+    const { username, password, role, disabled, email, ...profile } = form;
     await api.put(`/api/family/${member.id}`, {
       ...profile,
       name: form.name.trim(),
-      email: form.email.trim(),
-      ...(!self && (member.canLogin || username.trim()) ? { username: username.trim(), ...(password ? { password } : {}) } : {}),
-      ...(isAdmin && !self ? { role, disabled } : {}),
+      // Only what changed: this page may not have been told what was there.
+      ...(!self && email.trim() !== (member.email ?? '') ? { email: email.trim() } : {}),
+      ...(!self && (signsIn || username.trim()) ? { username: username.trim(), ...(password ? { password } : {}) } : {}),
+      ...(isAdmin && !self && role !== member.role ? { role } : {}),
+      ...(isAdmin && !self && disabled !== (member.disabled ?? false) ? { disabled } : {}),
     });
     refreshFamily();
   };
@@ -86,13 +89,13 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
         ? <p className="text-ink-muted">Your username, email and password are in <Link className="text-brand-soft underline" to="/settings/account">Account</Link>.</p>
         : <>
           {isAdult && <label className="hz-field">Email<input type="email" className="hz-input" autoComplete="off" value={form.email} onChange={(event) => set({ email: event.target.value })} /></label>}
-          <SignInFields role={member.role} known={member.canLogin} username={form.username} password={form.password} onChange={set} />
+          <SignInFields role={member.role} known={member.canLogin} singleSignOn={member.singleSignOn} username={form.username} password={form.password} onChange={set} />
         </>}
       {isAdmin && !self && (
         <fieldset>
           <legend className="font-semibold">Access</legend>
           {isAdult && <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-brand" checked={form.role === 'admin'} onChange={(event) => set({ role: event.target.checked ? 'admin' : 'parent' })} />Admin: can do everything, and manage other admins</label>}
-          {member.canLogin && <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-brand" checked={!form.disabled} onChange={(event) => set({ disabled: !event.target.checked })} />Can sign in</label>}
+          {signsIn && <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-brand" checked={!form.disabled} onChange={(event) => set({ disabled: !event.target.checked })} />Can sign in</label>}
         </fieldset>
       )}
     </FormDialog>

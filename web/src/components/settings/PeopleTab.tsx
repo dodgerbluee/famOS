@@ -34,7 +34,7 @@ export function PeopleTab() {
                 <SettingRow
                   title={member.name}
                   badge={member.disabled && <Badge status="off">Disabled</Badge>}
-                  about={[ROLES[member.role], member.birthday && `${ageOn(member.birthday, today)} years old`, member.canLogin && 'signs in'].filter(Boolean).join(' · ')}
+                  about={[ROLES[member.role], member.birthday && `${ageOn(member.birthday, today)} years old`, (member.canLogin || member.singleSignOn) && 'signs in'].filter(Boolean).join(' · ')}
                 >
                   {isAdmin && member.role !== 'admin' && <button type="button" className="hz-button" aria-label={`Permissions of ${member.name}`} onClick={() => setOpen({ what: 'permissions', member })}>Permissions</button>}
                   {canManage && (member.role !== 'admin' || isAdmin) && <button type="button" className="hz-button" aria-label={`Edit ${member.name}`} onClick={() => setOpen({ what: 'edit', member })}>Edit</button>}
