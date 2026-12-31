@@ -179,7 +179,7 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 	database.Exec(`UPDATE family_members SET password_hash = '' WHERE id = 'mom'`)
 	refused := start("")
 	expect(t, refused, 409, "connect without a password")
-	if !strings.Contains(refused.Body.String(), "Ask an admin to set one") {
+	if !strings.Contains(refused.Body.String(), "to set one under Admin") {
 		t.Fatalf("refusal: %s", refused.Body)
 	}
 	var begun int

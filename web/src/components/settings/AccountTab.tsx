@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, type OAuthProvidersResponse } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
-import { useAccount, type Account } from '../../hooks/useAccount';
+import { needsPassword, useAccount, type Account } from '../../hooks/useAccount';
 import { refreshFamily } from '../../lib/family';
 import { useQuery } from '../../lib/query';
 import { formatDate, useTimezone } from '../../lib/timezone';
@@ -17,7 +17,7 @@ import { PhotoField } from './MemberDialog';
 type Provider = OAuthProvidersResponse['providers'][number];
 
 export function AccountTab() {
-  const { logout } = useAuth();
+  const { user, logout } = useAuth();
   const timezone = useTimezone();
   const { data: account, error, refetch } = useAccount();
   const { data: sso } = useQuery<OAuthProvidersResponse>('/api/auth/oauth/providers', () => api.get('/api/auth/oauth/providers'));
@@ -38,6 +38,7 @@ export function AccountTab() {
 
   if (!account) return error ? <LoadError what="your account" onRetry={refetch} /> : <LoadingRows label="Loading your account" />;
   const providers = sso?.providers ?? [];
+  const advice = needsPassword(user?.role);
   return (
     <>
       <Section title="Account">
@@ -46,18 +47,18 @@ export function AccountTab() {
             <button type="button" className="hz-button" aria-label="Edit profile" onClick={() => setOpen('profile')}>Edit</button>
           </SettingRow>
           <SettingRow title="Username" about={account.username || 'Not set'}>
-            <button type="button" className="hz-button" aria-label="Change username" onClick={() => setOpen('username')}>Change</button>
+            {account.hasPassword && <button type="button" className="hz-button" aria-label="Change username" onClick={() => setOpen('username')}>Change</button>}
           </SettingRow>
-          <SettingRow title="Password" about={account.hasPassword ? 'Changing it signs your other devices out.' : 'Not set. You sign in with single sign-on.'}>
-            <button type="button" className="hz-button" aria-label={account.hasPassword ? 'Change password' : 'Set a password'} onClick={() => setOpen('password')}>{account.hasPassword ? 'Change' : 'Set'}</button>
+          <SettingRow title="Password" about={account.hasPassword ? 'Changing it signs your other devices out.' : `Not set. You sign in with single sign-on. You need one to change your username or email, or to delete your account. ${advice}`}>
+            {account.hasPassword && <button type="button" className="hz-button" aria-label="Change password" onClick={() => setOpen('password')}>Change</button>}
           </SettingRow>
           {account.provider ? (
             <SettingRow title={account.providerName} badge={<Badge status="on">Connected</Badge>} about="You can sign in with it.">
-              <button type="button" className="hz-button" aria-label={`Disconnect ${account.providerName}`} disabled={!account.hasPassword} title={account.hasPassword ? undefined : 'Set a password first'} onClick={() => setOpen('disconnect')}>Disconnect</button>
+              {account.hasPassword && <button type="button" className="hz-button" aria-label={`Disconnect ${account.providerName}`} onClick={() => setOpen('disconnect')}>Disconnect</button>}
             </SettingRow>
           ) : providers.map((provider) => (
-            <SettingRow key={provider.name} title={provider.displayName} badge={<Badge status="off">Not connected</Badge>} about={account.hasPassword ? 'Connect it to sign in without a password.' : 'Ask an admin to set a password for you first, then connect it here.'}>
-              <button type="button" className="hz-button" aria-label={`Connect ${provider.displayName}`} disabled={!account.hasPassword} onClick={() => setConnecting(provider)}>Connect</button>
+            <SettingRow key={provider.name} title={provider.displayName} badge={<Badge status="off">Not connected</Badge>} about={account.hasPassword ? 'Connect it to sign in without a password.' : 'You need a password to connect it.'}>
+              {account.hasPassword && <button type="button" className="hz-button" aria-label={`Connect ${provider.displayName}`} onClick={() => setConnecting(provider)}>Connect</button>}
             </SettingRow>
           ))}
         </div>
@@ -88,7 +89,7 @@ function ProfileDialog({ account, onClose }: { account: Account; onClose: () => 
   const set = (change: Partial<typeof form>) => setForm({ ...form, ...change });
   const newEmail = form.email.trim() !== account.email;
   const save = async () => {
-    await api.put(`/api/family/${user!.memberId}`, { ...form, name: form.name.trim(), email: form.email.trim(), ...(newEmail ? { currentPassword: current } : {}) });
+    await api.put(`/api/family/${user!.memberId}`, { name: form.name.trim(), color: form.color, avatarUrl: form.avatarUrl, ...(newEmail ? { email: form.email.trim(), currentPassword: current } : {}) });
     refreshFamily();
     refreshUser();
   };
@@ -96,8 +97,10 @@ function ProfileDialog({ account, onClose }: { account: Account; onClose: () => 
     <FormDialog title="Edit profile" save={save} canSave={Boolean(form.name.trim())} onClose={onClose}>
       <PhotoField name={form.name} color={form.color} photo={form.avatarUrl} onChange={(avatarUrl) => set({ avatarUrl })} />
       <label className="hz-field">Name<input className="hz-input" required autoComplete="name" value={form.name} onChange={(event) => set({ name: event.target.value })} /></label>
-      <label className="hz-field">Email<input type="email" className="hz-input" autoComplete="email" value={form.email} onChange={(event) => set({ email: event.target.value })} /></label>
-      {newEmail && account.hasPassword && <CurrentPassword value={current} onChange={setCurrent} />}
+      {account.hasPassword
+        ? <label className="hz-field">Email<input type="email" className="hz-input" autoComplete="email" value={form.email} onChange={(event) => set({ email: event.target.value })} /></label>
+        : <p className="text-ink-muted">You need a password to change your email. {needsPassword(user?.role)}</p>}
+      {newEmail && <CurrentPassword value={current} onChange={setCurrent} />}
       <ColorChoice value={form.color} onChange={(color) => set({ color })} />
     </FormDialog>
   );
@@ -120,10 +123,10 @@ function CredentialDialog({ what, account, onClose }: { what: 'username' | 'pass
     refreshUser();
     toast(what === 'password' ? 'Password changed' : 'Username changed', 'success');
   };
-  const title = what === 'username' ? 'Change username' : account.hasPassword ? 'Change password' : 'Set a password';
+  const title = what === 'username' ? 'Change username' : 'Change password';
   return (
     <FormDialog size="small" title={title} action={title} save={save} onClose={onClose}>
-      {account.hasPassword && <CurrentPassword value={current} onChange={setCurrent} />}
+      <CurrentPassword value={current} onChange={setCurrent} />
       {(what === 'username' || !account.username) && <label className="hz-field">Username<input className="hz-input" required autoCapitalize="none" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} /></label>}
       {what === 'password' && <label className="hz-field">New password<input type="password" className="hz-input" required minLength={10} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /><span>At least 10 characters.</span></label>}
       {what === 'password' && <label className="hz-field">Confirm password<input type="password" className="hz-input" required autoComplete="new-password" value={again} onChange={(event) => setAgain(event.target.value)} /></label>}

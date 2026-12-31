@@ -410,3 +410,31 @@ test('connecting single sign-on asks for the current password', async ({ browser
   const { id } = await made.json() as { id: string };
   expect((await request.delete(`/api/admin/oauth-providers/${id}`)).ok()).toBeTruthy();
 });
+
+test('without a password, Settings says who can set one instead of asking for it', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await parent(request, 'Kim');
+  for (const [who, advice] of [['kim', 'Ask an admin to set one under Admin > Users.'], ['alex', 'Ask another admin to set one under Admin > Users, or run reset-password on the server.']] as const) {
+    const page = await pageFor(browser, who);
+    await page.route('**/api/account', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), hasPassword: false, provider: 'home', providerName: 'Home login' } });
+    });
+    await page.goto('/settings/account');
+    await expect(page.getByText(advice)).toBeVisible();
+    await expect(page.getByRole('button', { name: /password|username|disconnect/i })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Edit profile' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText(advice)).toBeVisible();
+    await expect(dialog.getByLabel('Email')).toHaveCount(0);
+    if (who === 'kim') await dialog.getByLabel('Name').fill('Kim K');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
+    if (who === 'kim') await expect(page.getByText('Kim K').first()).toBeVisible();
+    await page.goto('/settings/data');
+    await expect(page.getByText(advice)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete account' })).toHaveCount(0);
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+  await request.delete(`/api/family/${id}`);
+});

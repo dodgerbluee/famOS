@@ -73,11 +73,6 @@ func (h *OAuthHandler) Connect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not check your password")
 		return
 	}
-	// With nothing to ask for, anyone at an open session could connect a sign-in of their own.
-	if hash == "" {
-		writeError(w, http.StatusConflict, "This account has no password yet. Ask an admin to set one under Admin > Users, then connect it here.")
-		return
-	}
 	if !confirms(w, r, h.logins, hash, req.CurrentPassword) {
 		return
 	}

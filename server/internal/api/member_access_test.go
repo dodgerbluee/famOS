@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -94,5 +95,49 @@ func TestOwnEmailNeedsThePassword(t *testing.T) {
 	var email string
 	if database.QueryRow(`SELECT email FROM family_members WHERE id = 'dad'`).Scan(&email); email != "new@example.com" {
 		t.Fatalf("email is %q", email)
+	}
+}
+
+func TestWithoutAPasswordAnOpenSessionChangesNoSignIn(t *testing.T) {
+	database, call := household(t)
+	database.Exec(`UPDATE family_members SET username = id, password_hash = '', email = id || '@example.com', oauth_provider = 'home', oauth_provider_id = id WHERE id IN ('mom', 'dad')`)
+	database.Exec(`UPDATE family_members SET role = 'admin' WHERE id = 'mom'`)
+	state := func(who string) (state string) {
+		database.QueryRow(`SELECT name || '|' || username || '|' || email || '|' || password_hash || '|' || oauth_provider_id FROM family_members WHERE id = ?`, who).Scan(&state)
+		return state
+	}
+	for who, advice := range map[string]string{"dad": "Ask an admin to set one under Admin > Users", "mom": "Ask another admin to set one under Admin > Users first, or run reset-password on the server"} {
+		before := state(who)
+		for what, try := range map[string][3]string{
+			"password":            {"PUT", "/api/family/" + who, `{"password":"a-thiefs-own-1"}`},
+			"username":            {"PUT", "/api/family/" + who, `{"username":"thief"}`},
+			"no username":         {"PUT", "/api/family/" + who, `{"username":""}`},
+			"email":               {"PUT", "/api/family/" + who, `{"email":"thief@example.com"}`},
+			"name and password":   {"PUT", "/api/family/" + who, `{"name":"Thief","password":"a-thiefs-own-1"}`},
+			"single sign-on":      {"POST", "/api/account/disconnect", `{}`},
+			"account":             {"POST", "/api/account/delete", `{}`},
+			"account, any answer": {"POST", "/api/account/delete", `{"currentPassword":"guess"}`},
+		} {
+			refused := call(who, try[0], try[1], try[2])
+			expect(t, refused, 409, who+" changes "+what)
+			var body struct{ Error string }
+			if json.Unmarshal(refused.Body.Bytes(), &body); !strings.Contains(body.Error, advice) {
+				t.Errorf("%s changes %s: %s", who, what, refused.Body)
+			}
+		}
+		if after := state(who); after != before {
+			t.Fatalf("%s: %s became %s", who, before, after)
+		}
+		expect(t, call(who, "PUT", "/api/family/"+who, `{"name":"New name","color":"#123456","avatarUrl":"","username":"`+who+`","email":"`+who+`@example.com"}`), 200, "the rest of the profile")
+	}
+
+	// The ways to a first password: an admin, who may have none either, and the server itself.
+	expect(t, call("mom", "PUT", "/api/family/dad", `{"password":"dads-word-1"}`), 200, "an admin sets one for dad")
+	if err := auth.ResetPassword(database, "mom", "from-the-server"); err != nil {
+		t.Fatal(err)
+	}
+	for who, password := range map[string]string{"dad": "dads-word-1", "mom": "from-the-server"} {
+		in := call("", "POST", "/api/auth/login", `{"username":"`+who+`","password":"`+password+`"}`)
+		expect(t, in, 200, who+" signs in")
 	}
 }
