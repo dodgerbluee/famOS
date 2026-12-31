@@ -4,7 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { ROLES } from '../../lib/family';
 import { ageOn } from '../../lib/people';
 import { useQuery } from '../../lib/query';
-import { getDateKey, useTimezone } from '../../lib/timezone';
+import { useToday } from '../../hooks/useNow';
 import { Avatar } from '../ui/Avatar';
 import { Badge, Section, SettingRow } from '../ui/SettingRow';
 import { LoadError, LoadingRows } from '../ui/States';
@@ -17,7 +17,7 @@ export function PeopleTab() {
   const isAdmin = user?.role === 'admin';
   const { data: members, error, refetch } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'));
   const [open, setOpen] = useState<{ what: 'edit' | 'permissions'; member: FamilyMember } | 'add' | null>(null);
-  const today = getDateKey(new Date(), useTimezone());
+  const today = useToday();
   const close = () => setOpen(null);
 
   return (

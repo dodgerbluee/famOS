@@ -48,6 +48,13 @@ async function negotiate(ws: WebSocket, pc: RTCPeerConnection) {
   ws.send(JSON.stringify({ type: 'webrtc/offer', value: offer.sdp }));
 }
 
+function createSpeaker() {
+  if (typeof Audio === 'undefined') return null;
+  const speaker = new Audio();
+  speaker.autoplay = true;
+  return speaker;
+}
+
 interface Connection {
   ws: WebSocket;
   pc: RTCPeerConnection;
@@ -62,9 +69,8 @@ export function useCameraIntercom(cameraName: string) {
   const talkRef = useRef<(Connection & { track: MediaStreamTrack; micStream: MediaStream }) | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
 
-  if (!audioElRef.current && typeof Audio !== 'undefined') {
-    audioElRef.current = new Audio();
-    audioElRef.current.autoplay = true;
+  if (audioElRef.current === null) {
+    audioElRef.current = createSpeaker();
   }
 
   const closeListen = useCallback(() => {
