@@ -51,7 +51,7 @@ func TestImmichScreensaverMotion(t *testing.T) {
 	if _, err := svc.CreateSource("source", "Family", upstream.URL, "album-key", "album", true); err != nil {
 		t.Fatal(err)
 	}
-	handler := NewImmichHandler(svc)
+	handler := NewImmichHandler(svc, nil)
 	router := chi.NewRouter()
 	router.Get("/album", handler.GetAlbum)
 	router.Get("/assets/{id}/motion", handler.ProxyMotion)

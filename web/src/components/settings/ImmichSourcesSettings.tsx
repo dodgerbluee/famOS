@@ -194,6 +194,7 @@ export function ImmichSourcesSettings() {
                 <div>
                   <label htmlFor="immich-sources-settings-api-key" className="block text-sm text-ink-muted mb-1">API Key</label>
                   <input id="immich-sources-settings-api-key" type="password" value={edit.apiKey} onChange={(e) => setEdit({ ...edit, apiKey: e.target.value })} placeholder="From Immich > Account Settings > API Keys" autoComplete="off" className={inputClass} />
+                  <p className="text-ink-muted text-xs mt-1">To remove reported photos, the key needs the albumAsset.delete permission.</p>
                 </div>
                 <div>
                   <label htmlFor="immich-sources-settings-album-id" className="block text-sm text-ink-muted mb-1">Album ID</label>
@@ -263,6 +264,7 @@ export function ImmichSourcesSettings() {
           <div>
             <label htmlFor="immich-sources-settings-api-key-2" className="block text-sm text-ink-muted mb-1">API Key</label>
             <input id="immich-sources-settings-api-key-2" type="password" value={newApiKey} onChange={(e) => { setNewApiKey(e.target.value); setAddTestResult(null); }} placeholder="From Immich > Account Settings > API Keys" autoComplete="off" className={inputClass} />
+            <p className="text-ink-muted text-xs mt-1">To remove reported photos, the key needs the albumAsset.delete permission.</p>
           </div>
           <div>
             <label htmlFor="immich-sources-settings-album-id-2" className="block text-sm text-ink-muted mb-1">Album ID</label>

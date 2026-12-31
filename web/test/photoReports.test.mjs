@@ -9,6 +9,7 @@ import {
   photoReportSending,
   photoReportSent,
   photoReportsPath,
+  reportAlbumLabel,
   reportIgnorePath,
   reportRemovePath,
   reportResolvedFrom,
@@ -62,4 +63,14 @@ test('a resolved report leaves the pending list', () => {
   assert.deepEqual(reportResolvedFrom(reports, 'one'), [report('two')]);
   assert.deepEqual(reportResolvedFrom(reports, 'missing'), reports);
   assert.equal(reports.length, 2, 'the caller list is not modified in place');
+});
+
+test('the album label names the albums the photo is in', () => {
+  const base = { id: 'r', sourceId: 's', assetId: 'a', sourceName: 'Family', photoCreatedAt: '', reportedAt: '' };
+  assert.equal(reportAlbumLabel({ ...base, albumNames: ['Family', 'Kitchen'] }), 'Family, Kitchen');
+  assert.equal(reportAlbumLabel({ ...base, albumNames: ['Family'] }), 'Family');
+  // The server falls back to the report's own source name.
+  assert.equal(reportAlbumLabel({ ...base }), 'Family');
+  assert.equal(reportAlbumLabel({ ...base, albumNames: [] }), 'Family');
+  assert.equal(reportAlbumLabel({ ...base, sourceName: '' }), 'the album');
 });
