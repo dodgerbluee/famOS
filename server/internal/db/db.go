@@ -65,7 +65,9 @@ func New(path string) (*DB, error) {
 var memSeq atomic.Uint64
 
 func sqliteDSN(path string) string {
-	pragmas := "_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)"
+	// secure_delete overwrites what is replaced or deleted. Without it, a key stays
+	// readable in the unused parts of the file after it was encrypted or removed.
+	pragmas := "_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=secure_delete(1)"
 	if path == ":memory:" {
 		name := fmt.Sprintf("mem-%d-%d", os.Getpid(), memSeq.Add(1))
 		return "file:" + name + "?mode=memory&cache=shared&" + pragmas
