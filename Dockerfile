@@ -1,5 +1,5 @@
 # --- Stage 1: Build frontend ---
-FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend
+FROM --platform=$BUILDPLATFORM node:26-alpine AS frontend
 WORKDIR /app/web
 ARG VERSION=dev
 ENV VITE_APP_VERSION=$VERSION
