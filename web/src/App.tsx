@@ -187,9 +187,11 @@ function RequireAuth({ children }: { children: ReactNode }) {
 function RealtimeLayer({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   return (
-    <TimezoneProvider sessionKey={user?.sessionId ?? user?.memberId}>
-      <IdleProvider>
-        <WebSocketProvider enabled={Boolean(user)}>
+    // Outside the timezone, which draws everything below it again after a change of the
+    // clock or units. The connection would close with it and miss what comes next.
+    <WebSocketProvider enabled={Boolean(user)}>
+      <TimezoneProvider sessionKey={user?.sessionId ?? user?.memberId}>
+        <IdleProvider>
           {user && <>
             <QuerySync />
             <GlobalMotionAlert />
@@ -200,9 +202,9 @@ function RealtimeLayer({ children }: { children: ReactNode }) {
           {children}
           <ConfirmHost />
           <Toaster />
-        </WebSocketProvider>
-      </IdleProvider>
-    </TimezoneProvider>
+        </IdleProvider>
+      </TimezoneProvider>
+    </WebSocketProvider>
   );
 }
 
