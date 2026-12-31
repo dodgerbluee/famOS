@@ -80,9 +80,11 @@ export function AccountTab() {
 function ProfileDialog({ account, onClose }: { account: Account; onClose: () => void }) {
   const { user, refreshUser } = useAuth();
   const [form, setForm] = useState({ name: account.name, email: account.email, color: account.color, avatarUrl: account.avatarUrl });
+  const [current, setCurrent] = useState('');
   const set = (change: Partial<typeof form>) => setForm({ ...form, ...change });
+  const newEmail = form.email.trim() !== account.email;
   const save = async () => {
-    await api.put(`/api/family/${user!.memberId}`, { ...form, name: form.name.trim(), email: form.email.trim() });
+    await api.put(`/api/family/${user!.memberId}`, { ...form, name: form.name.trim(), email: form.email.trim(), ...(newEmail ? { currentPassword: current } : {}) });
     refreshFamily();
     refreshUser();
   };
@@ -91,6 +93,7 @@ function ProfileDialog({ account, onClose }: { account: Account; onClose: () => 
       <PhotoField name={form.name} color={form.color} photo={form.avatarUrl} onChange={(avatarUrl) => set({ avatarUrl })} />
       <label className="hz-field">Name<input className="hz-input" required autoComplete="name" value={form.name} onChange={(event) => set({ name: event.target.value })} /></label>
       <label className="hz-field">Email<input type="email" className="hz-input" autoComplete="email" value={form.email} onChange={(event) => set({ email: event.target.value })} /></label>
+      {newEmail && account.hasPassword && <CurrentPassword value={current} onChange={setCurrent} />}
       <ColorChoice value={form.color} onChange={(color) => set({ color })} />
     </FormDialog>
   );

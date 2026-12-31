@@ -56,6 +56,9 @@ test('a wall screen stays dark and stays signed in', async ({ browser, request }
   await menu(page).click();
   for (const name of ['Settings', 'Admin']) await expect(page.getByRole('link', { name })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+  // The releases page would leave Horizon, with no way back on a wall.
+  await expect(page.getByText(/^Version (dev|\d)/)).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Version / })).toHaveCount(0);
 });
 
 test('old addresses still open the right place, and a reload stays there', async ({ browser, request }) => {
@@ -202,4 +205,80 @@ test('logs can be read and filtered by an admin', async ({ browser, request }) =
   await page.getByRole('button', { name: /^Show/ }).click();
   await page.getByRole('option', { name: 'Errors', exact: true }).click();
   await expect(page.getByText(/Horizon is listening/)).toHaveCount(0);
+});
+
+test('someone who only uses single sign-on can be edited and turned off', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await parent(request, 'Kim');
+  const page = await pageFor(browser, 'alex');
+  // Linking needs a real provider, so the server's answers are changed to say it happened.
+  const saved: Record<string, unknown>[] = [];
+  await page.route('**/api/family', async (route) => {
+    const members = await (await route.fetch()).json() as { id: string }[];
+    await route.fulfill({ json: members.map((member) => (member.id === id ? { ...member, canLogin: false, singleSignOn: true } : member)) });
+  });
+  await page.route(`**/api/family/${id}`, async (route) => {
+    if (route.request().method() === 'PUT') saved.push(route.request().postDataJSON());
+    await route.continue();
+  });
+  await page.goto('/settings/people');
+  await page.getByRole('button', { name: 'Edit Kim' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name', { exact: true }).fill('Kimberly');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Edit Kimberly' }).click();
+  await dialog.getByLabel('Can sign in').click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  expect(saved.map(({ disabled, password }) => ({ disabled, password }))).toEqual([{}, { disabled: true }]);
+  const users = await (await request.get('/api/admin/users')).json() as { id: string; disabled: boolean }[];
+  expect(users.find((user) => user.id === id)?.disabled).toBe(true);
+  await request.delete(`/api/family/${id}`);
+});
+
+test('editing someone under People keeps their email and leaves them turned off', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await parent(request, 'Lou');
+  expect((await request.put(`/api/family/${id}`, { data: { email: 'lou@example.com', disabled: true } })).ok()).toBeTruthy();
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/settings/people');
+  await page.getByRole('button', { name: 'Edit Lou' }).click();
+  await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Louis');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(await (await request.get(`/api/family/${id}`)).json()).toMatchObject({ name: 'Louis', email: 'lou@example.com', disabled: true });
+  await request.delete(`/api/family/${id}`);
+});
+
+test('a new email asks for the current password', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await parent(request, 'Pat');
+  const page = await pageFor(browser, 'pat');
+  await page.goto('/settings/account');
+  await page.getByRole('button', { name: 'Edit profile' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Current password')).toHaveCount(0);
+  await dialog.getByLabel('Email').fill('pat@example.com');
+  await dialog.getByLabel('Current password').fill('not this one');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(/not your current password/);
+  await dialog.getByLabel('Current password').fill(PASSWORD);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('pat@example.com')).toBeVisible();
+  await request.delete(`/api/family/${id}`);
+});
+
+test('a sign-in provider can be tested before it is saved', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/admin/sign-in');
+  await page.getByRole('button', { name: 'Add provider' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Test address' })).toBeDisabled();
+  await dialog.getByLabel(/^Issuer/).fill('http://127.0.0.1:1');
+  await dialog.getByRole('button', { name: 'Test address' }).click();
+  await expect(dialog.getByText(/did not answer|refused|could not/i)).toBeVisible();
+  expect((await (await request.get('/api/admin/oauth-providers')).json() ?? []).length).toBe(0);
 });

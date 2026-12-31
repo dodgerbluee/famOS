@@ -9,9 +9,13 @@ import { Select } from '../ui/Select';
 import { Badge, Section, SettingRow } from '../ui/SettingRow';
 import { LoadError, LoadingRows } from '../ui/States';
 
-interface SignInInfo { callbackUrl: string; active: { name: string; displayName: string }[] }
+interface SignInInfo { callbackUrl: string; passwordFirst: boolean; active: { name: string; displayName: string }[] }
 
 const PATH = '/api/admin/oauth-providers';
+
+const ask = (path: string, body = {}): Promise<TestResult> => api.post<{ ok: boolean; error?: string }>(path, body)
+  .then(({ ok, error }) => ({ ok, msg: ok ? 'It answers.' : error || 'It did not answer.' }))
+  .catch((err: unknown) => ({ ok: false, msg: err instanceof Error ? err.message : 'It did not answer.' }));
 
 export function SignInTab() {
   const { data: providers, error, refetch } = useQuery<OAuthProviderConfig[]>(PATH, () => api.get(PATH));
@@ -24,16 +28,16 @@ export function SignInTab() {
 
   const test = async (id: string) => {
     setTesting(id);
-    const result = await api.post<{ ok: boolean; error?: string }>(`${PATH}/${id}/test`, {})
-      .then(({ ok, error: problem }) => ({ ok, msg: ok ? 'It answers.' : problem || 'It did not answer.' }))
-      .catch((err: unknown) => ({ ok: false, msg: err instanceof Error ? err.message : 'It did not answer.' }));
+    const result = await ask(`${PATH}/${id}/test`);
     setResults((current) => ({ ...current, [id]: result }));
     setTesting('');
   };
 
   return (
     <>
-      <Section title="Password"><SettingRow title="Username and password" badge={<Badge status="on" />} about="Always works, also when single sign-on is down." /></Section>
+      <Section title="Password"><SettingRow title="Username and password" badge={<Badge status="on" />} about={info?.passwordFirst === false
+        ? 'Behind "Use a password" at sign-in, because OAUTH_ALLOW_LOCAL_LOGIN is off on the server. It still works for everyone who has a password, also when single sign-on is down.'
+        : 'Works for everyone who has a password, also when single sign-on is down.'} /></Section>
       <Section title="Single sign-on" intro="Sign in with an OpenID Connect provider, such as Authentik or Keycloak." action={<button type="button" className="hz-button" onClick={() => setOpen('new')}>Add provider</button>}>
         {error && <LoadError what="the providers" onRetry={refetch} shown={Boolean(providers)} />}
         {!providers && !error && <LoadingRows label="Loading providers" />}
@@ -64,6 +68,14 @@ function ProviderDialog({ provider, onClose }: { provider: OAuthProviderConfig |
     autoRegister: provider?.autoRegister ?? false, enabled: provider?.enabled ?? true,
   });
   const set = (change: Partial<typeof form>) => setForm({ ...form, ...change });
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<TestResult | null>(null);
+  const test = async () => {
+    setTesting(true);
+    setResult(null);
+    setResult(await ask(`${PATH}/test`, { issuerUrl: form.issuerUrl }));
+    setTesting(false);
+  };
   const save = () => (provider
     ? api.put(`${PATH}/${provider.id}`, { ...form, clientSecret: form.clientSecret || undefined })
     : api.post(PATH, { ...form, name: form.name.trim() }));
@@ -73,6 +85,7 @@ function ProviderDialog({ provider, onClose }: { provider: OAuthProviderConfig |
       action={provider ? 'Save' : 'Add provider'}
       save={save}
       remove={provider ? { action: 'Delete', title: `Delete ${provider.displayName}?`, message: 'Nobody can sign in with it any more. People who have no password then need an admin to set one.', run: () => api.delete(`${PATH}/${provider.id}`) } : undefined}
+      extra={<button type="button" className="hz-button me-auto" disabled={testing || !form.issuerUrl.trim()} onClick={() => void test()}>{testing ? 'Testing…' : 'Test address'}</button>}
       onClose={onClose}
     >
       <div className="grid gap-4 sm:grid-cols-2">
@@ -93,6 +106,7 @@ function ProviderDialog({ provider, onClose }: { provider: OAuthProviderConfig |
       <label className="hz-field">Scopes<input className="hz-input" autoComplete="off" value={form.scopes} onChange={(event) => set({ scopes: event.target.value })} /><span>Separate them with commas.</span></label>
       <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-brand" checked={form.autoRegister} onChange={(event) => set({ autoRegister: event.target.checked })} />Anyone who signs in with it joins the family</label>
       <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-brand" checked={form.enabled} onChange={(event) => set({ enabled: event.target.checked })} />Show it at sign-in</label>
+      <TestMessage result={result} />
     </FormDialog>
   );
 }
