@@ -15,6 +15,6 @@ jobs:
     permissions:
       contents: write
       packages: write
-    uses: dodgerbluee/workflows/.github/workflows/promote.yml@847f0ec7ae6e1125ea43ce82c542ea885044a2cd # v2
+    uses: dodgerbluee/workflows/.github/workflows/promote.yml@50b2ddfa5d48ec62f63042f03197e91ea60ace82 # v2
     with:
       rollback-to: ${{ inputs.rollback-to }}
