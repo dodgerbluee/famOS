@@ -3,6 +3,17 @@ import { api, immichAssetUrl } from '../../api/client';
 import { useIdleScreen } from '../../hooks/useIdleScreen';
 import { useIdleReporter } from '../../contexts/IdleContext';
 import { shuffleAvoidingRepeat, type ImmichAsset } from '../../lib/photoOrder';
+import {
+  photoReportsPath,
+  photoReportBusy,
+  photoReportFor,
+  photoReportFailed,
+  photoReportMessage,
+  photoReportSending,
+  photoReportSent,
+  freshPhotoReportState,
+  type PhotoReportState,
+} from '../../lib/photoReports';
 import { formatDate, formatTime, useTimezone } from '../../lib/timezone';
 
 const DISPLAY_INTERVAL = 20000;
@@ -20,6 +31,7 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
   const [motionReady, setMotionReady] = useState(false);
   const [motionError, setMotionError] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  const [reportState, setReportState] = useState<PhotoReportState | null>(null);
   const [chromeVisible, setChromeVisible] = useState(false);
   const [front, setFront] = useState<'a' | 'b'>('a');
   const [srcA, setSrcA] = useState('');
@@ -57,6 +69,7 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
       setShowInfo(false);
       setMotionReady(false);
       setMotionError(false);
+      setReportState(null);
     };
   }, [active]);
 
@@ -96,6 +109,7 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
           setFront('a');
           setMotionReady(false);
           setMotionError(false);
+          setReportState(null);
           return;
         }
       } catch {
@@ -152,6 +166,8 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
     lastShownRef.current = asset.id;
     setMotionReady(false);
     setMotionError(false);
+    // A report belongs to one photo; the button starts fresh when the photo changes.
+    setReportState(null);
   };
 
   const changePhoto = async (direction: 1 | -1) => {
@@ -198,12 +214,25 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
 
   const photoDate = currentPhoto?.createdAt ? new Date(currentPhoto.createdAt) : null;
   const [time, period] = formatTime(now, timezone).split(/\s/);
+  const reportMessage = photoReportMessage(photoReportFor(reportState, currentPhoto?.id));
 
   const toggleMotion = () => {
     setMotionReady(false);
     setMotionError(false);
     setMotionEnabled(!motionEnabled);
     if (!motionEnabled && motionURL) scheduleNext();
+  };
+
+  const handleReport = async () => {
+    const photo = currentPhoto;
+    if (!photo || photoReportBusy(reportState, photo.id)) return;
+    setReportState((state) => photoReportSending(state, photo.id));
+    try {
+      await api.post(photoReportsPath, { assetId: photo.id, sourceId: photo.sourceId });
+      setReportState((state) => photoReportSent(state ?? freshPhotoReportState(photo.id), photo.id));
+    } catch {
+      setReportState((state) => photoReportFailed(state ?? freshPhotoReportState(photo.id), photo.id));
+    }
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -302,6 +331,7 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
             </div>
           )}
           {motionError && !showInfo && <p className="screensaver-info text-sm text-ink" role="status">Live Photo unavailable</p>}
+          {reportMessage && !showInfo && <p className="screensaver-info text-sm text-ink" role="status">{reportMessage}</p>}
           {(chromeVisible || motionURL || motionEnabled || showInfo) && (
             <div className="screensaver-toolbar" role="group" aria-label="Photo controls">
               {(motionURL || motionEnabled) && (
@@ -319,6 +349,17 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
               <button type="button" aria-label="Photo information" title="Photo information" aria-expanded={showInfo} aria-controls={showInfo ? 'screensaver-photo-info' : undefined} onClick={() => setShowInfo((value) => !value)}>
                 <PhotoControlIcon name="info" />
               </button>
+              {currentPhoto && (
+                <button
+                  type="button"
+                  aria-label="Report photo"
+                  title="Report photo"
+                  disabled={photoReportBusy(reportState, currentPhoto.id)}
+                  onClick={() => { void handleReport(); }}
+                >
+                  <PhotoControlIcon name="report" />
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -342,10 +383,11 @@ function PhotoArrow({ direction, onClick }: { direction: 'previous' | 'next'; on
   );
 }
 
-function PhotoControlIcon({ name }: { name: 'live' | 'info' }) {
+function PhotoControlIcon({ name }: { name: 'live' | 'info' | 'report' }) {
   const paths = {
     live: <><circle cx="12" cy="12" r="10" strokeDasharray="2 2.5" /><path d="m10 7.5 7 4.5-7 4.5z" fill="currentColor" stroke="none" /></>,
     info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></>,
+    report: <><path d="M6 21V4" /><path d="M6 4h11l-2.5 4 2.5 4H6" /></>,
   };
   return (
     <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
