@@ -22,7 +22,7 @@ type SeerrService struct {
 func NewSeerrService(database *db.DB) *SeerrService {
 	return &SeerrService{
 		db:     database,
-		client: &http.Client{Timeout: 10 * time.Second},
+		client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: dropKeyElsewhere},
 	}
 }
 

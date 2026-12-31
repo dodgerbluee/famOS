@@ -33,7 +33,7 @@ type ImmichService struct {
 func NewImmichService(database *db.DB) *ImmichService {
 	return &ImmichService{
 		db:     database,
-		client: &http.Client{Timeout: 30 * time.Second},
+		client: &http.Client{Timeout: 30 * time.Second, CheckRedirect: dropKeyElsewhere},
 	}
 }
 
