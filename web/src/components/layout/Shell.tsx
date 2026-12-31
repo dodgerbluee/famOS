@@ -39,7 +39,7 @@ export function Shell() {
             <div className="flex min-w-0 items-center gap-2">
             <ConnectionNotice />
             {isMusic && <div ref={setMusicSpeakerSlot} className="music-speaker-slot" />}
-            <AccountMenu />
+            <div className="horizon-account min-w-0"><AccountMenu /></div>
             </div>
         </header>
       )}

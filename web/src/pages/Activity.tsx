@@ -55,7 +55,7 @@ export function Activity({ kind }: { kind: Kind }) {
   const selectedCompleted = selectedRows.reduce((sum, row) => sum + row.completed, 0);
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 p-3 sm:gap-3 sm:p-4">
+    <div className="flex flex-col gap-2 px-[var(--page-gutter)] py-3 sm:gap-3 sm:py-4">
       <header className="flex items-center justify-between gap-2">
         <div>
           <Link to={chores ? '/chores' : '/tasks'} className="inline-flex min-h-7 items-center text-xs font-medium text-brand-soft">← {chores ? 'Chores' : 'Tasks'}</Link>
