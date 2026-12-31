@@ -25,7 +25,7 @@ export function Weather() {
     return (
       <div className="space-y-3 p-[var(--page-gutter)]">
         <h1 className="text-2xl font-bold">Weather</h1>
-        <p className="text-ink-muted">{hasPermission('settings.edit') ? <Link to="/settings/integrations?service=weather" className="underline">Add your location in Settings</Link> : 'A grown-up can add your location in Settings.'}</p>
+        <p className="text-ink-muted">{hasPermission('settings.edit') ? <Link to="/integrations/weather" className="underline">Add your location in Settings</Link> : 'A grown-up can add your location in Settings.'}</p>
       </div>
     );
   }

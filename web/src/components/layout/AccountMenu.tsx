@@ -80,6 +80,11 @@ export function AccountMenu() {
               <Icon><path d="M4 7h9m5 0h2M4 17h2m5 0h9" /><circle cx="15.5" cy="7" r="2.5" /><circle cx="8.5" cy="17" r="2.5" /></Icon>Settings
             </Link>
           )}
+          {hasPermission('settings.edit') && (
+            <Link to="/integrations" onClick={close} className={ITEM}>
+              <Icon><path d="M9 2v5m6-5v5M6 7h12v4a6 6 0 0 1-12 0V7Zm6 10v5" /></Icon>Integrations
+            </Link>
+          )}
           {user.role === 'admin' && (
             <Link to="/admin" onClick={close} className={ITEM}>
               <Icon><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Zm-2.5 9 2 2 3.5-4" /></Icon>Admin

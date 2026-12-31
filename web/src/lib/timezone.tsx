@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
 import { setDisplay, type Display } from './display';
 import { formatDate, formatTime } from './timeFormat';
@@ -18,6 +18,7 @@ export function announceDisplayChange() {
 export function TimezoneProvider({ children, sessionKey }: { children: ReactNode; sessionKey?: string }) {
   const [timezone, setTimezone] = useState('UTC');
   const [revision, setRevision] = useState(0);
+  const focused = useRef({ id: '', caret: null as number | null });
 
   useEffect(() => {
     if (!sessionKey) return;
@@ -30,7 +31,10 @@ export function TimezoneProvider({ children, sessionKey }: { children: ReactNode
           // Two changes in a row can be answered the other way round.
           if (!current || mine !== asked) return;
           if (config.timezone) setTimezone(config.timezone);
-          if (setDisplay(config)) setRevision((value) => value + 1);
+          if (!setDisplay(config)) return;
+          const active = document.activeElement;
+          focused.current = { id: active?.id ?? '', caret: active instanceof HTMLInputElement ? active.selectionStart : null };
+          setRevision((value) => value + 1);
         })
         .catch(() => {});
     };
@@ -38,6 +42,15 @@ export function TimezoneProvider({ children, sessionKey }: { children: ReactNode
     window.addEventListener(displayChanged, load);
     return () => { current = false; window.removeEventListener(displayChanged, load); setTimezone('UTC'); };
   }, [sessionKey]);
+
+  // Drawing everything again takes the keyboard away from the setting that was changed.
+  useEffect(() => {
+    const { id, caret } = focused.current;
+    const field = id ? document.getElementById(id) : null;
+    field?.focus({ preventScroll: true });
+    if (caret !== null && field instanceof HTMLInputElement) field.setSelectionRange(caret, caret);
+    focused.current = { id: '', caret: null };
+  }, [revision]);
 
   // The formatting helpers are not hooks, so a new key draws everything again.
   return (

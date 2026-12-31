@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api, type OAuthProviderConfig } from '../../api/client';
 import { invalidateQueriesWithPrefix, useQuery } from '../../lib/query';
 import { useOwnPassword } from '../settings/ownPassword';
-import { TestMessage, type TestResult } from '../settings/integrations/SettingsDialog';
+import { TestMessage, type TestResult } from '../settings/integrations/SettingsForm';
 import { CopyLink } from '../ui/CopyLink';
 import { FormDialog } from '../ui/FormDialog';
 import { SecretInput } from '../ui/SecretInput';

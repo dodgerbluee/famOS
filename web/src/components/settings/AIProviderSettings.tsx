@@ -4,7 +4,7 @@ import { invalidateQueriesWithPrefix } from '../../lib/query';
 import { FormDialog } from '../ui/FormDialog';
 import { SecretInput } from '../ui/SecretInput';
 import { Select } from '../ui/Select';
-import { TestMessage, type TestResult } from './integrations/SettingsDialog';
+import { TestMessage, type TestResult } from './integrations/SettingsForm';
 import { SourceList } from './integrations/SourceList';
 
 interface AIProvider {

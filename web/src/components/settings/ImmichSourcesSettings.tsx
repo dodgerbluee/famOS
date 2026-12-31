@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../../api/client';
 import { FormDialog } from '../ui/FormDialog';
 import { SecretInput } from '../ui/SecretInput';
-import { TestMessage, type TestResult } from './integrations/SettingsDialog';
+import { TestMessage, type TestResult } from './integrations/SettingsForm';
 import { SourceList } from './integrations/SourceList';
 
 interface ImmichSource {

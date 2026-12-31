@@ -28,19 +28,16 @@ export function PeopleTab() {
         {members?.length === 0 && <p className="py-3 text-ink-muted">Nobody yet.</p>}
         <div className="hz-rows">
           {members?.map((member) => (
-            <div key={member.id} className="flex items-center gap-3">
-              <Avatar name={member.name} color={member.color} photo={member.avatarUrl} size={44} />
-              <div className="min-w-0 flex-1">
-                <SettingRow
-                  title={member.name}
-                  badge={member.disabled && <Badge status="off">Disabled</Badge>}
-                  about={[ROLES[member.role], member.birthday && `${ageOn(member.birthday, today)} years old`, (member.canLogin || member.singleSignOn) && 'signs in'].filter(Boolean).join(' · ')}
-                >
-                  {isAdmin && member.role !== 'admin' && <button type="button" className="hz-button" aria-label={`Permissions of ${member.name}`} onClick={() => setOpen({ what: 'permissions', member })}>Permissions</button>}
-                  {canManage && (member.role !== 'admin' || isAdmin) && <button type="button" className="hz-button" aria-label={`Edit ${member.name}`} onClick={() => setOpen({ what: 'edit', member })}>Edit</button>}
-                </SettingRow>
-              </div>
-            </div>
+            <SettingRow
+              key={member.id}
+              media={<Avatar name={member.name} color={member.color} photo={member.avatarUrl} size={44} />}
+              title={member.name}
+              badge={member.disabled && <Badge status="off">Disabled</Badge>}
+              about={[ROLES[member.role], member.birthday && `${ageOn(member.birthday, today)} years old`, (member.canLogin || member.singleSignOn) && 'signs in'].filter(Boolean).join(' · ')}
+            >
+              {isAdmin && member.role !== 'admin' && <button type="button" className="hz-button" aria-label={`Permissions of ${member.name}`} onClick={() => setOpen({ what: 'permissions', member })}>Permissions</button>}
+              {canManage && (member.role !== 'admin' || isAdmin) && <button type="button" className="hz-button" aria-label={`Edit ${member.name}`} onClick={() => setOpen({ what: 'edit', member })}>Edit</button>}
+            </SettingRow>
           ))}
         </div>
       </Section>

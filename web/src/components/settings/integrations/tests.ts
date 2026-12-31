@@ -1,5 +1,5 @@
 import { api } from '../../../api/client';
-import type { TestResult } from './SettingsDialog';
+import type { TestResult } from './SettingsForm';
 
 const answers = (path: string, msg: string) => async (): Promise<TestResult> => {
   await api.get(path);
