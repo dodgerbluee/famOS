@@ -87,13 +87,8 @@ html:not([data-theme='light']) .app-canvas[data-calendar="true"] {
 
 .horizon-homelab-status { grid-column: 1; margin-inline-start: var(--page-gutter); }
 /* The build, last in the account menu */
-.horizon-version { display: flex; margin: 0.35rem 0.5rem 0.15rem; border: 1px solid var(--color-border-subtle); border-radius: 0.7rem; background: var(--color-panel); font-size: max(0.8125rem, var(--smallest-text)); }
-.horizon-version a { display: flex; min-height: 2.75rem; align-items: center; border-radius: 0.65rem; color: var(--color-ink-muted); }
-.horizon-version a:is(:hover, :focus-visible) { background: var(--color-panel-hover); color: var(--color-ink); }
-.horizon-build-link { min-width: 0; flex: 1; gap: 0.4rem; padding-inline: 0.5rem; }
-.horizon-build-link b { color: var(--color-ink); }
-.horizon-build-link span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.horizon-repo-link { width: 2.75rem; flex: none; justify-content: center; }
+.horizon-build { display: flex; min-height: 2.75rem; align-items: center; gap: 0.4rem; padding: 0.4rem 1rem 0.4rem 0.75rem; color: var(--color-ink-muted); font-size: max(0.8125rem, var(--smallest-text)); }
+.horizon-build:is(a):is(:hover, :focus-visible) { background: var(--color-panel-hover); color: var(--color-ink); }
 @media (min-width: 82rem) {
   .horizon-bottom { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .horizon-bottom .horizon-dock { grid-area: 1 / 2; max-width: 100%; margin-bottom: 0; }
