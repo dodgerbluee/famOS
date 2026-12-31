@@ -1,8 +1,8 @@
 # --- Stage 1: Build frontend ---
 FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend
 WORKDIR /app/web
-ARG APP_VERSION=dev
-ENV VITE_APP_VERSION=$APP_VERSION
+ARG VERSION=dev
+ENV VITE_APP_VERSION=$VERSION
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ .
