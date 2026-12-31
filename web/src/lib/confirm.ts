@@ -1,3 +1,5 @@
+import { isResting } from './wallRest';
+
 interface Question { id: number; text: string; action: string; message?: string; cancel: string; answer: (yes: boolean) => void }
 
 let question: Question | null = null;
@@ -15,7 +17,8 @@ export function askConfirm(text: string, action: string, { message, cancel = 'Ca
   return new Promise((answer) => publish({ id: nextId++, text, action, message, cancel, answer }));
 }
 
-export const askDiscard = () => askConfirm('Discard changes?', 'Discard changes', { message: 'What you changed here is not saved yet.', cancel: 'Keep editing' });
+/** A wall screen that goes back to Home by itself has nobody to ask. */
+export const askDiscard = async () => isResting() || askConfirm('Discard changes?', 'Discard changes', { message: 'What you changed here is not saved yet.', cancel: 'Keep editing' });
 
 export function answerConfirm(yes: boolean) {
   const current = question;

@@ -1,10 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { api, type CalendarEvent, type Countdown } from '../../api/client';
 import { getCalendarEventDateKey } from '../../lib/calendar';
-import { askConfirm } from '../../lib/confirm';
 import { defaultCountdownIcon } from '../../lib/countdowns';
 import { formatDate, fromDateKey, useTimezone } from '../../lib/timezone';
-import { Dialog } from '../ui/Dialog';
+import { FormDialog } from '../ui/FormDialog';
 import { Select } from '../ui/Select';
 
 const CATEGORIES = [
@@ -26,32 +25,10 @@ export function CountdownDialog({ countdown, events, onClose, onSaved }: {
     icon: countdown?.icon ?? '✨',
     calendarEventId: countdown?.calendarEventId ?? '',
   }));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
 
-  const run = async (work: () => Promise<unknown>, problem: string) => {
-    setBusy(true);
-    setError('');
-    try {
-      await work();
-      onSaved();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : problem);
-      setBusy(false);
-    }
-  };
-  const save = (event: FormEvent) => {
-    event.preventDefault();
-    if (busy) return;
-    if (!draft.title.trim() || !draft.eventDate) {
-      setError('Fill in what it is and the date.');
-      return;
-    }
-    void run(() => (countdown ? api.put(`/api/countdowns/${countdown.id}`, draft) : api.post('/api/countdowns', draft)), 'Could not save this countdown.');
-  };
-  const remove = async () => {
-    if (!countdown || !(await askConfirm('Delete this countdown?', 'Delete'))) return;
-    void run(() => api.delete(`/api/countdowns/${countdown.id}`), 'Could not delete this countdown.');
+  const save = async () => {
+    await (countdown ? api.put(`/api/countdowns/${countdown.id}`, draft) : api.post('/api/countdowns', draft));
+    onSaved();
   };
   const chooseEvent = (id: string) => {
     const event = events.find((item) => item.id === id);
@@ -59,39 +36,38 @@ export function CountdownDialog({ countdown, events, onClose, onSaved }: {
   };
 
   return (
-    <Dialog keepsTyping title={countdown ? 'Edit countdown' : 'New countdown'} onClose={onClose}>
-      <form noValidate onSubmit={save} className="space-y-3">
-        <label className="hz-field">Category
-          <Select value={draft.category} onValueChange={(value) => { const category = value as Countdown['category']; setDraft({ ...draft, category, icon: defaultCountdownIcon(category), calendarEventId: '' }); }} className="w-full px-3">
+    <FormDialog
+      title={countdown ? `Edit ${countdown.title}` : 'Add a countdown'}
+      action={countdown ? 'Save' : 'Add countdown'}
+      canSave={Boolean(draft.title.trim() && draft.eventDate)}
+      save={save}
+      remove={countdown && { action: 'Delete', title: `Delete ${countdown.title}?`, message: 'It goes away for everyone. It cannot be undone.', run: async () => { await api.delete(`/api/countdowns/${countdown.id}`); onSaved(); } }}
+      onClose={onClose}
+    >
+        <div className="hz-field"><span>Category</span>
+          <Select aria-label="Category" value={draft.category} onValueChange={(value) => { const category = value as Countdown['category']; setDraft({ ...draft, category, icon: defaultCountdownIcon(category), calendarEventId: '' }); }} className="hz-input">
             {CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </Select>
-        </label>
+        </div>
         {draft.category === 'calendar' && (
-          <label className="hz-field">Calendar event
-            <Select value={draft.calendarEventId} onValueChange={chooseEvent} className="w-full px-3">
+          <div className="hz-field"><span>Calendar event</span>
+            <Select aria-label="Calendar event" value={draft.calendarEventId} onValueChange={chooseEvent} className="hz-input">
               <option value="">Choose an upcoming event…</option>
               {events.map((event) => <option key={event.id} value={event.id}>{event.title} · {formatDate(fromDateKey(getCalendarEventDateKey(event, timezone), timezone), timezone, { month: 'short', day: 'numeric' })}</option>)}
             </Select>
-          </label>
+          </div>
         )}
         <label className="hz-field">What are we counting down to?
-          <input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} className="hz-input" placeholder="Summer vacation" />
+          <input required value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} className="hz-input" placeholder="Summer vacation" />
         </label>
         <div className="grid grid-cols-[1fr_90px] gap-3">
           <label className="hz-field">Date
-            <input type="date" value={draft.eventDate} onChange={(event) => setDraft({ ...draft, eventDate: event.target.value })} className="hz-input" />
+            <input type="date" required value={draft.eventDate} onChange={(event) => setDraft({ ...draft, eventDate: event.target.value })} className="hz-input" />
           </label>
           <label className="hz-field">Icon
             <input value={draft.icon} onChange={(event) => setDraft({ ...draft, icon: event.target.value })} className="hz-input text-center" />
           </label>
         </div>
-        {error && <p role="alert" className="text-sm text-negative">{error}</p>}
-        <div className="flex flex-wrap items-center gap-2 pt-2">
-          {countdown && <button type="button" disabled={busy} onClick={() => void remove()} className="min-h-11 px-3 font-semibold text-negative">Delete</button>}
-          <button type="button" onClick={onClose} className="hz-button ml-auto">Cancel</button>
-          <button type="submit" disabled={busy} className="hz-button hz-button--primary">{busy ? 'Saving…' : countdown ? 'Save' : 'Create countdown'}</button>
-        </div>
-      </form>
-    </Dialog>
+    </FormDialog>
   );
 }

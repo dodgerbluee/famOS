@@ -1,3 +1,5 @@
+import { askDiscard } from '../../lib/confirm';
+import { useUnsavedForm } from '../../lib/unsaved';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { MUSIC_SEARCH_MAX_CHARS, MUSIC_TOUCH_TARGET_CLASS, musicAlbumOverridePath, musicCardSubtitle, musicLibraryPath, type MusicLibraryItem, type MusicLibraryResponse } from '../../api/music';
@@ -48,6 +50,9 @@ function AlbumEditor({ item, serverId, online, saving, setSaving, back, onSaved 
     }
   }
 
+  const unchanged = hidden === Boolean(item.hidden) && (cover === undefined || (cover === '' && !item.customCover));
+  useUnsavedForm(!unchanged);
+
   async function save() {
     if (!path || saving || processing || !online) return;
     setSaving(true);
@@ -63,7 +68,7 @@ function AlbumEditor({ item, serverId, online, saving, setSaving, back, onSaved 
   }
 
   return <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-    <button type="button" ref={backButton} className={`${button} justify-self-start`} disabled={saving} onClick={back}>← Back to albums</button>
+    <button type="button" ref={backButton} className={`${button} justify-self-start`} disabled={saving} onClick={async () => { if (unchanged || await askDiscard()) back(); }}>← Back to albums</button>
     <div className="flex items-center gap-4">
       <Cover key={preview} src={preview} large />
       <div className="min-w-0">
@@ -89,7 +94,7 @@ function AlbumEditor({ item, serverId, online, saving, setSaving, back, onSaved 
     </div>
     {error && <p role="alert" className="text-sm text-negative">{error}</p>}
     {!online && <p role="status" className="text-sm text-ink-muted">Reconnect to save changes.</p>}
-    <button type="submit" className={`${button} justify-self-end`} disabled={!path || !online || saving || processing || (hidden === Boolean(item.hidden) && (cover === undefined || (cover === '' && !item.customCover)))}>
+    <button type="submit" className={`${button} justify-self-end`} disabled={!path || !online || saving || processing || unchanged}>
       {saving ? 'Saving…' : 'Save changes'}
     </button>
   </form>;
@@ -112,7 +117,7 @@ export function AlbumManager({ online, initialSearch, onClose, onChange }: { onl
 
   useEffect(() => { if (!editing) searchInput.current?.focus(); }, [editing]);
 
-  return <Dialog title="Manage albums" onClose={() => { if (!saving) onClose(); }} className="w-[min(94vw,40rem)] [&_header>button]:size-12">
+  return <Dialog title="Manage albums" busy={saving} keepsTyping={editing !== null} onClose={onClose} className="[&_header>button]:size-12">
     {editing ? <AlbumEditor item={editing.item} serverId={editing.serverId} online={online} saving={saving} setSaving={setSaving}
       back={() => setEditing(null)} onSaved={() => { setNotice(`Saved changes to ${editing.item.name}.`); setEditing(null); setPage(0); onChange(); }} /> : <div className="grid gap-3">
       <p className="text-sm text-ink-muted">Hide albums or replace their covers for your household in Horizon. This doesn’t change Music Assistant.</p>

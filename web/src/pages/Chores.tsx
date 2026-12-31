@@ -6,8 +6,6 @@ import { ChoreForm } from '../components/chores/ChoreForm';
 import { KidBoard, type KidChore } from '../components/chores/KidBoard';
 import { useActivity } from '../hooks/useActivity';
 import { Celebration } from '../components/ui/Celebration';
-import { ConfirmDialog } from '../components/ui/ConfirmDialog';
-import { Dialog } from '../components/ui/Dialog';
 import { EmptyState, LoadError, LoadingRows } from '../components/ui/States';
 import { useAuth } from '../contexts/AuthContext';
 import { useCurrencyName } from '../hooks/useCurrencyName';
@@ -26,7 +24,6 @@ export function Chores() {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [hideDone, setHideDone] = useState(false);
   const [editing, setEditing] = useState<ChoreTemplate | 'new' | null>(null);
-  const [removing, setRemoving] = useState<ChoreTemplate | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());
   const [celebrating, setCelebrating] = useState(false);
   const stopCelebrating = useCallback(() => setCelebrating(false), [setCelebrating]);
@@ -160,29 +157,13 @@ export function Chores() {
       )}
 
       {editing && (
-        <Dialog keepsTyping title={editing === 'new' ? 'New chore' : 'Edit chore'} onClose={closeForm}>
-          <ChoreForm
-            kids={kids}
-            pausedKids={(members ?? []).filter((member) => member.role === 'kid' && member.choresEnabled === false)}
-            editingTemplate={editing === 'new' ? undefined : editing}
-            currencyName={currencyName}
-            onSave={() => { closeForm(); invalidateQueriesWithPrefix('/api/chore-templates'); toast('Chore saved', 'success'); }}
-            onCancel={closeForm}
-            onDelete={editing === 'new' ? undefined : () => { setRemoving(editing); closeForm(); }}
-          />
-        </Dialog>
-      )}
-      {removing && (
-        <ConfirmDialog
-          title={`Remove ${removing.title}?`}
-          message="It disappears for everyone it is assigned to. Cash already earned stays."
-          action="Remove chore"
-          danger
-          onConfirm={async () => {
-            await api.delete(`/api/chore-templates/${removing.id}`);
-            invalidateQueriesWithPrefix('/api/chore-templates');
-          }}
-          onClose={() => setRemoving(null)}
+        <ChoreForm
+          kids={kids}
+          pausedKids={(members ?? []).filter((member) => member.role === 'kid' && member.choresEnabled === false)}
+          editingTemplate={editing === 'new' ? undefined : editing}
+          currencyName={currencyName}
+          onSave={() => invalidateQueriesWithPrefix('/api/chore-templates')}
+          onClose={closeForm}
         />
       )}
     </div>

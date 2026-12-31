@@ -1,5 +1,5 @@
 import { EventScroller } from './EventScroller';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   api,
@@ -24,7 +24,7 @@ import { getTimers } from '../../lib/timerQuery';
 import { asOf, WEATHER_GONE, WEATHER_OLD } from '../../lib/weatherAge';
 import { toastError } from '../../lib/toast';
 import { useNow } from '../../hooks/useNow';
-import { Dialog } from '../ui/Dialog';
+import { FormDialog } from '../ui/FormDialog';
 import { addDaysInTimezone, formatDate, formatTime, getDateKey, useTimezone } from '../../lib/timezone';
 
 /** Why a day has no events to show yet, or nothing when they are known. */
@@ -304,36 +304,21 @@ const TIMER_CHOICES = [1, 3, 5, 10, 15, 20, 30, 45, 60];
 function TimerDialog({ onClose }: { onClose: () => void }) {
   const [title, setTitle] = useState('');
   const [minutes, setMinutes] = useState('10');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
   const length = Number(minutes);
   const valid = Number.isFinite(length) && length > 0 && length <= 24 * 60;
-  const start = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!valid || saving) return;
-    setSaving(true);
-    try {
-      await api.post('/api/timers', { title: title.trim() || `${length} minute timer`, icon: '⏱️', durationSeconds: Math.round(length * 60) });
-      invalidateQuery('/api/timers');
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not start this timer.');
-      setSaving(false);
-    }
+  const start = async () => {
+    await api.post('/api/timers', { title: title.trim() || `${length} minute timer`, icon: '⏱️', durationSeconds: Math.round(length * 60) });
+    invalidateQuery('/api/timers');
   };
   return (
-    <Dialog title="New timer" onClose={onClose}>
-      <form className="space-y-4" onSubmit={start}>
+    <FormDialog title="New timer" action="Start" canSave={valid} save={start} onClose={onClose}>
         <div className="grid grid-cols-3 gap-2" role="group" aria-label="Minutes">
           {TIMER_CHOICES.map((choice) => <button key={choice} type="button" className="hz-button" aria-pressed={length === choice} onClick={() => setMinutes(String(choice))}>{choice} min</button>)}
         </div>
         <div className="grid grid-cols-[1fr_7rem] gap-3">
-          <label className="hz-field">Name (optional)<input className="hz-input" value={title} maxLength={80} placeholder="Pasta" onChange={(event) => setTitle(event.target.value)} /></label>
+          <label className="hz-field">Name<input className="hz-input" value={title} maxLength={80} placeholder="Pasta" onChange={(event) => setTitle(event.target.value)} /></label>
           <label className="hz-field">Minutes<input type="number" min="0.5" max="1440" step="any" className="hz-input" value={minutes} onChange={(event) => setMinutes(event.target.value)} /></label>
         </div>
-        {error && <p role="alert" className="text-sm text-negative">{error}</p>}
-        <button type="submit" className="hz-button hz-button--primary w-full" disabled={!valid || saving}>Start</button>
-      </form>
-    </Dialog>
+    </FormDialog>
   );
 }

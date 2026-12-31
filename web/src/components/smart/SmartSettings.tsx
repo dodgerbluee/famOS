@@ -1,4 +1,5 @@
-import { askConfirm } from '../../lib/confirm';
+import { askConfirm, askDiscard } from '../../lib/confirm';
+import { useUnsavedForm } from '../../lib/unsaved';
 import { temperatureSensors } from './readings';
 import { DeviceSettings } from './DeviceSettings';
 import { RoomSettings } from './RoomSettings';
@@ -68,6 +69,8 @@ export function SmartSettings({
     Object.keys(bindings).length !== Object.keys(settings.bindings).length ||
     Object.entries(bindings).some(([key, value]) => settings.bindings[key] !== value);
   const dirty = changed || settings.mode !== mode;
+  const unsaved = dirty || Boolean(token) || url !== settings.url;
+  useUnsavedForm(unsaved);
   const update = (key: string, value?: string) => {
     setBindings((current) => {
       const next = { ...current };
@@ -134,10 +137,10 @@ export function SmartSettings({
       .includes(query.toLowerCase());
   });
   async function dismiss() {
-    if (!busy && (!dirty || (await askConfirm('Discard unsaved changes?', 'Discard')))) close();
+    if (!busy && (!unsaved || (await askDiscard()))) close();
   }
   return (
-    <Dialog title="Smart settings" onClose={dismiss} className="smart-dialog">
+    <Dialog title="Smart settings" onClose={dismiss} size="wide" busy={busy} className="smart-dialog">
       <fieldset disabled={busy} className="smart-form">
         <nav>
           {['Devices', 'Rooms', 'Access', 'Connection'].map((section) => (
@@ -250,7 +253,7 @@ export function SmartSettings({
                   <input
                     type="password"
                     autoComplete="new-password"
-                    placeholder={settings.connected ? 'Connected · enter a new token to replace' : ''}
+                    placeholder={settings.connected ? 'Saved. Enter a new one to replace it.' : ''}
                     required
                     value={token}
                     onChange={(e) => setToken(e.target.value)}
@@ -264,7 +267,7 @@ export function SmartSettings({
                     disabled={dirty}
                     type="button"
                     onClick={async () => {
-                      if (await askConfirm('Disconnect and remove device mappings?', 'Disconnect'))
+                      if (await askConfirm('Disconnect Home Assistant?', 'Disconnect', { message: 'Its address and token, and the rooms and names you gave to devices, are deleted. Nothing changes in Home Assistant.' }))
                         void run(async () => {
                           await api.delete('/api/smart/connection');
                           setUrl('');
@@ -291,7 +294,7 @@ export function SmartSettings({
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   e.target.value = '';
-                  if (!file || (profile && !(await askConfirm('Replace this floor plan?', 'Replace')))) return;
+                  if (!file || (profile && !(await askConfirm('Replace the floor plan?', 'Replace', { message: 'The plan and room photos you have now are deleted. Your device settings stay.' })))) return;
                   void run(async () => {
                     if (file.size > 10 * 1024 * 1024) throw new Error('Choose a plan under 10 MB.');
                     const parsed = JSON.parse(await file.text());

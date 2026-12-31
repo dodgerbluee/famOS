@@ -1,0 +1,200 @@
+import { expect, test, type Page } from '@playwright/test';
+import { adminApi, kid, PASSWORD, pageFor } from './household.ts';
+
+const menu = (page: Page) => page.getByRole('button', { name: /^Account menu for/ });
+
+/** A parent of the family, who is not its admin. */
+async function parent(request: Parameters<typeof adminApi>[0], name: string) {
+  const response = await request.post('/api/family', { data: { name, role: 'parent', color: '#fab387', username: name.toLowerCase(), password: PASSWORD } });
+  expect(response.ok()).toBeTruthy();
+  return (await response.json()).id as string;
+}
+
+test('the account menu has everything in order, with the version', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex', { colorScheme: 'light' });
+  await page.goto('/');
+  await menu(page).click();
+  const items = page.locator('header').locator('button, a');
+  await expect(items).toContainText(['Dark mode', 'Settings', 'Admin', 'Sign out', /^Version (dev|\d+\.\d+\.\d+)/]);
+  await expect(page.getByRole('link', { name: /^Version / })).toHaveAttribute('href', 'https://github.com/dodgerbluee/famOS/releases');
+  await page.keyboard.press('Escape');
+  await expect(menu(page)).toBeFocused();
+
+  await kid(request, 'Robin');
+  const theirs = await pageFor(browser, 'robin');
+  await theirs.goto('/');
+  await menu(theirs).click();
+  await expect(theirs.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  for (const name of ['Settings', 'Admin']) await expect(theirs.getByRole('link', { name })).toHaveCount(0);
+});
+
+test('light and dark follow the device until someone chooses', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex', { colorScheme: 'light' });
+  const theme = page.locator('html');
+  await page.goto('/settings/appearance');
+  await expect(theme).toHaveAttribute('data-theme', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(theme).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: 'Light', exact: true }).click();
+  await page.reload();
+  await expect(theme).toHaveAttribute('data-theme', 'light');
+  await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible();
+});
+
+test('a wall screen stays dark and stays signed in', async ({ browser, request }) => {
+  await adminApi(request);
+  const { pairingToken } = await (await request.post('/api/kiosks', { data: { name: 'Hall' } })).json() as { pairingToken: string };
+  const context = await browser.newContext({ colorScheme: 'light', viewport: { width: 1920, height: 1080 }, hasTouch: true });
+  const page = await context.newPage();
+  await page.goto(`/kiosk/pair/${pairingToken}`);
+  await page.getByRole('button', { name: 'Pair this device' }).click();
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await menu(page).click();
+  for (const name of ['Settings', 'Admin']) await expect(page.getByRole('link', { name })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+});
+
+test('old addresses still open the right place, and a reload stays there', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  for (const [from, to] of [
+    ['/settings', '/settings/family'], ['/settings?section=display', '/settings/family'], ['/settings?section=family', '/settings/people'],
+    ['/settings?section=kiosks', '/settings/kiosks'], ['/settings?section=sso', '/admin/sign-in'], ['/batch', '/admin/jobs'],
+  ]) {
+    await page.goto(from);
+    await expect(page).toHaveURL(to);
+  }
+  await page.goto('/settings/account');
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Account', exact: true })).toHaveAttribute('aria-current', 'page');
+});
+
+test('a form asks before it is thrown away, however someone leaves', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/settings/cash');
+  await page.getByRole('link', { name: 'Friends and family' }).click();
+  await page.getByRole('button', { name: 'Add person' }).click();
+  const form = page.getByRole('dialog', { name: 'Add a person' });
+  await expect(form.getByLabel('Name', { exact: true })).toBeFocused();
+  await form.getByLabel('Name', { exact: true }).fill('Grandma');
+  const ask = page.getByRole('dialog', { name: 'Discard changes?' });
+  for (const leave of [
+    () => form.getByRole('button', { name: 'Cancel' }).click(),
+    () => form.getByRole('button', { name: 'Close dialog' }).click(),
+    () => page.keyboard.press('Escape'),
+    () => page.goBack(),
+  ]) {
+    await leave();
+    await ask.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(ask).toBeHidden();
+    await expect(form.getByLabel('Name', { exact: true })).toHaveValue('Grandma');
+  }
+  await page.keyboard.press('Escape');
+  await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Add person' })).toBeFocused();
+});
+
+test('something can be added, changed and deleted in Settings', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/settings/cash');
+  await page.getByRole('button', { name: 'Add quick reward' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Reason').fill('Raked leaves');
+  await dialog.getByLabel(/^Usual amount/).fill('3.50');
+  await dialog.getByRole('button', { name: 'Add quick reward' }).click();
+  await expect(page.locator('.hz-row', { hasText: 'Raked leaves' })).toContainText('$3.50');
+  await page.getByRole('button', { name: 'Edit Raked leaves' }).click();
+  await dialog.getByLabel('Reason').fill('Raked the yard');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Edit Raked the yard' }).click();
+  await dialog.getByRole('button', { name: 'Remove' }).click();
+  await page.getByRole('dialog', { name: 'Remove Raked the yard?' }).getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByText('Raked the yard')).toHaveCount(0);
+});
+
+test('a failed save keeps the form and says why', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/settings/account');
+  await page.getByRole('button', { name: 'Change password' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Change password' });
+  await dialog.getByLabel('Current password').fill('not this one');
+  await dialog.getByLabel('New password').fill('another-long-one');
+  await dialog.getByRole('button', { name: 'Change password' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(/not your current password/);
+  await expect(dialog.getByLabel('New password')).toHaveValue('another-long-one');
+});
+
+test('a new password signs the other devices out, and this one stays', async ({ browser, request }) => {
+  await adminApi(request);
+  await parent(request, 'Sam');
+  const page = await pageFor(browser, 'sam');
+  const other = await pageFor(browser, 'sam');
+  await page.goto('/settings/account');
+  await expect(page.getByText('Signed in on 1 other device')).toBeVisible();
+  await page.getByRole('button', { name: 'Change password' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Current password').fill(PASSWORD);
+  await dialog.getByLabel('New password').fill('correct-horse-2');
+  await dialog.getByRole('button', { name: 'Change password' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('You are not signed in anywhere else.')).toBeVisible();
+  await other.goto('/');
+  await expect(other).toHaveURL(/login/);
+  await page.goto('/admin');
+  await expect(page).toHaveURL('/');
+});
+
+test('an admin stops someone signing in and lets them back', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await parent(request, 'Jo');
+  const page = await pageFor(browser, 'alex');
+  const signIn = async () => (await (await browser.newContext()).request.post('/api/auth/login', { data: { username: 'jo', password: PASSWORD } })).status();
+  await page.goto('/admin/users');
+  for (const status of [401, 200]) {
+    await page.getByRole('button', { name: 'Edit Jo' }).click();
+    await page.getByRole('dialog').getByLabel('Can sign in').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    expect(await signIn()).toBe(status);
+  }
+  await request.delete(`/api/family/${id}`);
+});
+
+test('a saved key is never sent back, and stays when its field is left empty', async ({ browser, request }) => {
+  await adminApi(request);
+  await request.put('/api/settings', { data: { seerr_url: 'http://127.0.0.1:1', seerr_api_key: 'hidden-key' } });
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/settings/integrations');
+  await page.getByRole('button', { name: 'Edit Overseerr or Jellyseerr' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('API key', { exact: true })).toHaveValue('');
+  await expect(dialog).toContainText('Saved. Leave blank to keep it.');
+  await dialog.getByLabel('Address').fill('http://127.0.0.1:1/');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect((await (await request.get('/api/settings')).json()).seerr_api_key).toBe('********');
+  await page.getByRole('button', { name: 'Edit Overseerr or Jellyseerr' }).click();
+  await dialog.getByRole('button', { name: 'Disconnect' }).click();
+  await page.getByRole('dialog', { name: 'Disconnect Overseerr?' }).getByRole('button', { name: 'Disconnect' }).click();
+  await expect(page.locator('.hz-row', { hasText: 'Overseerr' })).toContainText('Off');
+  expect((await (await request.get('/api/settings')).json()).seerr_api_key).toBeFalsy();
+});
+
+test('logs can be read and filtered by an admin', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/admin/logs');
+  await expect(page.getByText(/Horizon is listening/)).toBeVisible();
+  await page.getByRole('button', { name: /^Show/ }).click();
+  await page.getByRole('option', { name: 'Errors', exact: true }).click();
+  await expect(page.getByText(/Horizon is listening/)).toHaveCount(0);
+});

@@ -1,8 +1,7 @@
-import { askConfirm } from '../lib/confirm';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, type ChoreTemplate, type FamilyMember } from '../api/client';
-import { Dialog } from '../components/ui/Dialog';
+import { LoadError } from '../components/ui/States';
 import { Select } from '../components/ui/Select';
 import { useAuth } from '../contexts/AuthContext';
 import { useCurrencyName } from '../hooks/useCurrencyName';
@@ -43,7 +42,7 @@ interface HistoryResponse {
 }
 
 const historyPath = '/api/chore-templates/history';
-const control = 'min-h-10 rounded-control border border-border-subtle bg-panel px-3 py-2 text-sm text-ink';
+const control = 'min-h-11 rounded-control border border-border-subtle bg-panel px-3 py-2 text-sm text-ink';
 const frequencyLabels: Record<string, string> = { daily: 'Daily', weekly: 'Weekly', once: 'One-time', custom: 'Custom' };
 const statusLabel = { done: 'Done', open: 'Open', unrecorded: 'No check-off recorded' };
 const dateOptions = { year: 'numeric', month: 'short', day: 'numeric' } as const;
@@ -55,7 +54,6 @@ export function ChoreManagement() {
   const currencyName = useCurrencyName();
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState(false);
-  const [actionError, setActionError] = useState('');
   const today = getDateKey(new Date(), timezone);
   const requestedEnd = params.get('end') ?? '';
   const validEnd = /^\d{4}-\d{2}-\d{2}$/.test(requestedEnd) && Number.isFinite(Date.parse(requestedEnd));
@@ -75,24 +73,12 @@ export function ChoreManagement() {
 
   const selectChore = (nextId: string) => {
     setEditing(false);
-    setActionError('');
     setParams({ id: nextId });
   };
 
   const refresh = () => {
-    setEditing(false);
     invalidateQueriesWithPrefix('/api/chore-templates');
     invalidateQueriesWithPrefix('/api/dashboard');
-  };
-
-  const removeChore = async () => {
-    if (!chore || !(await askConfirm(`Remove ${chore.title} from the active chores list?`, 'Remove'))) return;
-    try {
-      await api.delete(`/api/chore-templates/${encodeURIComponent(chore.id)}`);
-      refresh();
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Could not remove chore.');
-    }
   };
 
   return (
@@ -103,7 +89,7 @@ export function ChoreManagement() {
       </header>
       {!canManage ? <p className="text-ink-muted">You need permission to manage chores.</p> : <>
         {catalog.loading && <p role="status" className="text-ink-muted">Loading chores…</p>}
-        {catalog.error && <p role="alert" className="text-negative">Could not load the chore list.</p>}
+        {catalog.error && <LoadError what="the chores" onRetry={catalog.refetch} shown={chores.length > 0} />}
         {failures && failures.length > 0 && <p role="status" className="rounded-control border border-border-subtle bg-panel p-3 text-sm text-ink-muted">Could not reach the list of {failures.join(', ')}. Saved check-offs are still shown.</p>}
         {chores.length > 0 && (
           <label className="flex flex-col gap-1 text-sm font-medium text-ink-muted sm:max-w-lg">
@@ -126,7 +112,7 @@ export function ChoreManagement() {
                 <h2 className="text-lg font-semibold text-ink">{chore.icon} {chore.title}</h2>
                 <p className="text-sm text-ink-muted">{chore.active ? 'Active' : 'Archived'} · {frequencyLabels[chore.recurrence] || chore.recurrence}</p>
               </div>
-              {chore.active && <button type="button" className={control} onClick={() => { setActionError(''); setEditing(true); }}>{needsRepair ? 'Review and repair' : 'Edit chore'}</button>}
+              {chore.active && <button type="button" className={control} onClick={() => setEditing(true)}>{needsRepair ? 'Review and repair' : 'Edit chore'}</button>}
             </div>
             {needsRepair && <p className="rounded-control border border-border-subtle bg-panel-raised p-3 text-sm text-ink">Some assignments need attention. Review and save the chore to sync its frequency and put back what is missing for the selected kids.</p>}
             <ul className="divide-y divide-border-subtle">
@@ -182,18 +168,16 @@ export function ChoreManagement() {
             ) : <p className="text-sm text-ink-muted">No recorded or scheduled occurrences in this date range.</p>}
           </section>
         </>}
-        {editing && chore && <Dialog keepsTyping title="Edit chore" onClose={() => setEditing(false)}>
-          {actionError && <p role="alert" className="mb-3 text-sm text-negative">{actionError}</p>}
+        {editing && chore && (
           <ChoreForm
             kids={members.filter(member => member.role === 'kid' && member.choresEnabled !== false)}
             pausedKids={members.filter(member => member.role === 'kid' && member.choresEnabled === false)}
             editingTemplate={chore}
             currencyName={currencyName}
             onSave={refresh}
-            onCancel={() => setEditing(false)}
-            onDelete={removeChore}
+            onClose={() => setEditing(false)}
           />
-        </Dialog>}
+        )}
       </>}
     </div>
   );
