@@ -1,6 +1,8 @@
 package db
 
 import (
+	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,5 +53,165 @@ func TestSecretsAreEncrypted(t *testing.T) {
 	defer d.Close()
 	if got := d.setting("seerr_api_key"); got != "" {
 		t.Fatalf("read %q with another key", got)
+	}
+}
+
+func TestAnUnfinishedKeyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	key := filepath.Join(filepath.Dir(path), keyFile)
+	// A full disk: nothing may be left under the real name.
+	os.MkdirAll(filepath.Join(key+".unfinished", "x"), 0o755)
+	if _, err := New(path); err == nil {
+		t.Fatal("started without a key")
+	}
+	if _, err := os.Stat(key); !os.IsNotExist(err) {
+		t.Fatalf("left a key file: %v", err)
+	}
+	os.RemoveAll(key + ".unfinished")
+
+	// An empty one from before, while nothing is encrypted yet.
+	os.WriteFile(key, nil, 0o600)
+	d, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := os.ReadFile(key); len(saved) != 32 {
+		t.Fatalf("key has %d bytes", len(saved))
+	}
+	d.Exec(`INSERT INTO app_settings (key, value) VALUES ('seerr_api_key', ?)`, d.Seal(`"hush"`))
+	d.Close()
+
+	// With something encrypted, a new key would lose it for good.
+	os.WriteFile(key, nil, 0o600)
+	if _, err := New(path); err == nil || !strings.Contains(err.Error(), "restore it from a backup") {
+		t.Fatalf("got %v", err)
+	}
+	if saved, _ := os.ReadFile(key); len(saved) != 0 {
+		t.Fatal("replaced a key that is in use")
+	}
+}
+
+// readable counts the keys that can be found in the raw files of a database.
+func readable(t *testing.T, path string) (found int) {
+	t.Helper()
+	for _, file := range []string{path, path + "-wal", path + "-shm"} {
+		content, err := os.ReadFile(file)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		found += strings.Count(string(content), "plain-key-")
+	}
+	return found
+}
+
+// usedForYears is a database from before encryption, with keys that are in use, were
+// replaced, and were deleted.
+func usedForYears(t *testing.T) (path string) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), "home.db")
+	d, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	old, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.SetMaxOpenConns(1)
+	for i := range 300 {
+		if _, err := old.Exec(`INSERT INTO ai_providers (id, name, url, api_key) VALUES (?1, ?1, 'http://ai.test', ?2);
+			INSERT INTO calendar_sources (id, name, type, url, color) VALUES (?1, ?1, 'ics_url', 'https://calendar.test/' || ?2, '#fff')`,
+			fmt.Sprint(i), fmt.Sprintf("plain-key-%d-%s", i, strings.Repeat("x", 200+i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := old.Exec(`UPDATE ai_providers SET api_key = 'plain-key-new-' || id WHERE id % 3 = 0; DELETE FROM ai_providers WHERE id % 3 = 1;
+		DELETE FROM calendar_sources WHERE id % 2 = 0; PRAGMA user_version = 9`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	return path
+}
+
+func TestOldKeysLeaveTheFiles(t *testing.T) {
+	path := usedForYears(t)
+	if before := readable(t, path); before < 200 {
+		t.Fatalf("only %d readable keys to begin with", before)
+	}
+	d, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	// These are also the files that a kill would leave.
+	if left := readable(t, path); left != 0 {
+		t.Fatalf("%d keys can be read while running", left)
+	}
+	var key, address string
+	if err := d.QueryRow(`SELECT a.api_key, c.url FROM ai_providers a, calendar_sources c WHERE a.id = '5' AND c.id = '5'`).Scan(d.Secret(&key), d.Secret(&address)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(key, "plain-key-5-") || !strings.HasPrefix(address, "https://calendar.test/plain-key-5-") {
+		t.Fatalf("key %q, address %q", key, address)
+	}
+	d.Exec(`UPDATE ai_providers SET api_key = ? WHERE id = '5'`, d.Seal("plain-key-again"))
+	d.Exec(`DELETE FROM ai_providers WHERE id = '6'`)
+	if left := readable(t, path); left != 0 {
+		t.Fatalf("%d keys can be read after a change", left)
+	}
+	d.Close()
+	if left := readable(t, path); left != 0 {
+		t.Fatalf("%d keys can be read after a stop", left)
+	}
+}
+
+func TestClearingOldKeysIsTriedAgain(t *testing.T) {
+	path := usedForYears(t)
+	// Another reader is in the way, so the first start cannot finish it.
+	reader, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	inTheWay, err := reader.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := inTheWay.QueryRow(`SELECT COUNT(*) FROM ai_providers`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	d, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Exec(`PRAGMA busy_timeout = 50`)
+	if err := d.Migrate(); err != nil {
+		t.Fatalf("did not start: %v", err)
+	}
+	if readable(t, path) == 0 {
+		t.Fatal("nothing was in the way, so this test proves nothing")
+	}
+	inTheWay.Rollback()
+	reader.Close()
+	d.Close()
+	if d, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	if left := readable(t, path); left != 0 {
+		t.Fatalf("%d keys can be read after the next start", left)
 	}
 }
