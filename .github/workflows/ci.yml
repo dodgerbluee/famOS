@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Weekly, so `dev` gets fixes in its system packages.
+  schedule:
+    - cron: '23 9 * * 3'
   workflow_dispatch:
 
 permissions:
@@ -23,7 +26,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: server/go.mod
+          go-version: '1.27' # the version in the Dockerfile
           cache-dependency-path: server/go.sum
       - name: Go vet and tests
         working-directory: server
@@ -72,7 +75,7 @@ jobs:
           fail-on-severity: high
 
   workflows:
-    uses: dodgerbluee/workflows/.github/workflows/lint-workflows.yml@847f0ec7ae6e1125ea43ce82c542ea885044a2cd # v2
+    uses: dodgerbluee/workflows/.github/workflows/lint-workflows.yml@b405f2f10a538574c7e42096b6b3354bfbb9f250 # v2
 
   image:
     needs: [test, compose]
@@ -82,4 +85,4 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-    uses: dodgerbluee/workflows/.github/workflows/image.yml@847f0ec7ae6e1125ea43ce82c542ea885044a2cd # v2
+    uses: dodgerbluee/workflows/.github/workflows/image.yml@b405f2f10a538574c7e42096b6b3354bfbb9f250 # v2
