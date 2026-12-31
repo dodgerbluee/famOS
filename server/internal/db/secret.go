@@ -243,16 +243,22 @@ func (d *DB) markOldKeys(mark int) error {
 // database's name. VACUUM would do it in place, but it writes everything twice, in one
 // go, and that made containers with a memory limit run out of it.
 func (d *DB) replaceFile(path, fresh string) (err error) {
+	// A command such as reset-password waits in open until the new file is in place.
+	unlock, err := lockFolder(path, syscall.LOCK_EX)
+	if err != nil {
+		return fmt.Errorf("could not keep others out: %w", err)
+	}
+	defer unlock()
 	// The connection starts anew either way, which also ends the lock below.
 	defer func() {
 		d.DB.Close()
-		again, openErr := open(d.path)
+		again, openErr := connect(d.path)
 		if openErr == nil {
 			d.DB = again
 		}
 		err = errors.Join(err, openErr)
 	}()
-	// Without its log the database is one file, and this fails while anyone else has it open.
+	// Without its log the database is one file, and this fails while anyone else had it open before.
 	var mode string
 	if err := d.QueryRow(`PRAGMA locking_mode = EXCLUSIVE`).Scan(&mode); err != nil {
 		return err
@@ -273,7 +279,7 @@ func (d *DB) replaceFile(path, fresh string) (err error) {
 	if err := os.Remove(path + "-journal"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return moveInto(fresh, path)
+	return putInPlace(fresh, path)
 }
 
 // finishCopy takes the mark off the copy, and gives it the owner and rights of the original.
@@ -324,6 +330,8 @@ func (d *DB) roomToClear(path string) error {
 	}
 	return nil
 }
+
+var putInPlace = moveInto
 
 var freeSpace = func(folder string) (uint64, error) {
 	var disk syscall.Statfs_t
