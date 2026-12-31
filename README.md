@@ -146,7 +146,7 @@ To upgrade, pull the new image and start it: `docker compose pull && docker comp
 
 ## Development
 
-Prerequisites: Go 1.25+, Node 22+
+Prerequisites: Go 1.26+, Node 24+
 
 **1. Start the API server:**
 

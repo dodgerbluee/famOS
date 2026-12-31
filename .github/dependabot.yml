@@ -1,7 +1,8 @@
 version: 2
 
-# Small updates arrive together each month and major versions get
-# their own pull request. Security fixes arrive at once; new releases wait a week, in case one turns out to be bad.
+# Small updates arrive together each month and merge themselves once CI passes. Major
+# versions get their own pull request and wait for a person. Security fixes arrive at
+# once; new releases wait a week, in case one turns out to be bad.
 updates:
   - package-ecosystem: gomod
     directory: /server
