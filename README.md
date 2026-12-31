@@ -40,7 +40,13 @@ volumes:
   horizon:
 ```
 
-The image runs on Intel/AMD and ARM (a Raspberry Pi 4 or 5) and reports its health at `/healthz`. It starts as root only to give the data folder to its own user (10001), then runs without root. With `user: "1000:1000"` it runs as that user from the start, who must then be able to write to the folder.
+The image runs on Intel/AMD and ARM (a Raspberry Pi 4 or 5) and reports its health at `/healthz`. It starts as root only to give the data folder to its own user (10001), then runs without root. With `user: "1000:1000"` it runs as that user from the start, who must then be able to write to the folder. For a folder that another user owns, stop Horizon and run this once first:
+
+```sh
+docker compose run --rm --user root --entrypoint sh horizon -c 'mkdir -p /data/backups && chown -hR 1000:1000 /data'
+```
+
+Where the container may not change owners or users, as with `cap_drop: ALL`, Horizon keeps running as root and logs a warning. To drop root there too, add `cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]`.
 
 ## First run
 
@@ -81,7 +87,7 @@ These can also be set as env vars (useful for Docker). In-app settings override 
 | `OAUTH_ISSUER_URL` | | OIDC issuer URL |
 | `OAUTH_SCOPES` | `openid,profile,email` | Comma-separated OIDC scopes |
 | `OAUTH_AUTO_REGISTER` | `false` | Create a **parent** account for anyone the sign-in service lets through |
-| `OAUTH_ALLOW_LOCAL_LOGIN` | `true` | Show username/password on the login page |
+| `OAUTH_ALLOW_LOCAL_LOGIN` | `true` | `false` puts "Use a password" behind single sign-on on the login page. Passwords keep working for everyone who has one, so nobody is locked out when single sign-on is down |
 | `FRONTEND_URL` | `http://localhost:5173` | The address you type in the browser. Needed when a reverse proxy changes the host name: changes from an address that Horizon does not know are refused |
 | `AI_PROVIDER` | `ollama` | AI provider (`ollama`) |
 | `OLLAMA_URL` | `http://localhost:11434` | Ollama server URL |
@@ -121,9 +127,9 @@ docker compose exec horizon ./sandershome backup
 
 This writes a complete copy of the database to `data/backups/`, also while Horizon is running. Don't copy the database file itself while it runs: recent changes live in a second file next to it. Uploaded photos are in `data/uploads`; copy that folder too. A photo that nothing shows any more moves to `data/uploads/removed` and is deleted 30 days later. Photos can take 5 GB in all, and one person can add 200 MB a day.
 
-To restore, stop Horizon, put the copy in place of the database file, delete any `-wal` and `-shm` files next to it, and start again. When a new version has to update the database, it first saves a copy next to it named `<database>.before-v<number>`.
+To restore, stop Horizon, put the copy in place of the database file, delete any `-wal` and `-shm` files next to it, and start again. When a new version has to update the database, it first saves a copy next to it named `<database>.before-v<number>`, and checks that the copy is complete. If it cannot make one, for example because the disk is full, it stops and changes nothing: make room and start again. An earlier copy is never replaced; the next one gets the date in its name. Delete them yourself once the new version works for you.
 
-Back up `encryption-key`, next to the database, with it. Passwords and keys for other services are encrypted with it, so a database without its key works but asks for those again.
+Back up `encryption-key`, next to the database, with it. Passwords and keys for other services, and the addresses of calendars, are encrypted with it, so a database without its key works but asks for those again.
 
 To upgrade, pull the new image and start it: `docker compose pull && docker compose up -d`. Versions cannot go back over a database that a newer one updated; put the `.before-v<number>` copy in place first.
 
@@ -131,8 +137,8 @@ To upgrade, pull the new image and start it: `docker compose pull && docker comp
 
 - Horizon is made for a home network. To reach it from outside, put it behind HTTPS or a VPN.
 - New passwords need 10 characters, or 4 for kids. They are stored hashed with Argon2id. Older passwords keep working and are rehashed at the next sign-in.
-- Keys for other services are encrypted in the database and are never sent to a browser. Copies from before this version still hold them readable, so treat old backups as secret.
-- Wrong passwords are limited per address and per account. A new password signs out that person's other devices.
+- Keys for other services and calendar addresses are encrypted in the database and are never sent to a browser. Copies from before this version still hold them readable, so treat old backups as secret.
+- Wrong passwords are limited per address and per account, for 15 minutes. A browser or address that signed in to the account before is not held up by guesses from elsewhere. If someone keeps an account locked for every new browser, restart Horizon, which clears the counts, and sign in at once; if the password is lost too, use `reset-password` first. A new password signs out that person's other devices.
 
 ## Development
 
