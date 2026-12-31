@@ -72,11 +72,14 @@ jobs:
           fail-on-severity: high
 
   workflows:
-    uses: dodgerbluee/workflows/.github/workflows/lint-workflows.yml@9fd013a8fbf4d35fd075529b381086f8263d09d4 # v1
+    uses: dodgerbluee/workflows/.github/workflows/lint-workflows.yml@b92073be35bae8dde40d6782dfc4570844b0f4d5 # v2
 
   image:
     needs: [test, compose]
     permissions:
       contents: read
       packages: write
-    uses: dodgerbluee/workflows/.github/workflows/image.yml@9fd013a8fbf4d35fd075529b381086f8263d09d4 # v1
+      id-token: write
+      attestations: write
+      security-events: write
+    uses: dodgerbluee/workflows/.github/workflows/image.yml@b92073be35bae8dde40d6782dfc4570844b0f4d5 # v2
