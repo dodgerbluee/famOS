@@ -78,12 +78,12 @@ func NewMusicService(database *db.DB) *MusicService {
 
 const musicServerColumns = `SELECT id, family_id, name, url, token, enabled, library_revision FROM music_servers`
 
-func scanMusicServer(scan func(...any) error) (*MusicServer, error) {
-	var s MusicServer
-	if err := scan(&s.ID, &s.FamilyID, &s.Name, &s.URL, &s.Token, &s.Enabled, &s.LibraryRevision); err != nil {
+func (s *MusicService) scanServer(scan func(...any) error) (*MusicServer, error) {
+	var server MusicServer
+	if err := scan(&server.ID, &server.FamilyID, &server.Name, &server.URL, s.db.Secret(&server.Token), &server.Enabled, &server.LibraryRevision); err != nil {
 		return nil, err
 	}
-	return &s, nil
+	return &server, nil
 }
 
 func (s *MusicService) players(serverID string) ([]MusicPlayer, error) {
@@ -129,7 +129,7 @@ func (s *MusicService) ListServers(familyID string) ([]MusicServer, error) {
 
 	servers := []MusicServer{}
 	for rows.Next() {
-		server, err := scanMusicServer(rows.Scan)
+		server, err := s.scanServer(rows.Scan)
 		if err != nil {
 			rows.Close()
 			return nil, err
@@ -155,7 +155,7 @@ func (s *MusicService) ListServers(familyID string) ([]MusicServer, error) {
 // GetServer fetches one server by id within the family, so one family can
 // never read or touch another family's server by guessing ids.
 func (s *MusicService) GetServer(id, familyID string) (*MusicServer, error) {
-	server, err := scanMusicServer(s.db.QueryRow(musicServerColumns+` WHERE id = ? AND family_id = ?`, id, familyID).Scan)
+	server, err := s.scanServer(s.db.QueryRow(musicServerColumns+` WHERE id = ? AND family_id = ?`, id, familyID).Scan)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ func (s *MusicService) ServerForFamily(familyID string) (*MusicServer, error) {
 	if familyID == "" {
 		return nil, sql.ErrNoRows
 	}
-	server, err := scanMusicServer(s.db.QueryRow(musicServerColumns+` WHERE family_id = ? AND enabled = 1 ORDER BY created_at, rowid LIMIT 1`, familyID).Scan)
+	server, err := s.scanServer(s.db.QueryRow(musicServerColumns+` WHERE family_id = ? AND enabled = 1 ORDER BY created_at, rowid LIMIT 1`, familyID).Scan)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +206,7 @@ func (s *MusicService) CreateServer(familyID, name, rawURL, token string) (*Musi
 	}
 	if _, err := s.db.Exec(
 		`INSERT INTO music_servers (id, family_id, name, url, token) VALUES (?, ?, ?, ?, ?)`,
-		server.ID, server.FamilyID, server.Name, server.URL, server.Token,
+		server.ID, server.FamilyID, server.Name, server.URL, s.db.Seal(server.Token),
 	); err != nil {
 		return nil, err
 	}
@@ -222,7 +222,7 @@ func (s *MusicService) UpdateServer(id, familyID, name, rawURL, token string, se
 		return nil, err
 	}
 	defer tx.Rollback()
-	current, err := scanMusicServer(tx.QueryRow(musicServerColumns+` WHERE id = ? AND family_id = ?`, id, familyID).Scan)
+	current, err := s.scanServer(tx.QueryRow(musicServerColumns+` WHERE id = ? AND family_id = ?`, id, familyID).Scan)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +254,7 @@ func (s *MusicService) UpdateServer(id, familyID, name, rawURL, token string, se
 		return nil, err
 	}
 	if err := tx.QueryRow(`UPDATE music_servers SET name = ?, library_revision = library_revision + (url <> ?), url = ?, token = ?, enabled = ?
-		WHERE id = ? AND family_id = ? RETURNING library_revision`, current.Name, current.URL, current.URL, current.Token, current.Enabled, id, familyID).Scan(&current.LibraryRevision); err != nil {
+		WHERE id = ? AND family_id = ? RETURNING library_revision`, current.Name, current.URL, current.URL, s.db.Seal(current.Token), current.Enabled, id, familyID).Scan(&current.LibraryRevision); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {

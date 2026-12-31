@@ -1,8 +1,6 @@
 package api
 
 import (
-	"database/sql"
-	"github.com/sandershome/server/internal/service"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,15 +10,17 @@ import (
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/db"
 	"github.com/sandershome/server/internal/oauth"
+	"github.com/sandershome/server/internal/service"
 )
 
 type OAuthAdminHandler struct {
 	db       *db.DB
 	registry *oauth.Registry
+	logins   *signInLimiter
 }
 
-func NewOAuthAdminHandler(database *db.DB, registry *oauth.Registry) *OAuthAdminHandler {
-	return &OAuthAdminHandler{db: database, registry: registry}
+func NewOAuthAdminHandler(database *db.DB, registry *oauth.Registry, logins *signInLimiter) *OAuthAdminHandler {
+	return &OAuthAdminHandler{db: database, registry: registry, logins: logins}
 }
 
 type oauthProviderRow struct {
@@ -69,7 +69,7 @@ func (h *OAuthAdminHandler) List(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
 	for rows.Next() {
 		var row oauthProviderRow
-		if err := scanProviderRow(rows, &row); err != nil {
+		if err := h.scan(rows, &row); err != nil {
 			continue
 		}
 		out = append(out, shapeProvider(row))
@@ -88,6 +88,9 @@ func (h *OAuthAdminHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Scopes       string `json:"scopes"`
 		AutoRegister *bool  `json:"autoRegister"`
 		Enabled      *bool  `json:"enabled"`
+		// CurrentPassword is that of the admin: whoever runs a provider decides who
+		// signs in with it, admins included.
+		CurrentPassword string `json:"currentPassword"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
@@ -127,6 +130,10 @@ func (h *OAuthAdminHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !confirmsThemselves(w, r, h.db, h.logins, req.CurrentPassword) {
+		return
+	}
+
 	autoRegister := false
 	if req.AutoRegister != nil {
 		autoRegister = *req.AutoRegister
@@ -142,7 +149,7 @@ func (h *OAuthAdminHandler) Create(w http.ResponseWriter, r *http.Request) {
 		INSERT INTO oauth_providers
 			(id, name, display_name, provider_type, client_id, client_secret, issuer_url, scopes, auto_register, enabled, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, name, displayName, providerType, clientID, req.ClientSecret, issuerURL, scopes, autoRegister, enabled, now, now)
+		id, name, displayName, providerType, clientID, h.db.Seal(req.ClientSecret), issuerURL, scopes, autoRegister, enabled, now, now)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			writeError(w, http.StatusConflict, "a provider with this name already exists")
@@ -178,6 +185,8 @@ func (h *OAuthAdminHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Scopes       *string `json:"scopes"`
 		AutoRegister *bool   `json:"autoRegister"`
 		Enabled      *bool   `json:"enabled"`
+		// CurrentPassword is needed for all but another name, other scopes and turning things off.
+		CurrentPassword string `json:"currentPassword"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
@@ -230,6 +239,11 @@ func (h *OAuthAdminHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
+	letsOthersIn := providerType != existing.ProviderType || clientID != existing.ClientID || clientSecret != existing.ClientSecret ||
+		issuerURL != existing.IssuerURL || (autoRegister && !existing.AutoRegister) || (enabled && !existing.Enabled)
+	if letsOthersIn && !confirmsThemselves(w, r, h.db, h.logins, req.CurrentPassword) {
+		return
+	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err = h.db.Exec(`
@@ -237,7 +251,7 @@ func (h *OAuthAdminHandler) Update(w http.ResponseWriter, r *http.Request) {
 			display_name = ?, provider_type = ?, client_id = ?, client_secret = ?,
 			issuer_url = ?, scopes = ?, auto_register = ?, enabled = ?, updated_at = ?
 		WHERE id = ?`,
-		displayName, providerType, clientID, clientSecret, issuerURL, scopes, autoRegister, enabled, now, id)
+		displayName, providerType, clientID, h.db.Seal(clientSecret), issuerURL, scopes, autoRegister, enabled, now, id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update provider")
 		return
@@ -274,7 +288,7 @@ func (h *OAuthAdminHandler) getProvider(id string) (*oauthProviderRow, error) {
 		       auto_register, enabled, created_at, updated_at
 		FROM oauth_providers WHERE id = ?`, id)
 	var out oauthProviderRow
-	if err := scanProvider(row, &out); err != nil {
+	if err := h.scan(row, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -284,13 +298,9 @@ type providerScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanProviderRow(rows *sql.Rows, out *oauthProviderRow) error {
-	return scanProvider(rows, out)
-}
-
-func scanProvider(s providerScanner, out *oauthProviderRow) error {
+func (h *OAuthAdminHandler) scan(s providerScanner, out *oauthProviderRow) error {
 	return s.Scan(
-		&out.ID, &out.Name, &out.DisplayName, &out.ProviderType, &out.ClientID, &out.ClientSecret,
+		&out.ID, &out.Name, &out.DisplayName, &out.ProviderType, &out.ClientID, h.db.Secret(&out.ClientSecret),
 		&out.IssuerURL, &out.Scopes, &out.AutoRegister, &out.Enabled, &out.CreatedAt, &out.UpdatedAt,
 	)
 }

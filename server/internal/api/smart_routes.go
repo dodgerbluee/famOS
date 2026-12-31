@@ -89,7 +89,7 @@ func (h *smartAPI) open(adminOnly bool, need string, next func(*smartRequest)) h
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
-		err := h.db.QueryRowContext(r.Context(), "SELECT base_url, token, kiosk_mode, bindings FROM smart_home WHERE family_id=?", q.family).Scan(&q.conn.URL, &q.conn.Token, &q.mode, &q.raw)
+		err := h.db.QueryRowContext(r.Context(), "SELECT base_url, token, kiosk_mode, bindings FROM smart_home WHERE family_id=?", q.family).Scan(&q.conn.URL, h.db.Secret(&q.conn.Token), &q.mode, &q.raw)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) || json.Unmarshal([]byte(q.raw), &q.bindings) != nil {
 			q.broken()
 			return
@@ -245,7 +245,7 @@ func (h *smartAPI) connect(q *smartRequest) {
 		q.fail(502, areasUnreadable)
 		return
 	}
-	h.save(q, "INSERT INTO smart_home(family_id,base_url,token) VALUES(?,?,?) ON CONFLICT(family_id) DO UPDATE SET base_url=excluded.base_url,token=excluded.token,bindings=CASE WHEN base_url=excluded.base_url THEN bindings ELSE '{}' END", q.family, next.URL, next.Token)
+	h.save(q, "INSERT INTO smart_home(family_id,base_url,token) VALUES(?,?,?) ON CONFLICT(family_id) DO UPDATE SET base_url=excluded.base_url,token=excluded.token,bindings=CASE WHEN base_url=excluded.base_url THEN bindings ELSE '{}' END", q.family, next.URL, h.db.Seal(next.Token))
 }
 
 func (h *smartAPI) areas(q *smartRequest) {

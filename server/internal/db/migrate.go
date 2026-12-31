@@ -2,13 +2,20 @@ package db
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"log"
+	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/sandershome/server/internal/logs"
 )
 
 // migrations each run once, in order. The database remembers how many it has had
@@ -35,6 +42,18 @@ var migrations = []func(*DB) error{
 	},
 	moveCameraVariablesToSettings,
 	dropImmichPhotoExclusions,
+	func(d *DB) error {
+		return addColumns(d, []column{
+			{"family_members", "email", "TEXT NOT NULL DEFAULT ''"},
+			{"family_members", "disabled", "BOOLEAN NOT NULL DEFAULT FALSE"},
+			{"family_members", "last_sign_in_at", "DATETIME"},
+			// Goes up with every new password or role, and when someone is turned off or on.
+			{"family_members", "access_changes", "INTEGER NOT NULL DEFAULT 0"},
+			{"oauth_states", "member_id", "TEXT NOT NULL DEFAULT ''"},
+			{"oauth_states", "session_id", "TEXT NOT NULL DEFAULT ''"},
+		})
+	},
+	sealSecrets,
 }
 
 // dropImmichPhotoExclusions removes the local hidden-photo list: removals now go
@@ -87,11 +106,9 @@ func (d *DB) Migrate() error {
 		return err
 	}
 	if version < len(migrations) && tables > 0 && d.path != ":memory:" {
-		copyPath := fmt.Sprintf("%s.before-v%d", d.path, len(migrations))
-		if err := d.Backup(copyPath); err != nil {
-			log.Printf("updating the database without a safety copy: %v", err)
-		} else {
-			log.Printf("saved a copy of the database to %s before updating it", copyPath)
+		if err := d.keepCopy(version, time.Now()); err != nil {
+			return fmt.Errorf("the database was not updated, because it could not be copied first. Nothing has changed. "+
+				"Make room for a second copy of it in %s, check that Horizon may write there, and start again: %w", filepath.Dir(d.path), err)
 		}
 	}
 
@@ -107,13 +124,83 @@ func (d *DB) Migrate() error {
 		}
 	}
 
+	// Before the clean-up, so that the readable ones go with it.
+	if err := hashAdminInvites(d); err != nil {
+		return fmt.Errorf("protect open admin invites: %w", err)
+	}
+
+	if err := d.clearOldKeys(); err != nil {
+		logs.Warnf("old keys may still be readable inside the database file. Horizon tries to clear them again at the next start, which needs room for a second copy of it: %v", err)
+	}
+	if err := d.Ping(); err != nil {
+		return err
+	}
+
 	ensureFamiliesForMembers(d)
 	// This can only succeed once shared names are gone, so it is not numbered.
 	if _, err := d.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_family_members_username
 		ON family_members (LOWER(username)) WHERE username != ''`); err != nil {
-		log.Printf("two people share a username; rename one in Settings: %v", err)
+		logs.Warnf("two people share a username; rename one in Settings: %v", err)
 	}
 	return nil
+}
+
+// keepCopy saves the database next to itself before an update that cannot be undone.
+// An earlier copy is never replaced: after going back to it and updating again, the
+// new one gets a name of its own, since people used the app in between.
+func (d *DB) keepCopy(version int, now time.Time) error {
+	first := fmt.Sprintf("%s.before-v%d", d.path, len(migrations))
+	unfinished := first + ".unfinished"
+	if err := removeCopy(unfinished); err != nil {
+		return err
+	}
+	defer removeCopy(unfinished)
+	if err := d.copyTo(unfinished); err != nil {
+		return err
+	}
+	// An update that fails is tried again at every start, which must not fill the disk.
+	earlier, err := filepath.Glob(globQuote.Replace(first) + "*")
+	if err != nil {
+		return err
+	}
+	for _, path := range earlier {
+		if path != unfinished && sameFile(path, unfinished) {
+			logs.Infof("%s already holds this database (version %d)", path, version)
+			return nil
+		}
+	}
+	name := first
+	if hasContent(first) {
+		name = fmt.Sprintf("%s-from-v%d-%s", first, version, now.Format("20060102-150405"))
+		if hasContent(name) {
+			return fmt.Errorf("%s already exists", name)
+		}
+	}
+	if err := moveInto(unfinished, name); err != nil {
+		return err
+	}
+	logs.Infof("saved a copy of the database (version %d) to %s before updating it", version, name)
+	return nil
+}
+
+var globQuote = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
+
+func sameFile(a, b string) bool {
+	sum := func(path string) (sum [sha256.Size]byte, ok bool) {
+		file, err := os.Open(path)
+		if err != nil {
+			return sum, false
+		}
+		defer file.Close()
+		hash := sha256.New()
+		if _, err := io.Copy(hash, file); err != nil {
+			return sum, false
+		}
+		return [sha256.Size]byte(hash.Sum(nil)), true
+	}
+	first, ok := sum(a)
+	second, alsoOK := sum(b)
+	return ok && alsoOK && first == second
 }
 
 // adoptUnnumbered covers every change made before updates were numbered. It
@@ -221,7 +308,7 @@ func ensureFamiliesForMembers(d *DB) {
 	var emptyCount int
 	d.QueryRow(`SELECT COUNT(*) FROM family_members WHERE family_id = '' OR family_id IS NULL`).Scan(&emptyCount)
 	if emptyCount > 0 {
-		d.Exec(`INSERT OR IGNORE INTO families (id, name) VALUES ('default', 'Sanders Family')`)
+		d.Exec(`INSERT OR IGNORE INTO families (id, name) VALUES ('default', 'Family')`)
 		d.Exec(`UPDATE family_members SET family_id = 'default' WHERE family_id = '' OR family_id IS NULL`)
 	}
 
@@ -253,7 +340,7 @@ func rebuildFamilyMembersIfNeeded(d *DB) error {
 	if strings.Contains(definition, "'admin'") && strings.Contains(definition, "'kiosk'") {
 		return nil
 	}
-	log.Println("rebuilding family_members table for expanded role CHECK constraint")
+	logs.Infof("rebuilding family_members table for expanded role CHECK constraint")
 	return rebuildTable(d,
 		`CREATE TABLE family_members_new (
 			id TEXT PRIMARY KEY,
@@ -370,14 +457,14 @@ func moveCameraVariablesToSettings(d *DB) error {
 			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, string(encoded)); err != nil {
 			return err
 		}
-		log.Printf("copied %s from the environment or an older setting to Settings", key)
+		logs.Infof("copied %s from the environment or an older setting to Settings", key)
 	}
 	return nil
 }
 
 func (d *DB) setting(key string) string {
 	var raw, value string
-	if err := d.QueryRow(`SELECT value FROM app_settings WHERE key = ?`, key).Scan(&raw); err != nil {
+	if err := d.QueryRow(`SELECT value FROM app_settings WHERE key = ?`, key).Scan(d.Secret(&raw)); err != nil {
 		return ""
 	}
 	if err := json.Unmarshal([]byte(raw), &value); err != nil {
@@ -427,4 +514,39 @@ func renameColumnIfExists(d *DB, table, oldCol, newCol string) {
 		d.Exec(fmt.Sprintf("UPDATE %s SET %s = %s WHERE (%s = '' OR %s IS NULL) AND %s != ''",
 			table, newCol, oldCol, newCol, newCol, oldCol))
 	}
+}
+
+const hashedInvite = "sha256:"
+
+// HashInvite is how the token of an invite that makes an admin is kept.
+func HashInvite(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hashedInvite + hex.EncodeToString(sum[:])
+}
+
+// hashAdminInvites keeps invites working that were sent before their tokens were hashed.
+// It does nothing to one that is hashed already.
+func hashAdminInvites(d *DB) error {
+	rows, err := d.Query(`SELECT id, token FROM invite_links WHERE role = 'admin' AND token NOT LIKE ? || '%'`, hashedInvite)
+	if err != nil {
+		return err
+	}
+	readable := map[string]string{}
+	for rows.Next() {
+		var id, token string
+		if err := rows.Scan(&id, &token); err != nil {
+			rows.Close()
+			return err
+		}
+		readable[id] = token
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for id, token := range readable {
+		if _, err := d.Exec(`UPDATE invite_links SET token = ? WHERE id = ?`, HashInvite(token), id); err != nil {
+			return err
+		}
+	}
+	return nil
 }

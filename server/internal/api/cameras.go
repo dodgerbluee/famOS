@@ -2,12 +2,12 @@ package api
 
 import (
 	"errors"
-	"log"
 	"net/http"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/sandershome/server/internal/frigate"
+	"github.com/sandershome/server/internal/logs"
 )
 
 type CamerasHandler struct {
@@ -35,7 +35,7 @@ func (h *CamerasHandler) OpenFrigate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.client.Login(r.Context()); err != nil {
-		log.Printf("frigate open: login failed: %v", err)
+		logs.Warnf("frigate open: login failed: %v", err)
 	}
 
 	http.Redirect(w, r, baseURL, http.StatusFound)

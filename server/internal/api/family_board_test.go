@@ -227,10 +227,10 @@ func TestCalendarMilestonesFollowCalendarChanges(t *testing.T) {
 	}
 
 	born := strconv.Itoa(upcoming.Year() - 5)
-	putEvent("birthday", "Gregory's birthday ("+born+")", upcoming.AddDate(-5, 0, 0), "FREQ=YEARLY")
+	putEvent("birthday", "Alexander's birthday ("+born+")", upcoming.AddDate(-5, 0, 0), "FREQ=YEARLY")
 	putEvent("ordinary", "Dentist", upcoming, "")
 	birthday := list()
-	if item := birthday["Gregory's 5th Birthday!"]; len(birthday) != 1 || !item.Automatic || item.Category != "birthday" || item.EventDate != upcoming.Format("2006-01-02") {
+	if item := birthday["Alexander's 5th Birthday!"]; len(birthday) != 1 || !item.Automatic || item.Category != "birthday" || item.EventDate != upcoming.Format("2006-01-02") {
 		t.Fatalf("calendar birthdays = %+v", birthday)
 	}
 

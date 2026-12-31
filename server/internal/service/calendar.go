@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
 	"net/url"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/caldav"
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 )
 
 // LocalCalendar is a calendar kept in this app, for households that have no other.
@@ -95,7 +95,7 @@ func (s *CalendarService) ListSources() ([]CalendarSource, error) {
 	var sources []CalendarSource
 	for rows.Next() {
 		var src CalendarSource
-		if err := rows.Scan(&src.ID, &src.Name, &src.Type, &src.URL, &src.CalendarName, &src.Username,
+		if err := rows.Scan(&src.ID, &src.Name, &src.Type, s.db.Secret(&src.URL), &src.CalendarName, &src.Username,
 			&src.Color, &src.SyncIntervalMin, &src.LastSyncedAt, &src.LastError, &src.Active); err != nil {
 			return nil, err
 		}
@@ -114,7 +114,7 @@ func (s *CalendarService) CreateSource(name, srcType, url, calendarName, usernam
 	_, err := s.db.Exec(`
 		INSERT INTO calendar_sources (id, name, type, url, calendar_name, username, password_encrypted, color, sync_interval_min)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, id, name, srcType, url, calendarName, username, password, color, syncInterval)
+	`, id, name, srcType, s.db.Seal(url), calendarName, username, s.db.Seal(password), color, syncInterval)
 	if err != nil {
 		return nil, err
 	}
@@ -131,28 +131,40 @@ func (s *CalendarService) UpdateSource(id string, name, srcType, url, calendarNa
 		stored := storageCalendarSourceType(*srcType)
 		srcType = &stored
 	}
-	if url != nil && password == nil {
+	moved := false
+	if url != nil {
 		var address, saved string
-		if err := s.db.QueryRow(`SELECT url, COALESCE(password_encrypted, '') FROM calendar_sources WHERE id = ?`, id).Scan(&address, &saved); err != nil {
+		if err := s.db.QueryRow(`SELECT url, COALESCE(password_encrypted, '') FROM calendar_sources WHERE id = ?`, id).Scan(s.db.Secret(&address), s.db.Secret(&saved)); err != nil {
 			return err
 		}
-		if err := CheckKeptKey(saved, address, *url); err != nil {
+		if password == nil {
+			if err := CheckKeptKey(saved, address, *url); err != nil {
+				return err
+			}
+		}
+		moved = address != *url
+		sealed := s.db.Seal(*url)
+		url = &sealed
+	}
+	// Another address is another calendar, so what the old one had goes.
+	if moved {
+		if _, err := s.db.Exec(`DELETE FROM calendar_events WHERE source_id = ?1 AND synced_at IS NOT NULL AND EXISTS (
+			SELECT 1 FROM calendar_sources WHERE id = ?1 AND type != 'local')`, id); err != nil {
 			return err
 		}
 	}
-	// Another address is another calendar, so what the old one had goes.
-	if _, err := s.db.Exec(`DELETE FROM calendar_events WHERE source_id = ?1 AND synced_at IS NOT NULL AND EXISTS (
-		SELECT 1 FROM calendar_sources WHERE id = ?1 AND type != 'local' AND url != COALESCE(?2, url))`, id, url); err != nil {
-		return err
+	if password != nil {
+		sealed := s.db.Seal(*password)
+		password = &sealed
 	}
 	return changedOne(s.db.Exec(`UPDATE calendar_sources SET
 		name = COALESCE(?1, name),
 		type = CASE WHEN type = 'local' OR ?2 = 'local' THEN type ELSE COALESCE(?2, type) END,
 		url = COALESCE(?3, url), calendar_name = COALESCE(?4, calendar_name), username = COALESCE(?5, username),
 		password_encrypted = COALESCE(?6, password_encrypted), color = COALESCE(?7, color),
-		last_error = CASE WHEN url = COALESCE(?3, url) THEN last_error ELSE '' END,
+		last_error = CASE WHEN ?11 THEN '' ELSE last_error END,
 		active = COALESCE(?8, active), sync_interval_min = COALESCE(?9, sync_interval_min) WHERE id = ?10`,
-		name, srcType, url, calendarName, username, password, color, active, syncInterval, id))
+		name, srcType, url, calendarName, username, password, color, active, syncInterval, id, moved))
 }
 
 func storageCalendarSourceType(srcType string) string {
@@ -197,7 +209,7 @@ func (s *CalendarService) ListRemoteCalendars(ctx context.Context, sourceID stri
 		Password string
 	}
 	err := s.db.QueryRow(`SELECT type, url, username, password_encrypted FROM calendar_sources WHERE id = ?`, sourceID).
-		Scan(&src.Type, &src.URL, &src.Username, &src.Password)
+		Scan(&src.Type, s.db.Secret(&src.URL), &src.Username, s.db.Secret(&src.Password))
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +221,7 @@ func (s *CalendarService) ListRemoteCalendars(ctx context.Context, sourceID stri
 
 func getSourcePassword(database *db.DB, sourceID string) string {
 	var password string
-	_ = database.QueryRow(`SELECT password_encrypted FROM calendar_sources WHERE id = ?`, sourceID).Scan(&password)
+	_ = database.QueryRow(`SELECT password_encrypted FROM calendar_sources WHERE id = ?`, sourceID).Scan(database.Secret(&password))
 	return password
 }
 
@@ -303,7 +315,7 @@ func (s *CalendarService) SyncSource(ctx context.Context, sourceID string) (int,
 		problem = SyncProblem(err)
 	}
 	if _, saveErr := s.db.Exec(`UPDATE calendar_sources SET last_error = ?1 WHERE id = ?2 AND last_error != ?1`, problem, sourceID); saveErr != nil {
-		log.Printf("calendar: remember sync result: %v", saveErr)
+		logs.Warnf("calendar: remember sync result: %v", saveErr)
 	}
 	return count, err
 }
@@ -318,7 +330,7 @@ func (s *CalendarService) syncSource(ctx context.Context, sourceID string) (int,
 		Password     string
 	}
 	err := s.db.QueryRow(`SELECT name, type, url, calendar_name, username, password_encrypted FROM calendar_sources WHERE id = ?`, sourceID).
-		Scan(&src.Name, &src.Type, &src.URL, &src.CalendarName, &src.Username, &src.Password)
+		Scan(&src.Name, &src.Type, s.db.Secret(&src.URL), &src.CalendarName, &src.Username, s.db.Secret(&src.Password))
 	if err != nil {
 		return 0, err
 	}
@@ -417,7 +429,7 @@ func (s *CalendarService) CreateEvent(ctx context.Context, sourceID, calendarNam
 		Active       bool
 	}
 	err = s.db.QueryRow(`SELECT calendar_name, type, url, username, password_encrypted, color, name, active FROM calendar_sources WHERE id = ?`, sourceID).
-		Scan(&src.CalendarName, &src.Type, &src.URL, &src.Username, &src.Password, &src.Color, &src.Name, &src.Active)
+		Scan(&src.CalendarName, &src.Type, s.db.Secret(&src.URL), &src.Username, s.db.Secret(&src.Password), &src.Color, &src.Name, &src.Active)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, fmt.Errorf("calendar source not found")
@@ -507,7 +519,7 @@ func (s *CalendarService) editableEvent(ctx context.Context, id string) (editabl
 			cs.type, cs.url, COALESCE(cs.username, ''), COALESCE(cs.password_encrypted, ''), COALESCE(cs.calendar_name, ''), cs.name, e.synced_at IS NULL
 		FROM calendar_events e JOIN calendar_sources cs ON cs.id = e.source_id WHERE e.id = ?`, id).
 		Scan(&e.sourceID, &e.uid, &start, &end, &e.allDay, &e.rule, &recurrenceID, &dates, &e.exceptions, &e.sourceType,
-			&e.account.Endpoint, &e.account.Username, &e.account.Password, &e.account.CalendarName, &e.account.SourceName, &addedHere)
+			s.db.Secret(&e.account.Endpoint), &e.account.Username, s.db.Secret(&e.account.Password), &e.account.CalendarName, &e.account.SourceName, &addedHere)
 	if err != nil {
 		return e, err
 	}
@@ -680,7 +692,7 @@ func (s *CalendarService) SyncDueSources(ctx context.Context) []SyncResult {
 func (s *CalendarService) syncSources(ctx context.Context, due func(CalendarSource) bool) []SyncResult {
 	sources, err := s.ListSources()
 	if err != nil {
-		log.Printf("list sources for sync: %v", err)
+		logs.Warnf("list sources for sync: %v", err)
 		return nil
 	}
 
@@ -695,10 +707,10 @@ func (s *CalendarService) syncSources(ctx context.Context, due func(CalendarSour
 		count, err := s.SyncSource(ctx, src.ID)
 		r := SyncResult{SourceID: src.ID, SourceName: src.Name, EventCount: count}
 		if err != nil {
-			log.Printf("sync source %s (%s): %v", src.Name, src.ID, err)
+			logs.Warnf("sync source %s (%s): %v", src.Name, src.ID, err)
 			r.Error = SyncProblem(err)
 		} else {
-			log.Printf("synced %d events from %s", count, src.Name)
+			logs.Infof("synced %d events from %s", count, src.Name)
 		}
 		results = append(results, r)
 	}

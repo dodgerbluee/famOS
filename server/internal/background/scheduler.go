@@ -3,7 +3,6 @@ package background
 import (
 	"context"
 	"encoding/json"
-	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"github.com/sandershome/server/internal/ai"
 	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 	"github.com/sandershome/server/internal/service"
 )
 
@@ -75,7 +75,7 @@ func (s *Scheduler) Start(ctx context.Context) {
 // loads never trigger open-meteo calls (which was tripping their rate limit).
 func (s *Scheduler) runWeatherRefresh(ctx context.Context) {
 	if err := s.weather.Refresh(ctx); err != nil {
-		log.Printf("initial weather refresh failed: %v", err)
+		logs.Warnf("initial weather refresh failed: %v", err)
 	}
 
 	ticker := time.NewTicker(15 * time.Minute)
@@ -87,7 +87,7 @@ func (s *Scheduler) runWeatherRefresh(ctx context.Context) {
 			return
 		case <-ticker.C:
 			if err := s.weather.Refresh(ctx); err != nil {
-				log.Printf("weather refresh failed: %v", err)
+				logs.Warnf("weather refresh failed: %v", err)
 			}
 		}
 	}
@@ -107,7 +107,7 @@ func (s *Scheduler) runDailyBackup(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		if err := s.db.DailyBackup(filepath.Join(s.db.Dir(), "backups"), time.Now(), days); err != nil {
-			log.Printf("daily backup failed: %v", err)
+			logs.Warnf("daily backup failed: %v", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -125,7 +125,7 @@ func (s *Scheduler) runPhotoCleanup(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		if err := service.TidyUploads(ctx, s.db, service.UploadsDir(s.db.Dir()), time.Now()); err != nil && ctx.Err() == nil {
-			log.Printf("photo clean-up failed: %v", err)
+			logs.Warnf("photo clean-up failed: %v", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -173,7 +173,7 @@ func (s *Scheduler) reconcileChores(ctx context.Context) {
 	}
 	changed, err := s.chores.ReconcileSchedules(ctx)
 	if err != nil {
-		log.Printf("chore schedule reconciliation: %v", err)
+		logs.Warnf("chore schedule reconciliation: %v", err)
 	}
 	if changed {
 		s.broadcast("chore_templates_updated", nil)
@@ -183,7 +183,7 @@ func (s *Scheduler) reconcileChores(ctx context.Context) {
 func (s *Scheduler) pollChores(ctx context.Context) {
 	paid, err := s.chorePoller.Poll(ctx)
 	if err != nil {
-		log.Printf("chore poller error: %v", err)
+		logs.Warnf("chore poller error: %v", err)
 	}
 	if !paid {
 		return
@@ -198,7 +198,7 @@ func (s *Scheduler) runChorePoller(ctx context.Context) {
 	s.pollChores(ctx)
 	if s.activity != nil {
 		if err := s.activity.SnapshotAll(ctx); err != nil {
-			log.Printf("initial activity snapshot error: %v", err)
+			logs.Warnf("initial activity snapshot error: %v", err)
 		}
 	}
 	ticker := time.NewTicker(2 * time.Minute)
@@ -213,7 +213,7 @@ func (s *Scheduler) runChorePoller(ctx context.Context) {
 			s.pollChores(ctx)
 			if s.activity != nil {
 				if err := s.activity.SnapshotAll(ctx); err != nil {
-					log.Printf("activity snapshot error: %v", err)
+					logs.Warnf("activity snapshot error: %v", err)
 				}
 			}
 		}
@@ -253,7 +253,7 @@ func (s *Scheduler) GenerateBriefingNow(ctx context.Context) {
 
 func (s *Scheduler) generateBriefing(ctx context.Context) {
 	runID := s.batch.StartRun("daily_briefing")
-	log.Println("generating daily AI briefing...")
+	logs.Infof("generating daily AI briefing...")
 
 	loc, err := time.LoadLocation(s.timezone)
 	if err != nil {
@@ -274,7 +274,7 @@ func (s *Scheduler) generateBriefing(ctx context.Context) {
 
 	briefing, err := s.engine.GenerateDailyBriefing(ctx, string(eventsJSON), string(weatherJSON), string(cashJSON), true)
 	if err != nil {
-		log.Printf("daily briefing generation failed: %v", err)
+		logs.Warnf("daily briefing generation failed: %v", err)
 		s.batch.FailRun(runID, err.Error())
 		s.broadcast("batch_run_complete", map[string]string{"job": "daily_briefing", "status": "error"})
 		return
@@ -283,5 +283,5 @@ func (s *Scheduler) generateBriefing(ctx context.Context) {
 	result, _ := json.Marshal(briefing)
 	s.batch.CompleteRun(runID, string(result))
 	s.broadcast("batch_run_complete", map[string]string{"job": "daily_briefing", "status": "success"})
-	log.Println("daily briefing generated successfully")
+	logs.Infof("daily briefing generated successfully")
 }

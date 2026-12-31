@@ -1,10 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, memberTasksPath, type FamilyMember, type VikunjaTaskSimple } from '../api/client';
 import { useActivity } from '../hooks/useActivity';
 import { WeekStrip } from '../components/chores/RecentActivity';
 import { Avatar } from '../components/ui/Avatar';
-import { Dialog } from '../components/ui/Dialog';
+import { FormDialog } from '../components/ui/FormDialog';
 import { Select } from '../components/ui/Select';
 import { EmptyState, LoadError, LoadingRows } from '../components/ui/States';
 import { useAuth } from '../contexts/AuthContext';
@@ -27,6 +27,7 @@ export function Tasks() {
   const today = getDateKey(new Date(), timezone);
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState<VikunjaTaskSimple | null>(null);
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());
   const { data: members, error: familyError, refetch: reloadFamily } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'));
   const adults = (members ?? []).filter((member) => member.role === 'admin' || member.role === 'parent');
@@ -79,7 +80,10 @@ export function Tasks() {
           <h1 className="text-2xl font-bold">Tasks</h1>
           {tasks && <p className="text-sm text-ink-muted">{open === 0 ? 'All caught up' : pressing ? `${pressing} ${pressing === 1 ? 'needs' : 'need'} attention today` : `Nothing due today · ${open} open`}</p>}
         </div>
-        <Link to="/tasks/activity" className="hz-button">History</Link>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/tasks/activity" className="hz-button">History</Link>
+          {canManage && person?.vikunjaProjectId ? <button type="button" className="hz-button hz-button--primary" onClick={() => setAdding(true)}>Add task</button> : null}
+        </div>
       </header>
 
       {adults.length > 1 && (
@@ -92,7 +96,6 @@ export function Tasks() {
         </div>
       )}
 
-      {canManage && person?.vikunjaProjectId ? <QuickAdd key={person.id + today} person={person} today={today} onAdded={refresh} /> : null}
       {familyError && <LoadError what="your family" shown={members !== undefined} onRetry={reloadFamily} />}
       {error && <LoadError what="tasks" shown={tasks !== undefined} onRetry={refetch} />}
       {loading && <LoadingRows label="Loading tasks" />}
@@ -102,7 +105,7 @@ export function Tasks() {
         </EmptyState>
       )}
       {tasks && open === 0 && !error && (
-        <EmptyState icon="🎉" title="All caught up">{canManage ? 'Add something above when it comes to mind.' : 'Nothing left to do.'}</EmptyState>
+        <EmptyState icon="🎉" title="All caught up">{canManage ? 'Add something when it comes to mind.' : 'Nothing left to do.'}</EmptyState>
       )}
 
       <div className="hz-task-groups">
@@ -126,7 +129,8 @@ export function Tasks() {
       )}
       {person && activity.length > 0 && <div className="max-w-sm"><WeekStrip days={activity} memberId={person.id} today={today} /></div>}
 
-      {editing && <EditTask task={editing} timezone={timezone} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} />}
+      {adding && person && <AddTask person={person} today={today} onClose={() => setAdding(false)} onSaved={refresh} />}
+      {editing && <EditTask task={editing} timezone={timezone} onClose={() => setEditing(null)} onSaved={refresh} />}
     </div>
   );
 }
@@ -164,55 +168,33 @@ function TaskRow({ task, today, disabled, onToggle, onEdit }: { task: VikunjaTas
   );
 }
 
-function QuickAdd({ person, today, onAdded }: { person: FamilyMember; today: string; onAdded: () => void }) {
+function AddTask({ person, today, onClose, onSaved }: { person: FamilyMember; today: string; onClose: () => void; onSaved: () => void }) {
   const { user } = useAuth();
   const timezone = useTimezone();
   const [title, setTitle] = useState('');
   const [due, setDue] = useState(today);
   const [start, setStart] = useState('');
   const [repeat, setRepeat] = useState('none');
-  const [saving, setSaving] = useState(false);
   const tomorrow = getDateKey(addDaysInTimezone(fromDateKey(today, timezone), 1, timezone), timezone);
   const options = [{ label: 'Today', value: today }, { label: 'Tomorrow', value: tomorrow }, { label: 'Anytime', value: '' }];
   const mine = person.id === user?.memberId;
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!title.trim() || saving) return;
-    setSaving(true);
-    try {
-      await api.post('/api/tasks', { title: title.trim(), startDate: start || undefined, dueDate: due || undefined, repeat, memberId: person.id });
-      toast(mine ? 'Task added' : `Added to ${person.name}'s tasks`, 'success');
-      setTitle('');
-      setStart('');
-      setRepeat('none');
-      onAdded();
-    } catch (err) {
-      toastError(err, 'Could not add this task.');
-    } finally {
-      setSaving(false);
-    }
+  const save = async () => {
+    await api.post('/api/tasks', { title: title.trim(), startDate: start || undefined, dueDate: due || undefined, repeat, memberId: person.id });
+    toast(mine ? 'Task added' : `Added to ${person.name}'s tasks`, 'success');
+    onSaved();
   };
-
   return (
-    <form className="hz-card space-y-3" onSubmit={submit}>
-      <div className="flex gap-2">
-        <input className="hz-input" aria-label={mine ? 'New task' : `New task for ${person.name}`} placeholder={mine ? 'What needs doing?' : `What should ${person.name} do?`} value={title} maxLength={250} onChange={(event) => setTitle(event.target.value)} />
-        <button type="submit" className="hz-button hz-button--primary" disabled={!title.trim() || saving}>{saving ? 'Adding…' : 'Add'}</button>
+    <FormDialog title={mine ? 'Add a task' : `Add a task for ${person.name}`} action="Add task" canSave={Boolean(title.trim())} save={save} onClose={onClose}>
+      <label className="hz-field">Task<input className="hz-input" required value={title} maxLength={250} onChange={(event) => setTitle(event.target.value)} /></label>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="When">
+        {options.map((option) => <button key={option.label} type="button" className="hz-button" aria-pressed={due === option.value} onClick={() => setDue(option.value)}>{option.label}</button>)}
       </div>
-      {title.trim() && (
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="flex flex-wrap gap-2" role="group" aria-label="When">
-            {options.map((option) => <button key={option.label} type="button" className="hz-button" aria-pressed={due === option.value} onClick={() => setDue(option.value)}>{option.label}</button>)}
-          </div>
-          <label className="hz-field">Due<input type="date" className="hz-input" value={due} min={start || undefined} onChange={(event) => setDue(event.target.value)} /></label>
-          <label className="hz-field">Starts<input type="date" className="hz-input" value={start} max={due || undefined} onChange={(event) => setStart(event.target.value)} /></label>
-          <div className="hz-field"><span>Repeats</span>
-            <RepeatSelect value={repeat} onChange={setRepeat} />
-          </div>
-        </div>
-      )}
-    </form>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <label className="hz-field">Due<input type="date" className="hz-input" value={due} min={start || undefined} onChange={(event) => setDue(event.target.value)} /></label>
+        <label className="hz-field">Starts<input type="date" className="hz-input" value={start} max={due || undefined} onChange={(event) => setStart(event.target.value)} /></label>
+        <div className="hz-field"><span>Repeats</span><RepeatSelect value={repeat} onChange={setRepeat} /></div>
+      </div>
+    </FormDialog>
   );
 }
 
@@ -222,34 +204,22 @@ function EditTask({ task, timezone, onClose, onSaved }: { task: VikunjaTaskSimpl
   const [due, setDue] = useState(originalDue);
   const originalRepeat = task.repeat ?? 'none';
   const [repeat, setRepeat] = useState(originalRepeat);
-  const [confirming, setConfirming] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const run = async (work: () => Promise<unknown>) => {
-    setSaving(true);
-    setError('');
-    try {
-      await work();
-      onSaved();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save this task.');
-      setSaving(false);
-    }
+  const save = async () => {
+    await api.put(`/api/tasks/${task.id}`, { title: title.trim(), ...(due !== originalDue && { dueDate: due }), ...(repeat !== originalRepeat && { repeat }) });
+    onSaved();
   };
   return (
-    <Dialog keepsTyping title="Edit task" onClose={onClose}>
-      <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void run(() => api.put(`/api/tasks/${task.id}`, { title: title.trim(), ...(due !== originalDue && { dueDate: due }), ...(repeat !== originalRepeat && { repeat }) })); }}>
-        <label className="hz-field">Task<input className="hz-input" value={title} maxLength={250} onChange={(event) => setTitle(event.target.value)} /></label>
-        <label className="hz-field">Due<input type="date" className="hz-input" value={due} onChange={(event) => setDue(event.target.value)} /></label>
-        <div className="hz-field"><span>Repeats</span><RepeatSelect value={repeat} onChange={setRepeat} /></div>
-        {task.recurring && <p className="text-sm text-ink-muted">This task repeats. A new due date moves the next one and keeps the schedule.</p>}
-        {error && <p role="alert" className="text-sm text-negative">{error}</p>}
-        <div className="flex flex-wrap gap-2">
-          <button type="submit" className="hz-button hz-button--primary" disabled={saving || !title.trim()}>Save</button>
-          <button type="button" className="hz-button" onClick={onClose}>Cancel</button>
-          <button type="button" className="hz-button hz-button--danger ms-auto" disabled={saving} onClick={() => (confirming ? void run(() => api.delete(`/api/tasks/${task.id}`)) : setConfirming(true))}>{confirming ? 'Tap again to delete' : 'Delete'}</button>
-        </div>
-      </form>
-    </Dialog>
+    <FormDialog
+      title="Edit task"
+      canSave={Boolean(title.trim())}
+      save={save}
+      remove={{ action: 'Delete', title: `Delete ${task.title}?`, message: task.recurring ? 'It does not come back, also not on its next days. It cannot be undone.' : 'It cannot be undone.', run: async () => { await api.delete(`/api/tasks/${task.id}`); onSaved(); } }}
+      onClose={onClose}
+    >
+      <label className="hz-field">Task<input className="hz-input" required value={title} maxLength={250} onChange={(event) => setTitle(event.target.value)} /></label>
+      <label className="hz-field">Due<input type="date" className="hz-input" value={due} onChange={(event) => setDue(event.target.value)} /></label>
+      <div className="hz-field"><span>Repeats</span><RepeatSelect value={repeat} onChange={setRepeat} /></div>
+      {task.recurring && <p className="text-ink-muted">This task repeats. A new due date moves the next one and keeps the schedule.</p>}
+    </FormDialog>
   );
 }

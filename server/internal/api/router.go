@@ -2,7 +2,6 @@ package api
 
 import (
 	"io/fs"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,6 +19,7 @@ import (
 	"github.com/sandershome/server/internal/frigate"
 	"github.com/sandershome/server/internal/oauth"
 	"github.com/sandershome/server/internal/service"
+	"github.com/sandershome/server/internal/version"
 )
 
 type Services struct {
@@ -69,7 +69,7 @@ const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 
 func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, batchSvc *service.BatchService, scheduler *background.Scheduler) http.Handler {
 	r := chi.NewRouter()
 
-	r.Use(middleware.RequestLogger(pathLogger{&middleware.DefaultLogFormatter{Logger: log.New(os.Stdout, "", log.LstdFlags)}}))
+	r.Use(middleware.RequestLogger(requestLog{}))
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Compress(5, "text/html", "text/css", "application/javascript", "application/json", "image/svg+xml", "text/javascript"))
 	r.Use(cors.Handler(cors.Options{
@@ -100,10 +100,10 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	if err != nil {
 		loc = time.UTC
 	}
-	familyHandler := &FamilyHandler{db: database, hub: hub, cash: svc.Cash, vikunja: svc.Vikunja, choreTemplates: svc.ChoreTemplates}
+	familyHandler := &FamilyHandler{db: database, hub: hub, cash: svc.Cash, vikunja: svc.Vikunja, choreTemplates: svc.ChoreTemplates, logins: newSignInLimiter(cfg, database)}
 	authHandler := &AuthHandler{db: database, cfg: cfg, vikunja: svc.Vikunja,
-		logins: newSignInLimiter(cfg), applyTimezone: svc.ApplyTimezone}
-	inviteHandler := NewInviteHandler(database, cfg, svc.Vikunja)
+		logins: familyHandler.logins, applyTimezone: svc.ApplyTimezone}
+	inviteHandler := NewInviteHandler(database, cfg, svc.Vikunja, familyHandler.logins)
 	kioskHandler := NewKioskHandler(database, cfg)
 	cashHandler := NewSandersCashHandler(svc.Cash, hub, loc)
 	rewardsHandler := NewRewardsHandler(svc.Rewards, svc.Cash, hub)
@@ -132,7 +132,8 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	oauthReg.Load()
 	oauthHandler := NewOAuthHandler(database, cfg, svc.Vikunja, oauthReg)
 	oauthHandler.logins = authHandler.logins // One count per account, whichever way it is tried.
-	oauthAdminHandler := NewOAuthAdminHandler(database, oauthReg)
+	oauthAdminHandler := NewOAuthAdminHandler(database, oauthReg, familyHandler.logins)
+	accountHandler := &AccountHandler{family: familyHandler, registry: oauthReg, logins: familyHandler.logins}
 	dashboardHandler := &DashboardHandler{
 		db:       database,
 		cash:     svc.Cash,
@@ -203,8 +204,9 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 			writeJSON(w, http.StatusOK, struct {
 				Timezone  string          `json:"timezone"`
 				Connected map[string]bool `json:"connected"`
+				Version   string          `json:"version"`
 				service.Display
-			}{cfg.Timezone, connectedServices(database, auth.UserFromContext(r.Context()).FamilyID, svc.Weather.HasLocation()), service.LoadDisplay(database)})
+			}{cfg.Timezone, connectedServices(database, auth.UserFromContext(r.Context()).FamilyID, svc.Weather.HasLocation()), version.Number(), service.LoadDisplay(database)})
 		})
 
 		r.Get("/api/family", familyHandler.List)
@@ -404,6 +406,20 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequireAdmin).Post("/api/admin/oauth-providers", oauthAdminHandler.Create)
 		r.With(auth.RequireAdmin).Put("/api/admin/oauth-providers/{id}", oauthAdminHandler.Update)
 		r.With(auth.RequireAdmin).Delete("/api/admin/oauth-providers/{id}", oauthAdminHandler.Delete)
+
+		r.With(auth.RequireAdmin).Post("/api/admin/oauth-providers/test", oauthAdminHandler.TestUnsaved)
+		r.With(auth.RequireAdmin).Post("/api/admin/oauth-providers/{id}/test", oauthAdminHandler.Test)
+		r.With(auth.RequireAdmin).Get("/api/admin/sign-in", oauthAdminHandler.SignIn)
+		r.With(auth.RequireAdmin).Get("/api/admin/users", familyHandler.ListUsers)
+		r.With(auth.RequireAdmin).Get("/api/admin/logs", listLogs)
+
+		// Someone's own account. Kids do not get here: a parent looks after theirs.
+		r.With(auth.RequirePermission("settings.view")).Get("/api/account", accountHandler.Get)
+		r.With(auth.RequirePermission("settings.view")).Get("/api/account/export", accountHandler.Export)
+		r.With(auth.RequirePermission("settings.view")).Post("/api/account/sign-out-others", accountHandler.SignOutOthers)
+		r.With(auth.RequirePermission("settings.view")).Post("/api/account/connect", oauthHandler.Connect)
+		r.With(auth.RequirePermission("settings.view")).Post("/api/account/disconnect", accountHandler.Disconnect)
+		r.With(auth.RequirePermission("settings.view")).Post("/api/account/delete", accountHandler.Delete)
 
 		// Invites
 		r.With(auth.RequirePermission("invites.manage")).Post("/api/invites", inviteHandler.Create)

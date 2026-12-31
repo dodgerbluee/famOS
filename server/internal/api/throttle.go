@@ -4,6 +4,9 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash/maphash"
 	"net"
 	"net/http"
 	"net/netip"
@@ -11,61 +14,69 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/config"
+	"github.com/sandershome/server/internal/db"
 )
 
 // attemptLimiter slows password and PIN guessing. It counts failures only, so
-// a family that signs in correctly never meets it.
+// a family that signs in correctly never meets it. The counts are in a fixed
+// number of places, chosen by a secret hash. A flood of made-up names then takes no
+// memory, cannot push out the count of a real one, and is spread too thin to block
+// everyone.
 type attemptLimiter struct {
-	mu       sync.Mutex
-	failures map[string][]time.Time
-	max      int
-	window   time.Duration
+	mu     sync.Mutex
+	seed   maphash.Seed
+	counts []attempts
+	max    uint32
+	window time.Duration
 }
 
-func newAttemptLimiter(max int, window time.Duration) *attemptLimiter {
-	return &attemptLimiter{failures: map[string][]time.Time{}, max: max, window: window}
+type attempts struct {
+	count uint32
+	ends  int64 // in Unix seconds
+}
+
+const attemptPlaces = 1 << 17
+
+func newAttemptLimiter(max uint32, window time.Duration) *attemptLimiter {
+	return &attemptLimiter{seed: maphash.MakeSeed(), counts: make([]attempts, attemptPlaces), max: max, window: window}
+}
+
+// place finds the count of key, which starts again when its time is over.
+func (l *attemptLimiter) place(key string) *attempts {
+	place := &l.counts[maphash.String(l.seed, key)%uint64(len(l.counts))]
+	if time.Now().Unix() >= place.ends {
+		*place = attempts{}
+	}
+	return place
 }
 
 func (l *attemptLimiter) blocked(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.recent(key)) >= l.max
+	return l.place(key).count >= l.max
 }
 
 func (l *attemptLimiter) fail(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.failures) > 10_000 {
-		for k := range l.failures {
-			l.recent(k)
-		}
+	place := l.place(key)
+	if place.count == 0 {
+		place.ends = time.Now().Add(l.window).Unix()
 	}
-	l.failures[key] = append(l.recent(key), time.Now())
+	if place.count < l.max {
+		place.count++
+	}
 }
 
 func (l *attemptLimiter) reset(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.failures, key)
-}
-
-func (l *attemptLimiter) recent(key string) []time.Time {
-	kept := l.failures[key][:0]
-	for _, at := range l.failures[key] {
-		if time.Since(at) < l.window {
-			kept = append(kept, at)
-		}
-	}
-	if len(kept) == 0 {
-		delete(l.failures, key)
-		return nil
-	}
-	l.failures[key] = kept
-	return kept
+	*l.place(key) = attempts{}
 }
 
 // clientIP is the address used to count failures. A forwarded address is only
@@ -94,43 +105,72 @@ func clientIP(r *http.Request, trusted []netip.Prefix) string {
 
 // signInLimiter counts failures twice: per address, and per account from
 // anywhere, so changing address does not buy more guesses. A browser that has
-// signed in to the account before has a count of its own, so someone else's
-// guessing cannot lock the owner out.
+// signed in to the account before has a count of its own, and an address that has is
+// not held up by the count of the account, so someone else's guessing cannot lock
+// the owner out.
 type signInLimiter struct {
 	mu         sync.Mutex
 	perAddress *attemptLimiter
 	perAccount *attemptLimiter
+	trusted    *sourceSet
 	secret     string
+	db         *db.DB
 	proxies    []netip.Prefix
 }
 
 const deviceCookie = "known_device"
 
-func newSignInLimiter(cfg *config.Config) *signInLimiter {
-	return &signInLimiter{perAddress: newAttemptLimiter(8, 15*time.Minute), perAccount: newAttemptLimiter(25, 15*time.Minute), secret: cfg.SessionSecret, proxies: cfg.TrustedProxies}
+func newSignInLimiter(cfg *config.Config, database *db.DB) *signInLimiter {
+	return &signInLimiter{perAddress: newAttemptLimiter(8, 15*time.Minute), perAccount: newAttemptLimiter(25, 15*time.Minute), trusted: &sourceSet{seed: maphash.MakeSeed()}, secret: cfg.SessionSecret, db: database, proxies: cfg.TrustedProxies}
 }
 
-// source is where a try came from, and whether that browser is known.
-func (l *signInLimiter) source(r *http.Request, account string) (string, bool) {
+// source is where a try came from, and whether that browser or address is known.
+// Nothing is, once the password, the role or the enabled state changed since.
+func (l *signInLimiter) source(r *http.Request, account string) (source, mark string, known bool) {
+	since := l.since(account)
 	for _, cookie := range r.CookiesNamed(deviceCookie) {
 		id, signature, _ := strings.Cut(cookie.Value, ".")
-		if hmac.Equal([]byte(signature), []byte(l.sign(id, account))) {
-			return "device " + id + "|" + account, true
+		if hmac.Equal([]byte(signature), []byte(l.sign(id, account, since))) {
+			source = "device " + id + "|" + account
+			return source, source + since, true
 		}
 	}
-	return clientIP(r, l.proxies) + "|" + account, false
+	source = network(clientIP(r, l.proxies)) + "|" + account
+	return source, source + since, l.trusted.has(source + since)
 }
 
-func (l *signInLimiter) sign(id, account string) string {
+func (l *signInLimiter) since(account string) string {
+	var changes int64
+	_ = l.db.QueryRow(`SELECT access_changes FROM family_members WHERE LOWER(username) = LOWER(?) AND username != ''`, account).Scan(&changes)
+	return fmt.Sprintf("\n%d", changes)
+}
+
+// network is what one visitor can pick addresses from: with IPv6 that is a whole /64.
+func network(address string) string {
+	parsed, err := netip.ParseAddr(address)
+	if err != nil || !parsed.Unmap().Is6() {
+		return address
+	}
+	prefix, err := parsed.WithZone("").Prefix(64)
+	if err != nil {
+		return address
+	}
+	return prefix.String()
+}
+
+func (l *signInLimiter) sign(id, account, since string) string {
 	mac := hmac.New(sha256.New, []byte("known device\n"+l.secret))
-	mac.Write([]byte(id + "\n" + account))
+	mac.Write([]byte(id + "\n" + account + since))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
+// remember is for a browser where the right password was just typed. Its address
+// counts as known from here too.
 func (l *signInLimiter) remember(w http.ResponseWriter, r *http.Request, account string) {
+	l.trusted.add(network(clientIP(r, l.proxies)) + "|" + account + l.since(account))
 	id := uuid.NewString()
 	http.SetCookie(w, &http.Cookie{
-		Name: deviceCookie, Value: id + "." + l.sign(id, account), Path: "/api/auth", HttpOnly: true,
+		Name: deviceCookie, Value: id + "." + l.sign(id, account, l.since(account)), Path: "/api/auth", HttpOnly: true,
 		Secure: auth.IsHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: 365 * 24 * 60 * 60,
 	})
 }
@@ -139,7 +179,7 @@ func (l *signInLimiter) remember(w http.ResponseWriter, r *http.Request, account
 // gets no more guesses than the same tries one by one. A right password hands
 // it back through reset.
 func (l *signInLimiter) take(r *http.Request, account string) bool {
-	source, known := l.source(r, account)
+	source, _, known := l.source(r, account)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.perAddress.blocked(source) || (!known && l.perAccount.blocked(account)) {
@@ -153,11 +193,80 @@ func (l *signInLimiter) take(r *http.Request, account string) bool {
 }
 
 func (l *signInLimiter) reset(r *http.Request, account string) {
-	source, known := l.source(r, account)
+	source, mark, known := l.source(r, account)
 	l.perAddress.reset(source)
 	if !known {
 		l.perAccount.reset(account)
 	}
+	l.trusted.add(mark)
+}
+
+// takeSignedIn counts the password that someone who is signed in types again. It has
+// a count of its own, so strangers at the sign-in page cannot use it up.
+func (l *signInLimiter) takeSignedIn(sessionID string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.perAddress.blocked("session " + sessionID) {
+		return false
+	}
+	l.perAddress.fail("session " + sessionID)
+	return true
+}
+
+// sourceSet remembers from where people signed in, until a restart. It has a fixed
+// size too; only a right password adds to it, so strangers cannot push anyone out.
+type sourceSet struct {
+	mu    sync.Mutex
+	seed  maphash.Seed
+	marks [1 << 14]uint64
+}
+
+func (s *sourceSet) add(source string) {
+	mark := maphash.String(s.seed, source)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.marks[mark%uint64(len(s.marks))] = mark
+}
+
+func (s *sourceSet) has(source string) bool {
+	mark := maphash.String(s.seed, source)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.marks[mark%uint64(len(s.marks))] == mark
+}
+
+// longestUsername is far more than anyone types.
+const longestUsername = 100
+
+// checkUsername cleans up a username that someone chooses.
+func checkUsername(username *string) error {
+	if utf8.RuneCountInString(strings.TrimSpace(*username)) > longestUsername {
+		return fmt.Errorf("a username can be at most %d characters", longestUsername)
+	}
+	return cleanTitle(username, "a username")
+}
+
+// tooBusy answers the request itself when so many passwords are being checked that
+// another would have to wait too long. The try is not counted.
+func tooBusy(w http.ResponseWriter) bool {
+	if auth.Busy() {
+		writeBusy(w)
+		return true
+	}
+	return false
+}
+
+func writeBusy(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "5")
+	writeError(w, http.StatusServiceUnavailable, auth.ErrBusy.Error())
+}
+
+func writeHashError(w http.ResponseWriter, err error) {
+	if errors.Is(err, auth.ErrBusy) {
+		writeBusy(w)
+		return
+	}
+	writeError(w, http.StatusInternalServerError, "failed to hash password")
 }
 
 func writeTooManyTries(w http.ResponseWriter) {

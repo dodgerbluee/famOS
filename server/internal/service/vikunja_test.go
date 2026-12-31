@@ -53,7 +53,7 @@ func TestCreateProject(t *testing.T) {
 
 	svc, _ := setupVikunjaTest(t, handler)
 
-	projectID, err := svc.CreateProject(context.Background(), "Greg", 10)
+	projectID, err := svc.CreateProject(context.Background(), "Alex", 10)
 	if err != nil {
 		t.Fatalf("CreateProject returned error: %v", err)
 	}
@@ -63,8 +63,8 @@ func TestCreateProject(t *testing.T) {
 	if receivedAuth != "Bearer test-api-key" {
 		t.Errorf("expected Bearer auth header, got %q", receivedAuth)
 	}
-	if receivedBody["title"] != "Greg" {
-		t.Errorf("expected title 'Greg', got %v", receivedBody["title"])
+	if receivedBody["title"] != "Alex" {
+		t.Errorf("expected title 'Alex', got %v", receivedBody["title"])
 	}
 	if receivedBody["parent_project_id"] != float64(10) {
 		t.Errorf("expected parent_project_id 10, got %v", receivedBody["parent_project_id"])

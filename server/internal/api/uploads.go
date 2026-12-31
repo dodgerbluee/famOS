@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/auth"
+	"github.com/sandershome/server/internal/logs"
 	"github.com/sandershome/server/internal/service"
 )
 
@@ -145,7 +145,7 @@ func (h *UploadsHandler) Upload(w http.ResponseWriter, r *http.Request) {
 
 	filename := uuid.New().String() + ext
 	if err := h.store(file, filename); err != nil {
-		log.Printf("save photo: %v", err)
+		logs.Warnf("save photo: %v", err)
 		writeError(w, http.StatusInternalServerError, "could not save this photo")
 		return
 	}

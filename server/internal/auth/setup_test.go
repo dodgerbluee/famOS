@@ -22,7 +22,7 @@ func TestNeedsSetup_FalseWhenHouseholdMembersExistWithoutFamiliesRow(t *testing.
 	if _, err := database.Exec(`DELETE FROM families`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.Exec(`INSERT INTO family_members (id, name, role, color, username, password_hash) VALUES ('m1', 'Greg', 'admin', '#89b4fa', 'greg', 'hashed')`); err != nil {
+	if _, err := database.Exec(`INSERT INTO family_members (id, name, role, color, username, password_hash) VALUES ('m1', 'Alex', 'admin', '#89b4fa', 'alex', 'hashed')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.Exec(`PRAGMA foreign_keys = ON`); err != nil {
@@ -77,7 +77,7 @@ func TestMigrate_BackfillsFamilyForOrphanMembers(t *testing.T) {
 	if _, err := database.Exec(`DELETE FROM families`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES ('m1', 'Greg', 'admin', '#89b4fa', 'orphan-fam', 'greg', 'hashed')`); err != nil {
+	if _, err := database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES ('m1', 'Alex', 'admin', '#89b4fa', 'orphan-fam', 'alex', 'hashed')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.Exec(`PRAGMA foreign_keys = ON`); err != nil {

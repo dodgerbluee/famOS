@@ -1,6 +1,9 @@
 services:
   api:
-    build: ./server
+    build:
+      context: ./server
+      args:
+        VERSION: ${FAMOS_VERSION:-dev}
     ports:
       - "8080:8080"
     volumes:
@@ -43,10 +46,7 @@ services:
     restart: unless-stopped
 
   web:
-    build:
-      context: ./web
-      args:
-        APP_VERSION: ${FAMOS_VERSION:-dev}
+    build: ./web
     ports:
       - "3000:80"
     depends_on:

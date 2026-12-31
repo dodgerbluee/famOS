@@ -1,3 +1,4 @@
+import { tinted } from '../../lib/tinted';
 import { memo } from 'react';
 import type { CalendarEvent } from '../../api/client';
 import { describeWhen, getEventVisualState, isMultiDayEvent } from '../../lib/calendar';
@@ -24,7 +25,7 @@ export const EventCard = memo(function EventCard({ event, compact, onSelect, ref
     >
       <div
         className={`flex-shrink-0 rounded-full ${compact ? 'w-0.5' : 'w-1 shadow-[0_0_12px_currentColor]'}`}
-        style={{ backgroundColor: event.sourceColor || '#6366f1', color: event.sourceColor || '#6366f1' }}
+        style={{ backgroundColor: event.sourceColor || '#6366f1', color: tinted(event.sourceColor || '#6366f1') }}
       />
       <div className="flex-1 min-w-0">
         <p className={`font-medium truncate ${visualState === 'muted' ? 'text-ink-muted' : 'text-ink'} ${compact ? 'text-xs' : ''}`}>
@@ -49,7 +50,7 @@ export const EventCard = memo(function EventCard({ event, compact, onSelect, ref
             className="inline-block text-xs px-2 py-0.5 rounded-full mt-1"
             style={{
               backgroundColor: colorWithAlpha(event.sourceColor || '#6366f1'),
-              color: event.sourceColor || '#6366f1',
+              color: tinted(event.sourceColor || '#6366f1'),
             }}
           >
             {formatCalendarLabel(event.sourceCalendarName || event.sourceName)}

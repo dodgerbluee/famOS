@@ -24,7 +24,7 @@ export function ClockScreensaver({ timeout }: { timeout: number }) {
       autoFocus
       aria-label="Wake dashboard"
       onClick={resetIdle}
-      className="fixed inset-0 z-[9999] grid cursor-default place-items-center bg-black text-ink"
+      className="dark-scene fixed inset-0 z-[9999] grid cursor-default place-items-center bg-black text-ink"
     >
       <span className="block text-center" style={{ transform: `translate(${(minute % 7 - 3) * 2}vw, ${(minute % 5 - 2) * 4}vh)` }}>
         <time dateTime={now.toISOString()} className="block text-[clamp(5rem,20vw,22rem)] font-bold leading-none tabular-nums">

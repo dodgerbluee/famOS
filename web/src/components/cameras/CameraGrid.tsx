@@ -3,6 +3,7 @@ import { api, type Camera } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useQuery, setQueryData } from '../../lib/query';
+import { toastError } from '../../lib/toast';
 import { CameraOverlayControls } from './CameraOverlayControls';
 import { CameraTileStream, effectiveCandidates, hasSubstream, idleSnapshot, orderForQuality } from './cameraTileStream';
 import type { MediaSourceLike, SocketLike, StreamQuality } from './cameraTileStream';
@@ -84,7 +85,7 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
     if (settings) {
       setQueryData('/api/settings', { ...settings, camera_order: JSON.stringify(order) });
     }
-    api.put('/api/settings', { camera_order: JSON.stringify(order) }).catch(() => {});
+    api.put('/api/settings', { camera_order: JSON.stringify(order) }).catch((error) => toastError(error, 'Could not save the order of the cameras.'));
   };
 
   const handleDragStart = (index: number) => {

@@ -135,7 +135,7 @@ func loadSettingsMap(database *db.DB, currency *service.CurrencyService) (map[st
 	settings := map[string]string{}
 	for rows.Next() {
 		var key, raw string
-		if err := rows.Scan(&key, &raw); err != nil {
+		if err := rows.Scan(&key, database.Secret(&raw)); err != nil {
 			continue
 		}
 		var s string
@@ -221,6 +221,9 @@ func (h *SettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		encoded, _ := json.Marshal(value)
+		if isSecretSetting(key) {
+			encoded = []byte(h.db.Seal(string(encoded)))
+		}
 		_, err := tx.Exec(
 			"INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
 			key, string(encoded),
@@ -345,7 +348,7 @@ func (h *SettingsHandler) reloadFrigate() {
 
 func (h *SettingsHandler) getSetting(key string) string {
 	var raw string
-	err := h.db.QueryRow("SELECT value FROM app_settings WHERE key = ?", key).Scan(&raw)
+	err := h.db.QueryRow("SELECT value FROM app_settings WHERE key = ?", key).Scan(h.db.Secret(&raw))
 	if err != nil {
 		return ""
 	}

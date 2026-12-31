@@ -1,10 +1,18 @@
 import { useState } from 'react';
 import { api, type Camera } from '../../../api/client';
-import { useSettingsDraft } from '../../../hooks/useSettingsDraft';
+import { saveSettings, useSettingsDraft, type SettingsDraft } from '../../../hooks/useSettingsDraft';
 import { useQuery } from '../../../lib/query';
 import { Select } from '../../ui/Select';
-import { KidParticipation } from '../KidParticipation';
-import { SettingField, SettingsForm } from './SettingsForm';
+import { IDLE } from '../../../lib/screensaver';
+import { SettingField, SettingsDialog } from './SettingsDialog';
+import { TESTS } from './tests';
+
+type Props = { onClose: () => void };
+
+/** Clears what a service was connected with. What it brought into Horizon stays. */
+const disconnect = (draft: SettingsDraft, name: string, message: string, keys: string[]) => !draft.saved(keys[0]) ? undefined : ({
+  action: 'Disconnect', title: `Disconnect ${name}?`, message, run: () => saveSettings(Object.fromEntries(keys.map((key) => [key, '']))),
+});
 
 const words = (list: string) => list.split(',').map((word) => word.trim()).filter(Boolean);
 
@@ -16,16 +24,7 @@ function parse<T>(raw: string, fallback: T): T {
   }
 }
 
-export function FamilySection() {
-  const draft = useSettingsDraft();
-  return (
-    <SettingsForm title="Family" draft={draft}>
-      <SettingField draft={draft} name="family_name" label="Family name" help="Also names your cash: the Rivera family gets “Rivera Cash”." />
-    </SettingsForm>
-  );
-}
-
-export function FrigateSection() {
+export function FrigateDialog({ onClose }: Props) {
   const draft = useSettingsDraft({ motion_alert_labels: 'person, package' });
   const { data: cameras = [] } = useQuery<Camera[]>('/api/cameras', () => api.get('/api/cameras'));
   const fit = parse<Record<string, string>>(draft.value('camera_fit_modes'), {});
@@ -33,10 +32,7 @@ export function FrigateSection() {
   const nameOf = (camera: Camera) => camera.name.replaceAll('_', ' ');
 
   return (
-    <SettingsForm title="Frigate cameras" draft={draft} test={async () => {
-      const { available } = await api.get<{ available: boolean }>('/api/cameras/status');
-      return { ok: available, msg: available ? 'Frigate answers' : 'Frigate does not answer at this address, or refuses the login or secret' };
-    }}>
+    <SettingsDialog title="Frigate cameras" onClose={onClose} draft={draft} test={TESTS.frigate} disconnect={disconnect(draft, 'Frigate', 'The camera page goes away until you connect it again. Recordings stay in Frigate.', ['frigate_url', 'frigate_username', 'frigate_password', 'frigate_proxy_secret', 'frigate_open_url'])}>
       <SettingField draft={draft} name="frigate_url" label="Address" type="url" placeholder="http://frigate.local:5000" />
       <div className="grid gap-4 sm:grid-cols-2">
         <SettingField draft={draft} name="frigate_username" label="Username, if it asks for one" />
@@ -72,16 +68,16 @@ export function FrigateSection() {
           <p className="text-sm text-ink-muted">{alerts.length ? 'Only from these cameras.' : 'None chosen, so every camera can show an alert.'}</p>
         </fieldset>
       )}
-    </SettingsForm>
+    </SettingsDialog>
   );
 }
 
-export function MqttSection() {
+export function MqttDialog({ onClose }: Props) {
   const draft = useSettingsDraft({ mqtt_port: '1883', mqtt_client_id: 'sandershome', mqtt_base_topic: 'frigate', mqtt_discovery_prefix: 'homeassistant' });
   return (
-    <SettingsForm title="MQTT" draft={draft} intro="Carries motion alerts from Frigate." test={() => api.post('/api/settings/mqtt/test', {
+    <SettingsDialog title="MQTT" onClose={onClose} draft={draft} description="Carries motion alerts from Frigate." test={() => api.post('/api/settings/mqtt/test', {
       host: draft.value('mqtt_host'), port: draft.value('mqtt_port'), username: draft.value('mqtt_username'), password: draft.value('mqtt_password'), clientId: draft.value('mqtt_client_id'),
-    })}>
+    })} disconnect={disconnect(draft, 'MQTT', 'Motion alerts stop until you connect it again.', ['mqtt_host', 'mqtt_username', 'mqtt_password'])}>
       <div className="grid gap-4 sm:grid-cols-2">
         <SettingField draft={draft} name="mqtt_host" label="Host" placeholder="mqtt.local" />
         <SettingField draft={draft} name="mqtt_port" label="Port" type="number" min={1} max={65535} />
@@ -91,36 +87,35 @@ export function MqttSection() {
         <SettingField draft={draft} name="mqtt_client_id" label="Client ID" />
         <SettingField draft={draft} name="mqtt_discovery_prefix" label="Discovery prefix" />
       </div>
-    </SettingsForm>
+    </SettingsDialog>
   );
 }
 
-export function GatusSection() {
+export function GatusDialog({ onClose }: Props) {
   const draft = useSettingsDraft();
   return (
-    <SettingsForm title="Gatus" draft={draft} intro="Shows on Homelab which of your services are up.">
+    <SettingsDialog title="Gatus" onClose={onClose} draft={draft} description="Shows on Homelab which of your services are up." test={TESTS.gatus} disconnect={disconnect(draft, 'Gatus', 'Homelab no longer shows which services are up.', ['gatus_url'])}>
       <SettingField draft={draft} name="gatus_url" label="Address" type="url" placeholder="https://status.example.com" />
-    </SettingsForm>
+    </SettingsDialog>
   );
 }
 
-export function SeerrSection() {
+export function SeerrDialog({ onClose }: Props) {
   const draft = useSettingsDraft();
   return (
-    <SettingsForm title="Overseerr or Jellyseerr" draft={draft} intro="Shows on Homelab which films and shows people asked for.">
+    <SettingsDialog title="Overseerr or Jellyseerr" onClose={onClose} draft={draft} description="Shows on Homelab which films and shows people asked for." test={TESTS.seerr} disconnect={disconnect(draft, 'Overseerr', 'Homelab no longer shows requests. They stay in Overseerr.', ['seerr_url', 'seerr_api_key'])}>
       <SettingField draft={draft} name="seerr_url" label="Address" type="url" placeholder="https://seerr.example.com" />
       <SettingField draft={draft} name="seerr_api_key" label="API key" type="password" autoComplete="new-password" help="In its own Settings, under General." />
-    </SettingsForm>
+    </SettingsDialog>
   );
 }
 
-export function VikunjaSection() {
+export function VikunjaDialog({ onClose }: Props) {
   const draft = useSettingsDraft();
   const { data: projects = [] } = useQuery<{ id: number; title: string }[]>('/api/vikunja/projects', () => api.get('/api/vikunja/projects'));
   const excluded = parse<number[]>(draft.value('vikunja_excluded_projects'), []);
   return (
-    <div className="space-y-5">
-      <SettingsForm title="Vikunja" draft={draft} intro="Optional. Horizon keeps chores and tasks itself until you connect Vikunja, then moves the open ones there.">
+      <SettingsDialog title="Vikunja" onClose={onClose} draft={draft} description="Optional. Horizon keeps chores and tasks itself until you connect Vikunja, then moves the open ones there." test={TESTS.vikunja} disconnect={disconnect(draft, 'Vikunja', 'Horizon stops showing the chores and tasks that are in Vikunja. They stay there.', ['vikunja_url', 'vikunja_api_key'])}>
         <SettingField draft={draft} name="vikunja_url" label="Address" type="url" placeholder="https://vikunja.example.com" />
         <SettingField draft={draft} name="vikunja_api_key" label="API token" type="password" autoComplete="new-password" help="In Vikunja's Settings, under API Tokens." />
         {projects.length > 0 && (
@@ -134,19 +129,15 @@ export function VikunjaSection() {
             </div>
           </fieldset>
         )}
-      </SettingsForm>
-      <KidParticipation feature="choresEnabled" />
-    </div>
+      </SettingsDialog>
   );
 }
 
-const IDLE = [['0', 'Never'], ['60', 'After 1 minute'], ['300', 'After 5 minutes'], ['600', 'After 10 minutes'], ['1800', 'After 30 minutes']];
-
-export function ScreensaverSection() {
+export function ScreensaverDialog({ onClose }: Props) {
   const draft = useSettingsDraft({ screensaver_timeout: '300', screensaver_style: 'photos' });
   const value = draft.value('screensaver_timeout');
   return (
-    <SettingsForm title="Screensaver" draft={draft}>
+    <SettingsDialog title="Screensaver" onClose={onClose} draft={draft}>
       <div className="hz-field max-w-xs"><span>Show</span>
         <Select aria-label="What the screensaver shows" className="hz-input" value={draft.value('screensaver_style')} onValueChange={(next) => draft.change('screensaver_style', next)}>
           <option value="photos">Photos from Immich</option>
@@ -159,13 +150,13 @@ export function ScreensaverSection() {
           {IDLE.map(([seconds, label]) => <option key={seconds} value={seconds}>{label}</option>)}
         </Select>
       </div>
-    </SettingsForm>
+    </SettingsDialog>
   );
 }
 
 interface Place { name: string; lat: number; lon: number }
 
-export function WeatherSection() {
+export function WeatherDialog({ onClose }: Props) {
   const draft = useSettingsDraft();
   const [query, setQuery] = useState('');
   const [places, setPlaces] = useState<Place[] | null>(null);
@@ -188,7 +179,7 @@ export function WeatherSection() {
   const chosen = (place: Place) => draft.value('location_lat') === String(place.lat) && draft.value('location_lon') === String(place.lon);
 
   return (
-    <SettingsForm title="Weather" draft={draft} intro="Search for your town, or type its coordinates.">
+    <SettingsDialog title="Weather" onClose={onClose} draft={draft} description="Search for your town, or type its coordinates." test={TESTS.weather}>
       <div className="flex items-end gap-2" role="search">
         <label className="hz-field min-w-0 flex-1">Town or postal code
           <input className="hz-input" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void search(); } }} />
@@ -210,6 +201,6 @@ export function WeatherSection() {
         <SettingField draft={draft} name="location_lat" label="Latitude" inputMode="text" placeholder="33.749" />
         <SettingField draft={draft} name="location_lon" label="Longitude" inputMode="text" placeholder="-84.388" />
       </div>
-    </SettingsForm>
+    </SettingsDialog>
   );
 }

@@ -46,6 +46,20 @@ func household(t *testing.T) (*db.DB, func(who, method, path, body string) *http
 	}
 }
 
+// momsPassword is for what an admin confirms with their own password.
+const momsPassword = "moms-own-1"
+
+func givePassword(t *testing.T, database *db.DB, who, password string) {
+	t.Helper()
+	hash, err := auth.HashPassword(password)
+	if err == nil {
+		_, err = database.Exec(`UPDATE family_members SET username = CASE WHEN COALESCE(username, '') = '' THEN id ELSE username END, password_hash = ? WHERE id = ?`, hash, who)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func expect(t *testing.T, rec *httptest.ResponseRecorder, code int, what string) {
 	t.Helper()
 	if rec.Code != code {

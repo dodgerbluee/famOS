@@ -20,7 +20,7 @@ export function dismissToast(id: number) {
 export function toast(text: string, tone: Toast['tone'] = 'info') {
   const id = nextId++;
   publish([...toasts.filter((item) => item.text !== text).slice(-2), { id, text, tone }]);
-  setTimeout(() => dismissToast(id), tone === 'error' ? 8_000 : 4_000);
+  setTimeout(() => dismissToast(id), tone === 'error' ? 8_000 : 6_000);
 }
 
 export function toastError(error: unknown, fallback: string) {

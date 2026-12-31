@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 )
@@ -16,6 +17,18 @@ func CheckKeptKey(savedKey, oldAddress, newAddress string) error {
 		return nil
 	}
 	return ErrKeyNeeded
+}
+
+// dropKeyElsewhere follows a redirect, but leaves the key behind when it leads to
+// another server. Go does that by itself only for the usual sign-in headers.
+func dropKeyElsewhere(next *http.Request, before []*http.Request) error {
+	if len(before) >= 10 {
+		return errors.New("too many redirects")
+	}
+	if !sameServer(before[0].URL.String(), next.URL.String()) {
+		next.Header.Del("X-Api-Key")
+	}
+	return nil
 }
 
 func sameServer(before, after string) bool {

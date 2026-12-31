@@ -44,10 +44,11 @@ func TestParentsCannotBecomeOrTakeOverAnAdmin(t *testing.T) {
 	expect(t, call("dad", "DELETE", "/api/family/mom", ""), 403, "parent removes an admin")
 	expect(t, call("dad", "POST", "/api/invites", `{"role":"admin"}`), 403, "parent invites an admin")
 	expect(t, call("dad", "POST", "/api/invites", `{"role":"kid"}`), 200, "parent invites a kid")
-	expect(t, call("mom", "POST", "/api/invites", `{"role":"admin"}`), 200, "admin invites an admin")
+	givePassword(t, database, "mom", momsPassword)
+	expect(t, call("mom", "POST", "/api/invites", `{"role":"admin","currentPassword":"moms-own-1"}`), 200, "admin invites an admin")
 	var username string
 	database.QueryRow(`SELECT username FROM family_members WHERE id = 'mom'`).Scan(&username)
-	if username != "" {
+	if username != "mom" {
 		t.Fatalf("admin username became %q", username)
 	}
 }
@@ -55,9 +56,10 @@ func TestParentsCannotBecomeOrTakeOverAnAdmin(t *testing.T) {
 func TestMemberChangesAreAllOrNothing(t *testing.T) {
 	database, call := household(t)
 	database.Exec(`UPDATE family_members SET username = 'Mom' WHERE id = 'mom'`)
+	givePassword(t, database, "mom", momsPassword)
 	expect(t, call("mom", "PUT", "/api/family/sam", `{"name":"  "}`), 400, "blank name")
-	expect(t, call("mom", "PUT", "/api/family/sam", `{"name":"Samuel","username":"mom","password":"long-enough"}`), 409, "username that differs only by case")
-	expect(t, call("mom", "PUT", "/api/family/sam", `{"password":"long-enough"}`), 400, "password without a username")
+	expect(t, call("mom", "PUT", "/api/family/sam", `{"name":"Samuel","username":"mom","password":"long-enough","currentPassword":"moms-own-1"}`), 409, "username that differs only by case")
+	expect(t, call("mom", "PUT", "/api/family/sam", `{"password":"long-enough","currentPassword":"moms-own-1"}`), 400, "password without a username")
 	expect(t, call("mom", "PUT", "/api/family/nobody", `{"name":"X"}`), 404, "unknown person")
 	expect(t, call("mom", "POST", "/api/family", `{"name":"Lee","role":"kid","color":"#fff","username":"MOM","password":"long-enough"}`), 409, "kid takes an adult's username")
 	var name string
@@ -75,7 +77,7 @@ func TestMemberChangesAreAllOrNothing(t *testing.T) {
 
 func TestNewPasswordSignsOutOtherDevices(t *testing.T) {
 	router, database := buildTestRouter(t)
-	start := send(router, "POST", "/api/setup", `{"familyName":"Test","name":"Mom","username":"Mom","password":"first-one"}`, "")
+	start := send(router, "POST", "/api/setup", `{"familyName":"Test","name":"Mom","username":"Mom","password":"first-one-1"}`, "")
 	expect(t, start, 200, "setup")
 	expect(t, send(router, "POST", "/api/setup", `{"familyName":"Again","name":"Eve","username":"eve","password":"long-enough"}`, ""), 403, "setup a second time")
 	admin := sessionOf(start)
@@ -84,19 +86,20 @@ func TestNewPasswordSignsOutOtherDevices(t *testing.T) {
 	expect(t, created, 201, "add a kid without a login")
 	var kid struct{ ID string }
 	json.Unmarshal(created.Body.Bytes(), &kid)
-	expect(t, send(router, "PUT", "/api/family/"+kid.ID, `{"username":"sam","password":"kid-one"}`, admin), 200, "give the kid a login")
+	expect(t, send(router, "PUT", "/api/family/"+kid.ID, `{"username":"sam","password":"kid-one","currentPassword":"first-one-1"}`, admin), 200, "give the kid a login")
 
 	login := send(router, "POST", "/api/auth/login", `{"username":"SAM","password":"kid-one"}`, "")
 	expect(t, login, 200, "sign in, whatever the case")
 	kidSession := sessionOf(login)
 	expect(t, send(router, "GET", "/api/auth/me", "", kidSession), 200, "kid session works")
-	expect(t, send(router, "PUT", "/api/family/"+kid.ID, `{"password":"kid-two"}`, admin), 200, "reset the password")
+	expect(t, send(router, "PUT", "/api/family/"+kid.ID, `{"password":"kid-two","currentPassword":"first-one-1"}`, admin), 200, "reset the password")
 	expect(t, send(router, "GET", "/api/auth/me", "", kidSession), 401, "old device after a reset")
 
 	var adminID string
 	database.QueryRow(`SELECT id FROM family_members WHERE role = 'admin'`).Scan(&adminID)
-	other := sessionOf(send(router, "POST", "/api/auth/login", `{"username":"mom","password":"first-one"}`, ""))
-	expect(t, send(router, "PUT", "/api/family/"+adminID, `{"password":"second-one"}`, admin), 200, "change own password")
+	other := sessionOf(send(router, "POST", "/api/auth/login", `{"username":"mom","password":"first-one-1"}`, ""))
+	expect(t, send(router, "PUT", "/api/family/"+adminID, `{"password":"second-one"}`, admin), 403, "change own password without the current one")
+	expect(t, send(router, "PUT", "/api/family/"+adminID, `{"password":"second-one","currentPassword":"first-one-1"}`, admin), 200, "change own password")
 	expect(t, send(router, "GET", "/api/auth/me", "", admin), 200, "the device that changed it stays signed in")
 	expect(t, send(router, "GET", "/api/auth/me", "", other), 401, "the other device")
 	expect(t, send(router, "POST", "/api/auth/logout", "", admin), 200, "sign out")
@@ -153,9 +156,9 @@ func TestGuessingIsLimitedWhateverAddressIsClaimed(t *testing.T) {
 	// Behind a local proxy each device counts alone, by the address the proxy added.
 	req := httptest.NewRequest("GET", "/", nil)
 	req.RemoteAddr = "172.18.0.2:5000"
-	req.Header.Set("X-Forwarded-For", "1.2.3.4, 192.168.20.7")
+	req.Header.Set("X-Forwarded-For", "1.2.3.4, 192.168.1.7")
 	trusted := []netip.Prefix{netip.MustParsePrefix("172.16.0.0/12")}
-	if got := clientIP(req, trusted); got != "192.168.20.7" {
+	if got := clientIP(req, trusted); got != "192.168.1.7" {
 		t.Fatalf("client behind proxy is %q", got)
 	}
 	// Two proxies in a row: the outer one is trusted too, so its visitor counts.
@@ -163,8 +166,8 @@ func TestGuessingIsLimitedWhateverAddressIsClaimed(t *testing.T) {
 	if got := clientIP(req, trusted); got != "203.0.113.9" {
 		t.Fatalf("client behind two proxies is %q", got)
 	}
-	req.RemoteAddr = "192.168.20.66:5000"
-	if got := clientIP(req, trusted); got != "192.168.20.66" {
+	req.RemoteAddr = "192.168.1.66:5000"
+	if got := clientIP(req, trusted); got != "192.168.1.66" {
 		t.Fatalf("a device at home passed for %q", got)
 	}
 }

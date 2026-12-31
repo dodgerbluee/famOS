@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"log"
 	"net/http"
 	"sync"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/sandershome/server/internal/ai"
 	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 	"github.com/sandershome/server/internal/service"
 	"golang.org/x/sync/errgroup"
 )
@@ -95,8 +95,8 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 		msg := "unavailable right now"
 		if errors.Is(err, service.ErrNoLocation) {
 			msg = err.Error()
-		} else {
-			log.Printf("dashboard %s: %v", key, err)
+		} else if !errors.Is(err, service.ErrNoGatus) && !errors.Is(err, service.ErrNoSeerr) {
+			logs.Warnf("dashboard %s: %v", key, err)
 		}
 		mu.Lock()
 		resp.Errors[key] = msg
@@ -255,7 +255,7 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	})
 
 	if err := g.Wait(); err != nil {
-		log.Printf("dashboard: %v", err)
+		logs.Warnf("dashboard: %v", err)
 	}
 
 	w.Header().Set("Cache-Control", "private, no-store")

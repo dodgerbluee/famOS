@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 	"github.com/sandershome/server/internal/service"
 )
 
@@ -245,7 +245,7 @@ func (h *TasksHandler) tap(w http.ResponseWriter, r *http.Request, change tapCha
 	case errors.Is(err, service.ErrNotYourList):
 		writeError(w, http.StatusForbidden, err.Error())
 	default:
-		log.Printf("check off %d: %v", taskID, err)
+		logs.Warnf("check off %d: %v", taskID, err)
 		writeError(w, http.StatusBadGateway, "could not save this, so try again")
 	}
 	if result.CashChanged {
@@ -329,7 +329,7 @@ func (h *TasksHandler) Update(w http.ResponseWriter, r *http.Request) {
 		repeat = &parsed
 	}
 	if err := h.vikunja.EditTask(r.Context(), task.ID, req.Title, due, repeat); err != nil {
-		log.Printf("edit task %d: %v", task.ID, err)
+		logs.Warnf("edit task %d: %v", task.ID, err)
 		writeError(w, http.StatusBadGateway, "could not save this task")
 		return
 	}
@@ -343,7 +343,7 @@ func (h *TasksHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.vikunja.DeleteTask(r.Context(), task.ID); err != nil {
-		log.Printf("delete task %d: %v", task.ID, err)
+		logs.Warnf("delete task %d: %v", task.ID, err)
 		writeError(w, http.StatusBadGateway, "could not delete this task")
 		return
 	}

@@ -1,7 +1,7 @@
 import { api, type FamilyMember } from '../../api/client';
 import { updateQueryData, invalidateQuery, useQuery } from '../../lib/query';
 import { toastError } from '../../lib/toast';
-import { LoadError } from '../ui/States';
+import { LoadError, LoadingRows } from '../ui/States';
 
 interface Choice { permission: string; allowed: boolean; default: boolean }
 
@@ -45,12 +45,11 @@ export function MemberPermissions({ member }: { member: FamilyMember }) {
     invalidateQuery(path);
   };
 
-  const changed = choices?.filter((choice) => choice.allowed !== choice.default).length ?? 0;
   return (
-    <details className="hz-details rounded-xl bg-panel-raised px-4">
-      <summary>What {member.name} can do{changed > 0 && ` · ${changed} changed`}</summary>
-      {error && <LoadError what="permissions" onRetry={refetch} />}
-      <ul className="pb-3">
+    <>
+      {error && <LoadError what="permissions" onRetry={refetch} shown={Boolean(choices)} />}
+      {!choices && !error && <LoadingRows label="Loading permissions" />}
+      <ul>
         {choices?.map((choice) => (
           <li key={choice.permission}>
             <label className="flex min-h-11 cursor-pointer items-center gap-3">
@@ -61,7 +60,6 @@ export function MemberPermissions({ member }: { member: FamilyMember }) {
           </li>
         ))}
       </ul>
-      <p className="pb-3 text-xs text-ink-muted">Changes save right away and show after {member.name} reloads.</p>
-    </details>
+    </>
   );
 }

@@ -38,7 +38,11 @@ func buildTestRouterWithHub(t *testing.T) (http.Handler, *db.DB, *Hub) {
 	if err := database.Migrate(); err != nil {
 		t.Fatal(err)
 	}
+	router, hub := routerFor(database)
+	return router, database, hub
+}
 
+func routerFor(database *db.DB) (http.Handler, *Hub) {
 	cfg := &config.Config{SessionSecret: "test-secret"}
 	hub := NewHub()
 	go hub.Run()
@@ -47,7 +51,7 @@ func buildTestRouterWithHub(t *testing.T) (http.Handler, *db.DB, *Hub) {
 	chorePoller := service.NewChorePollerService(database, svc.Vikunja, svc.Cash)
 	scheduler := background.NewScheduler(svc.Calendar, svc.Weather, svc.Cash, svc.AI, batchSvc, chorePoller, svc.ChoreTemplates, svc.Activity, database, hub.Broadcast, cfg.Timezone)
 
-	return NewRouter(database, cfg, svc, hub, batchSvc, scheduler), database, hub
+	return NewRouter(database, cfg, svc, hub, batchSvc, scheduler), hub
 }
 
 // Camera media (live streams, snapshots, event thumbnails) must never be
@@ -76,7 +80,7 @@ func TestCameraRoutesRequireAuth(t *testing.T) {
 	familyID := uuid.New().String()
 	memberID := uuid.New().String()
 	database.Exec(`INSERT INTO families (id, name) VALUES (?, 'Test')`, familyID)
-	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES (?, 'Greg', 'admin', '#89b4fa', ?, 'greg', 'hash')`, memberID, familyID)
+	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES (?, 'Alex', 'admin', '#89b4fa', ?, 'alex', 'hash')`, memberID, familyID)
 
 	// Both family sessions and paired-kiosk sessions must pass the auth gate
 	// (the handlers themselves may still fail on unconfigured Frigate).

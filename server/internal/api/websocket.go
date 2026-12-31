@@ -2,12 +2,13 @@ package api
 
 import (
 	"encoding/json"
-	"log"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/sandershome/server/internal/logs"
 )
 
 // Gorilla checks that browser WebSocket origins match the request host.
@@ -94,7 +95,7 @@ func (h *Hub) Broadcast(msgType string, payload any) {
 		Payload: mustMarshal(payload),
 	})
 	if err != nil {
-		log.Printf("broadcast marshal error: %v", err)
+		logs.Warnf("broadcast marshal error: %v", err)
 		return
 	}
 	h.broadcast <- outgoing{data: data, permission: messagePermissions[msgType]}
@@ -108,7 +109,7 @@ func mustMarshal(v any) json.RawMessage {
 func ServeWS(hub *Hub, w http.ResponseWriter, r *http.Request, sessionIsActive func(*http.Request) bool, may func(*http.Request, string) bool) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
-		log.Printf("websocket upgrade error: %v", err)
+		logs.Warnf("websocket upgrade error: %v", err)
 		return
 	}
 

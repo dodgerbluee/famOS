@@ -134,6 +134,11 @@ export function useQuery<T>(
   useEffect(() => { fetcherRef.current = fetcher; });
   const [, bump] = useState(0);
   const [tick, setTick] = useState(0);
+  const entry = key ? store.get(key) : undefined;
+  // Read while drawing, as the entry itself changes when an answer comes in.
+  const [data, error] = [entry?.data as T | undefined, entry?.error ?? null];
+  const shown = useRef<{ data: unknown; error: Error | null }>(null);
+  useEffect(() => { shown.current = { data, error }; });
 
   useEffect(() => {
     if (!key) return;
@@ -143,6 +148,9 @@ export function useQuery<T>(
       setTick((n) => n + 1);
     };
     entry.listeners.add(listener);
+    // An answer to another part of the page can come in after this one was drawn and
+    // before it listens. Without a second look it would show "Loading" for good.
+    if (entry.data !== shown.current?.data || entry.error !== shown.current?.error) bump((n) => n + 1);
     return () => {
       entry.listeners.delete(listener);
       entry.usedAt = Date.now();
@@ -181,7 +189,6 @@ export function useQuery<T>(
     entry.promise = promise;
   }, [key, enabled, staleTime, tick]);
 
-  const entry = key ? store.get(key) : undefined;
   const refetch = useCallback(() => {
     if (!key) return;
     invalidateQuery(key);
@@ -203,9 +210,9 @@ export function useQuery<T>(
   }, [key, enabled, refetchInterval, refetch]);
 
   return {
-    data: (entry?.data as T | undefined),
-    error: entry?.error ?? null,
-    loading: Boolean(key && enabled && entry?.data === undefined && !entry?.error),
+    data,
+    error,
+    loading: Boolean(key && enabled && data === undefined && !error),
     refetch,
   };
 }

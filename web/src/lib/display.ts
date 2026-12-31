@@ -1,4 +1,4 @@
-/** How this household reads times, weather, weeks and money. Chosen in Settings › Display. */
+/** How this household reads times, weather, weeks and money. Chosen in Settings › Family. */
 export interface Display {
   units: 'imperial' | 'metric';
   clock: '12' | '24';

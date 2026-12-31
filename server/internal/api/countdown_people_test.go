@@ -112,7 +112,7 @@ func TestCountdownAvatarsIgnoreHolidaysAndStandaloneOrdinals(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, person := range []struct{ name, nicknames, photo string }{
-		{"Gregory", `["3rd","Greg"]`, "/gregory.jpg"},
+		{"Alexander", `["3rd","Alex"]`, "/alexander.jpg"},
 		{"Paloma", `[]`, "/paloma.jpg"},
 		{"Martin Luther King", `["King"]`, "/king.jpg"},
 	} {
@@ -123,7 +123,7 @@ func TestCountdownAvatarsIgnoreHolidaysAndStandaloneOrdinals(t *testing.T) {
 	}
 	items := []Countdown{
 		{Title: "Paloma's 3rd Birthday!", Category: "birthday"},
-		{Title: "Greg's birthday", Category: "birthday"},
+		{Title: "Alex's birthday", Category: "birthday"},
 		{Title: "Martin Luther King Jr. Day", Category: "holiday"},
 		{Title: "3rd’s Birthday", Category: "birthday"},
 	}
@@ -131,13 +131,13 @@ func TestCountdownAvatarsIgnoreHolidaysAndStandaloneOrdinals(t *testing.T) {
 	if got := items[0].Avatars; len(got) != 1 || got[0].Name != "Paloma" {
 		t.Fatalf("Paloma's birthday matched the wrong people: %+v", got)
 	}
-	if got := items[1].Avatars; len(got) != 1 || got[0].Name != "Gregory" {
-		t.Fatalf("expected Gregory's regular nickname to match: %+v", got)
+	if got := items[1].Avatars; len(got) != 1 || got[0].Name != "Alexander" {
+		t.Fatalf("expected Alexander's regular nickname to match: %+v", got)
 	}
 	if len(items[2].Avatars) != 0 {
 		t.Fatal("a holiday matched a person")
 	}
-	if got := items[3].Avatars; len(got) != 1 || got[0].Name != "Gregory" {
-		t.Fatalf("expected Gregory's explicit possessive nickname to match: %+v", got)
+	if got := items[3].Avatars; len(got) != 1 || got[0].Name != "Alexander" {
+		t.Fatalf("expected Alexander's explicit possessive nickname to match: %+v", got)
 	}
 }

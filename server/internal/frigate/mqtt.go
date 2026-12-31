@@ -3,10 +3,11 @@ package frigate
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
+
+	"github.com/sandershome/server/internal/logs"
 )
 
 type MQTTEvent struct {
@@ -67,11 +68,11 @@ func (s *MQTTSubscriber) Start() {
 		SetConnectRetry(true).
 		SetConnectRetryInterval(10 * time.Second).
 		SetOnConnectHandler(func(c mqtt.Client) {
-			log.Printf("MQTT connected, subscribing to %s", topic)
+			logs.Infof("MQTT connected, subscribing to %s", topic)
 			c.Subscribe(topic, 0, s.handleMessage)
 		}).
 		SetConnectionLostHandler(func(c mqtt.Client, err error) {
-			log.Printf("MQTT connection lost: %v", err)
+			logs.Warnf("MQTT connection lost: %v", err)
 		})
 
 	if s.config.Username != "" {
@@ -93,7 +94,7 @@ func (s *MQTTSubscriber) Stop() {
 func (s *MQTTSubscriber) handleMessage(_ mqtt.Client, msg mqtt.Message) {
 	var event MQTTEvent
 	if err := json.Unmarshal(msg.Payload(), &event); err != nil {
-		log.Printf("failed to parse MQTT event: %v", err)
+		logs.Warnf("failed to parse MQTT event: %v", err)
 		return
 	}
 

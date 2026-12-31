@@ -15,6 +15,8 @@ var (
 	ErrNeedsSetup    = errors.New("complete household setup before using SSO")
 	ErrLinkedOther   = errors.New("already linked to a different SSO provider")
 	ErrOtherIdentity = errors.New("this username is linked to another sign-in. An admin can set a password for it in Settings, which allows linking it again")
+	ErrPasswordFirst = errors.New("this account has no password yet, so it cannot be connected. Ask an admin to set one under Admin > Users, then sign in here again")
+	ErrDisabled      = errors.New("this account is turned off. Ask an admin to turn it on")
 	ErrUsernameTaken = errors.New("an account with this username already exists and is linked to a different SSO provider")
 )
 
@@ -35,6 +37,7 @@ type Member struct {
 	PasswordHash    string
 	OAuthProvider   string
 	OAuthProviderID string
+	Disabled        bool
 }
 
 func adultRolesClause() string {
@@ -44,7 +47,7 @@ func adultRolesClause() string {
 func GetMemberByOAuthID(database *db.DB, provider, providerID string) (*Member, error) {
 	return scanMember(database.QueryRow(`
 		SELECT id, name, role, family_id, color, COALESCE(username, ''), COALESCE(password_hash, ''),
-		       COALESCE(oauth_provider, ''), COALESCE(oauth_provider_id, '')
+		       COALESCE(oauth_provider, ''), COALESCE(oauth_provider_id, ''), disabled
 		FROM family_members
 		WHERE oauth_provider = ? AND oauth_provider_id = ? AND `+adultRolesClause(),
 		provider, providerID))
@@ -53,7 +56,7 @@ func GetMemberByOAuthID(database *db.DB, provider, providerID string) (*Member, 
 func GetMemberByUsername(database *db.DB, username string) (*Member, error) {
 	return scanMember(database.QueryRow(`
 		SELECT id, name, role, family_id, color, COALESCE(username, ''), COALESCE(password_hash, ''),
-		       COALESCE(oauth_provider, ''), COALESCE(oauth_provider_id, '')
+		       COALESCE(oauth_provider, ''), COALESCE(oauth_provider_id, ''), disabled
 		FROM family_members
 		WHERE LOWER(username) = LOWER(?) AND `+adultRolesClause(),
 		username))
@@ -65,6 +68,20 @@ func LinkMember(database *db.DB, memberID, provider, providerID string) error {
 		provider, providerID, memberID,
 	)
 	return err
+}
+
+// LinkUnchangedMember links only while nobody changed the password, role or enabled
+// state of the account since accessChanges was read.
+func LinkUnchangedMember(database *db.DB, memberID, provider, providerID string, accessChanges int64) (bool, error) {
+	result, err := database.Exec(
+		`UPDATE family_members SET oauth_provider = ?, oauth_provider_id = ? WHERE id = ? AND access_changes = ? AND NOT disabled`,
+		provider, providerID, memberID, accessChanges,
+	)
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	return count == 1, err
 }
 
 func CreateOAuthMember(database *db.DB, familyID string, user NormalizedUser, provider, providerID string) (*Member, error) {
@@ -109,6 +126,9 @@ func ResolveUser(database *db.DB, providerName string, user NormalizedUser, auto
 		return nil, false, err
 	}
 	if existing != nil {
+		if existing.Disabled {
+			return nil, false, ErrDisabled
+		}
 		return existing, false, nil
 	}
 
@@ -117,6 +137,9 @@ func ResolveUser(database *db.DB, providerName string, user NormalizedUser, auto
 		return nil, false, err
 	}
 	if byUsername != nil {
+		if byUsername.Disabled {
+			return nil, false, ErrDisabled
+		}
 		if byUsername.PasswordHash != "" {
 			return nil, false, &LinkRequiredError{MemberID: byUsername.ID, Username: byUsername.Username}
 		}
@@ -127,12 +150,8 @@ func ResolveUser(database *db.DB, providerName string, user NormalizedUser, auto
 			// Someone else can hold this username at the provider by now.
 			return nil, false, ErrOtherIdentity
 		}
-		if err := LinkMember(database, byUsername.ID, providerName, user.ID); err != nil {
-			return nil, false, err
-		}
-		byUsername.OAuthProvider = providerName
-		byUsername.OAuthProviderID = user.ID
-		return byUsername, false, nil
+		// Anyone can pick a username at the provider, so it proves nothing by itself.
+		return nil, false, ErrPasswordFirst
 	}
 
 	if !autoRegister {
@@ -156,7 +175,7 @@ func ResolveUser(database *db.DB, providerName string, user NormalizedUser, auto
 
 func scanMember(row *sql.Row) (*Member, error) {
 	var m Member
-	err := row.Scan(&m.ID, &m.Name, &m.Role, &m.FamilyID, &m.Color, &m.Username, &m.PasswordHash, &m.OAuthProvider, &m.OAuthProviderID)
+	err := row.Scan(&m.ID, &m.Name, &m.Role, &m.FamilyID, &m.Color, &m.Username, &m.PasswordHash, &m.OAuthProvider, &m.OAuthProviderID, &m.Disabled)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 )
 
 // CheckOffService ticks and unticks chores and tasks. It keeps three things in
@@ -157,7 +157,7 @@ func (s *CheckOffService) complete(ctx context.Context, tap CheckOff, item check
 		result.PayoutFailed = err != nil
 		result.CashChanged = result.Payout != nil
 		if err != nil {
-			log.Printf("pay chore %d for %s on %s: %v", task.ID, item.owner, day, err)
+			logs.Warnf("pay chore %d for %s on %s: %v", task.ID, item.owner, day, err)
 		}
 	}
 	return result, nil
@@ -256,7 +256,7 @@ func (s *CheckOffService) Uncomplete(ctx context.Context, tap CheckOff, now time
 	if item.chore {
 		reversed, err := s.cash.ReverseChorePayout(ctx, reward)
 		if err != nil {
-			log.Printf("reverse chore payout %d for %s on %s: %v", task.ID, item.owner, day, err)
+			logs.Warnf("reverse chore payout %d for %s on %s: %v", task.ID, item.owner, day, err)
 		}
 		result.CashChanged = err == nil && reversed != 0
 	}

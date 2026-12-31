@@ -3,12 +3,12 @@ package api
 import (
 	"database/sql"
 	"errors"
-	"log"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/sandershome/server/internal/auth"
+	"github.com/sandershome/server/internal/logs"
 	"github.com/sandershome/server/internal/service"
 )
 
@@ -115,7 +115,7 @@ func (h *ChoreTemplatesHandler) Create(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		log.Printf("create chore: %v", err)
+		logs.Warnf("create chore: %v", err)
 		writeError(w, http.StatusInternalServerError, "could not save this chore")
 		return
 	}
@@ -151,7 +151,7 @@ func (h *ChoreTemplatesHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "this chore or one of its kids was removed")
 		return
 	case err != nil:
-		log.Printf("update chore: %v", err)
+		logs.Warnf("update chore: %v", err)
 		writeError(w, http.StatusBadGateway, "not everything was changed. Save it again to finish")
 		return
 	}

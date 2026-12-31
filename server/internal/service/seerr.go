@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 )
 
 type SeerrService struct {
@@ -22,7 +22,7 @@ type SeerrService struct {
 func NewSeerrService(database *db.DB) *SeerrService {
 	return &SeerrService{
 		db:     database,
-		client: &http.Client{Timeout: 10 * time.Second},
+		client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: dropKeyElsewhere},
 	}
 }
 
@@ -40,7 +40,7 @@ func (s *SeerrService) getConfig() (*SeerrConfig, error) {
 	if err != nil || cleanSetting(url) == "" {
 		return nil, ErrNoSeerr
 	}
-	s.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'seerr_api_key'`).Scan(&apiKey)
+	s.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'seerr_api_key'`).Scan(s.db.Secret(&apiKey))
 
 	return &SeerrConfig{
 		URL:    cleanSetting(url),
@@ -176,7 +176,7 @@ func (s *SeerrService) fetchRequests(ctx context.Context, cfg *SeerrConfig, filt
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		log.Printf("seerr: %v", err)
+		logs.Warnf("seerr: %v", err)
 		return nil, fmt.Errorf("Seerr is not answering")
 	}
 	defer resp.Body.Close()

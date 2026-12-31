@@ -15,9 +15,9 @@ export function Toaster() {
   }, [newest]);
 
   return (
-    <div ref={panel} popover="manual" className="horizon-toasts" role="status" aria-live="polite">
+    <div ref={panel} popover="manual" className="horizon-toasts" role="log" aria-live="polite">
       {toasts.map((toast) => (
-        <button key={toast.id} type="button" data-tone={toast.tone} onClick={() => dismissToast(toast.id)}>
+        <button key={toast.id} type="button" aria-live={toast.tone === 'error' ? 'assertive' : undefined} data-tone={toast.tone} onClick={() => dismissToast(toast.id)}>
           {toast.text}<span className="sr-only"> (tap to dismiss)</span>
         </button>
       ))}

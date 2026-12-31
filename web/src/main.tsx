@@ -4,9 +4,11 @@ import './index.css'
 import './family.css'
 import App from './App'
 import { clearReloadParameter, recoverFromStaleAssets, reloadLatestApp } from './lib/appVersion'
+import { applyTheme } from './lib/theme'
 import { ErrorBoundary } from './components/ErrorBoundary'
 
 clearReloadParameter()
+applyTheme()
 if (import.meta.env.PROD) recoverFromStaleAssets()
 
 createRoot(document.getElementById('root')!).render(

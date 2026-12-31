@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
+import { ColorChoice } from '../components/ui/ColorChoice';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../api/client';
 import type { AuthUser } from '../contexts/AuthContext';
@@ -14,8 +15,6 @@ export function Setup() {
   const [color, setColor] = useState('#89b4fa');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  const colors = ['#89b4fa', '#a6e3a1', '#f9e2af', '#f38ba8', '#cba6f7', '#94e2d5', '#fab387', '#f2cdcd'];
 
   if (loading) {
     return (
@@ -53,7 +52,7 @@ export function Setup() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="setup-family" className="block text-sm text-ink-muted mb-1">Family Name</label>
+            <label htmlFor="setup-family" className="block text-sm text-ink-muted mb-1">Family name</label>
             <input
               id="setup-family"
               type="text"
@@ -61,12 +60,12 @@ export function Setup() {
               onChange={(e) => setFamilyName(e.target.value)}
               required
               autoFocus
-              placeholder="The Sanders Family"
+              placeholder="The Riveras"
               className="hz-input"
             />
           </div>
           <div>
-            <label htmlFor="setup-name" className="block text-sm text-ink-muted mb-1">Your Name</label>
+            <label htmlFor="setup-name" className="block text-sm text-ink-muted mb-1">Your name</label>
             <input
               id="setup-name"
               type="text"
@@ -96,43 +95,23 @@ export function Setup() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              minLength={8}
+              minLength={10}
               autoComplete="new-password"
               aria-describedby="setup-password-help"
               className="hz-input"
             />
-            <p id="setup-password-help" className="text-ink-muted text-xs mt-1">At least 8 characters.</p>
+            <p id="setup-password-help" className="text-ink-muted text-xs mt-1">At least 10 characters.</p>
           </div>
-          <div>
-            <p className="block text-sm text-ink-muted mb-1">Your Color</p>
-            <div className="flex gap-2 flex-wrap">
-              {colors.map((c, index) => (
-                <button
-                  key={c}
-                  type="button"
-                  aria-label={`Color ${index + 1}`}
-                  aria-pressed={color === c}
-                  onClick={() => setColor(c)}
-                  className="size-11 rounded-full border-[6px] border-transparent bg-clip-padding transition-transform"
-                  style={{
-                    backgroundColor: c,
-                    transform: color === c ? 'scale(1.1)' : 'scale(1)',
-                    outline: color === c ? '2px solid white' : 'none',
-                    outlineOffset: '-3px',
-                  }}
-                />
-              ))}
-            </div>
-          </div>
+          <ColorChoice value={color} onChange={setColor} />
 
-          {error && <p className="text-negative text-sm">{error}</p>}
+          {error && <p role="alert" className="text-negative text-sm">{error}</p>}
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full bg-brand text-canvas font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
+            className="w-full bg-brand-strong text-white font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
           >
-            {submitting ? 'Setting up...' : 'Create Family'}
+            {submitting ? 'Setting up…' : 'Create family'}
           </button>
         </form>
       </div>

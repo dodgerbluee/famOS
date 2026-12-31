@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { ColorChoice } from '../components/ui/ColorChoice';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../api/client';
 import type { AuthUser } from '../contexts/AuthContext';
@@ -14,8 +15,6 @@ export function JoinFamily() {
   const [color, setColor] = useState('#89b4fa');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  const colors = ['#89b4fa', '#a6e3a1', '#f9e2af', '#f38ba8', '#cba6f7', '#94e2d5', '#fab387', '#f2cdcd'];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,7 +41,7 @@ export function JoinFamily() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="join-family-your-name" className="block text-sm text-ink-muted mb-1">Your Name</label>
+            <label htmlFor="join-family-your-name" className="block text-sm text-ink-muted mb-1">Your name</label>
             <input id="join-family-your-name"
               type="text"
               value={name}
@@ -70,41 +69,23 @@ export function JoinFamily() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              minLength={8}
+              minLength={10}
               autoComplete="new-password"
               aria-describedby="join-family-password-help"
               className="hz-input"
             />
-            <p id="join-family-password-help" className="text-ink-muted text-xs mt-1">At least 8 characters.</p>
+            <p id="join-family-password-help" className="text-ink-muted text-xs mt-1">At least 10 characters.</p>
           </div>
-          <div>
-            <p className="block text-sm text-ink-muted mb-1">Your Color</p>
-            <div className="flex gap-2 flex-wrap">
-              {colors.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setColor(c)}
-                  className="w-8 h-8 rounded-full transition-transform"
-                  style={{
-                    backgroundColor: c,
-                    transform: color === c ? 'scale(1.3)' : 'scale(1)',
-                    outline: color === c ? '2px solid white' : 'none',
-                    outlineOffset: '2px',
-                  }}
-                />
-              ))}
-            </div>
-          </div>
+          <ColorChoice value={color} onChange={setColor} />
 
-          {error && <p className="text-negative text-sm">{error}</p>}
+          {error && <p role="alert" className="text-negative text-sm">{error}</p>}
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full bg-brand text-canvas font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
+            className="w-full bg-brand-strong text-white font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
           >
-            {submitting ? 'Joining...' : 'Join Family'}
+            {submitting ? 'Joining…' : 'Join family'}
           </button>
         </form>
       </div>
