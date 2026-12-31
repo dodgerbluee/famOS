@@ -109,9 +109,11 @@ Frigate and MQTT are set only under **Settings > Integrations**, and Cameras sta
 
 An admin can make exceptions for one person, such as letting a kid see the cameras or a parent use the Smart page, under **Settings > People > Permissions**. **Admin > Users** is where an admin makes another adult an admin, sets a new password for someone, or stops an account signing in. Removing someone also deletes their private notes; shared ones stay. To set up a wall screen, open `/kiosk/setup` on it and scan the code with a signed-in phone. Browsers stay silent until someone touches the page, so start a wall screen's Chromium with `--autoplay-policy=no-user-gesture-required` if timers should ring after it restarts by itself.
 
-### Lost password
+### Lost password, or none yet
 
-An admin sets a new one under **Admin > Users**. If the only admin forgot theirs, run this on the server. It prints a new password and signs them out everywhere:
+An admin sets a new one under **Admin > Users**. Someone who only uses single sign-on has no password. They need one to change their username, email or password, to connect or disconnect single sign-on, or to delete their account, and an admin sets the first one for them in the same place. An admin who has none asks another admin.
+
+If the only admin forgot theirs or never had one, run this on the server. The username is under **Settings > Account**. It prints a new password and signs them out everywhere:
 
 ```bash
 docker compose exec horizon ./sandershome reset-password <username>
