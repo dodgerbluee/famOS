@@ -1,4 +1,5 @@
-export const RELEASES = 'https://github.com/dodgerbluee/famOS/releases';
+export const GITHUB_REPO = 'https://github.com/dodgerbluee/famOS';
+export const RELEASES = `${GITHUB_REPO}/releases`;
 
 const reloadParameter = '_horizon_update';
 
