@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
@@ -15,7 +16,7 @@ import (
 type requestLog struct{}
 
 func (requestLog) NewLogEntry(r *http.Request) middleware.LogEntry {
-	return requestEntry{method: r.Method, path: r.URL.EscapedPath(), from: r.RemoteAddr}
+	return requestEntry{method: r.Method, path: withoutInvite(r.URL.EscapedPath()), from: r.RemoteAddr}
 }
 
 type requestEntry struct{ method, path, from string }
@@ -30,4 +31,12 @@ func (e requestEntry) Write(status, bytes int, _ http.Header, elapsed time.Durat
 
 func (e requestEntry) Panic(v any, _ []byte) {
 	slog.Error(fmt.Sprintf("%s %s crashed", e.method, e.path), "problem", fmt.Sprint(v), "stack", string(debug.Stack()))
+}
+
+// withoutInvite leaves out what makes an invite work.
+func withoutInvite(path string) string {
+	if strings.HasPrefix(path, "/join/") {
+		return "/join/…"
+	}
+	return path
 }

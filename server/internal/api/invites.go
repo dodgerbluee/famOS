@@ -62,7 +62,7 @@ func (h *InviteHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	_, err := h.db.Exec(
 		`INSERT INTO invite_links (id, token, family_id, role, created_by, expires_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		id, token, user.FamilyID, req.Role, user.MemberID, expiresAt,
+		id, storedInvite(token, req.Role), user.FamilyID, req.Role, user.MemberID, expiresAt,
 	)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -77,6 +77,15 @@ func (h *InviteHandler) Create(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// storedInvite is what the database keeps of a token. One that makes an admin cannot be
+// read again, not even from the database.
+func storedInvite(token, role string) string {
+	if role == "admin" {
+		return db.HashInvite(token)
+	}
+	return token
+}
+
 func (h *InviteHandler) List(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
 	if user == nil {
@@ -85,7 +94,7 @@ func (h *InviteHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := h.db.Query(
-		`SELECT i.id, i.token, i.role, i.expires_at, i.created_at, m.name as created_by_name
+		`SELECT i.id, CASE i.role WHEN 'admin' THEN '' ELSE i.token END, i.role, i.expires_at, i.created_at, m.name as created_by_name
 		FROM invite_links i
 		JOIN family_members m ON m.id = i.created_by
 		WHERE i.family_id = ? AND i.used_at IS NULL AND i.expires_at > ? AND (i.role != 'admin' OR ? = 'admin')
@@ -100,7 +109,7 @@ func (h *InviteHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	type invite struct {
 		ID            string `json:"id"`
-		Token         string `json:"token"`
+		Token         string `json:"token,omitempty"` // Not for an admin: that link is shown once.
 		Role          string `json:"role"`
 		ExpiresAt     string `json:"expiresAt"`
 		CreatedAt     string `json:"createdAt"`
@@ -160,8 +169,8 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 	var expiresAt time.Time
 	err := h.db.QueryRow(
 		`SELECT i.id, i.role, i.family_id, i.expires_at, m.id, m.role FROM invite_links i JOIN family_members m ON m.id = i.created_by
-			WHERE i.token = ? AND i.used_at IS NULL`,
-		req.Token,
+			WHERE i.token = CASE i.role WHEN 'admin' THEN ? ELSE ? END AND i.used_at IS NULL`,
+		db.HashInvite(req.Token), req.Token,
 	).Scan(&inviteID, &role, &familyID, &expiresAt, &inviter, &inviterRole)
 	// Whoever sent it must still be allowed to.
 	if err != nil || !auth.MemberMay(h.db, inviter, inviterRole, "invites.manage") {

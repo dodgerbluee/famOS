@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -120,6 +122,11 @@ func (d *DB) Migrate() error {
 		if _, err := d.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, version+1)); err != nil {
 			return err
 		}
+	}
+
+	// Before the clean-up, so that the readable ones go with it.
+	if err := hashAdminInvites(d); err != nil {
+		return fmt.Errorf("protect open admin invites: %w", err)
 	}
 
 	if err := d.clearOldKeys(); err != nil {
@@ -507,4 +514,39 @@ func renameColumnIfExists(d *DB, table, oldCol, newCol string) {
 		d.Exec(fmt.Sprintf("UPDATE %s SET %s = %s WHERE (%s = '' OR %s IS NULL) AND %s != ''",
 			table, newCol, oldCol, newCol, newCol, oldCol))
 	}
+}
+
+const hashedInvite = "sha256:"
+
+// HashInvite is how the token of an invite that makes an admin is kept.
+func HashInvite(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hashedInvite + hex.EncodeToString(sum[:])
+}
+
+// hashAdminInvites keeps invites working that were sent before their tokens were hashed.
+// It does nothing to one that is hashed already.
+func hashAdminInvites(d *DB) error {
+	rows, err := d.Query(`SELECT id, token FROM invite_links WHERE role = 'admin' AND token NOT LIKE ? || '%'`, hashedInvite)
+	if err != nil {
+		return err
+	}
+	readable := map[string]string{}
+	for rows.Next() {
+		var id, token string
+		if err := rows.Scan(&id, &token); err != nil {
+			rows.Close()
+			return err
+		}
+		readable[id] = token
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for id, token := range readable {
+		if _, err := d.Exec(`UPDATE invite_links SET token = ? WHERE id = ?`, HashInvite(token), id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
