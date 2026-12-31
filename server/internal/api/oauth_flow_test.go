@@ -136,6 +136,19 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 	if got, rec := signIn("mom", nil); !strings.Contains(got.Get("error"), "another sign-in") || sessionOf(rec) != "" {
 		t.Fatalf("a reused username took over an account: %v", got)
 	}
+	// Neither does one that was never used with single sign-on, although whoever is
+	// signed in to it stays so.
+	open, err := auth.CreateSession(database, "test-secret", "mom", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	database.Exec(`UPDATE family_members SET oauth_provider = '', oauth_provider_id = '' WHERE id = 'mom'`)
+	if got, rec := signIn("mom", nil); !strings.Contains(got.Get("error"), "Ask an admin to set one") || sessionOf(rec) != "" {
+		t.Fatalf("an account without a password: %v", got)
+	}
+	if _, err := auth.ValidateSession(database, "test-secret", open); err != nil {
+		t.Fatalf("signed out: %v", err)
+	}
 	database.Exec(`UPDATE family_members SET password_hash = ? WHERE id = 'mom'`, hash)
 	for range 8 {
 		link("wrong")

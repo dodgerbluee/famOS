@@ -407,6 +407,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequireAdmin).Put("/api/admin/oauth-providers/{id}", oauthAdminHandler.Update)
 		r.With(auth.RequireAdmin).Delete("/api/admin/oauth-providers/{id}", oauthAdminHandler.Delete)
 
+		r.With(auth.RequireAdmin).Post("/api/admin/oauth-providers/test", oauthAdminHandler.TestUnsaved)
 		r.With(auth.RequireAdmin).Post("/api/admin/oauth-providers/{id}/test", oauthAdminHandler.Test)
 		r.With(auth.RequireAdmin).Get("/api/admin/sign-in", oauthAdminHandler.SignIn)
 		r.With(auth.RequireAdmin).Get("/api/admin/users", familyHandler.ListUsers)

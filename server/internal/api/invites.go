@@ -138,11 +138,11 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 		Color    string `json:"color"`
 	}
-	if err := readJSON(r, &req); err != nil {
+	if err := readSmallJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
-	if err := firstError(cleanTitle(&req.Name, "your name"), cleanTitle(&req.Username, "a username"), checkColor(&req.Color)); err != nil {
+	if err := firstError(cleanTitle(&req.Name, "your name"), checkUsername(&req.Username), checkColor(&req.Color)); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -150,13 +150,15 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 		req.Color = "#89b4fa"
 	}
 
-	var inviteID, role, familyID string
+	var inviteID, role, familyID, inviter, inviterRole string
 	var expiresAt time.Time
 	err := h.db.QueryRow(
-		`SELECT id, role, family_id, expires_at FROM invite_links WHERE token = ? AND used_at IS NULL`,
+		`SELECT i.id, i.role, i.family_id, i.expires_at, m.id, m.role FROM invite_links i JOIN family_members m ON m.id = i.created_by
+			WHERE i.token = ? AND i.used_at IS NULL`,
 		req.Token,
-	).Scan(&inviteID, &role, &familyID, &expiresAt)
-	if err != nil {
+	).Scan(&inviteID, &role, &familyID, &expiresAt, &inviter, &inviterRole)
+	// Whoever sent it must still be allowed to.
+	if err != nil || !auth.MemberMay(h.db, inviter, inviterRole, "invites.manage") {
 		writeError(w, http.StatusNotFound, "invite not found or already used")
 		return
 	}
@@ -176,7 +178,7 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 	}
 	passwordHash, err := auth.HashPassword(req.Password)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to hash password")
+		writeHashError(w, err)
 		return
 	}
 
@@ -189,8 +191,11 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
-	// Claiming the invite first means two people cannot use it at once.
-	claimed, err := tx.Exec(`UPDATE invite_links SET used_at = ? WHERE id = ? AND used_by IS NULL AND used_at IS NULL`, time.Now(), inviteID)
+	// Claiming the invite first means two people cannot use it at once. Whoever sent
+	// it may have been turned off or demoted a moment ago.
+	claimed, err := tx.Exec(`UPDATE invite_links SET used_at = ? WHERE id = ? AND used_by IS NULL AND used_at IS NULL
+		AND EXISTS (SELECT 1 FROM family_members m WHERE m.id = invite_links.created_by AND NOT m.disabled
+			AND (m.role = 'admin' OR invite_links.role != 'admin'))`, time.Now(), inviteID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not accept the invite")
 		return
