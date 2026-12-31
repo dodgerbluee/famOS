@@ -38,27 +38,32 @@ func New(path string) (*DB, error) {
 		_ = os.Chmod(path, 0600)
 	}
 
-	sqlDB, err := sql.Open("sqlite", sqliteDSN(path))
+	sqlDB, err := open(path)
 	if err != nil {
-		return nil, fmt.Errorf("open database: %w", err)
+		return nil, err
 	}
-
-	if err := sqlDB.Ping(); err != nil {
-		sqlDB.Close()
-		return nil, fmt.Errorf("ping database: %w", err)
-	}
-
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(1)
-	// A Rows cursor holds that one connection until Close. Another Query/Exec
-	// in the same goroutine before Close waits forever.
-
 	key, err := loadKey(path, func() bool { return anySealed(sqlDB) })
 	if err != nil {
 		sqlDB.Close()
 		return nil, err
 	}
 	return &DB{sqlDB, path, key}, nil
+}
+
+func open(path string) (*sql.DB, error) {
+	sqlDB, err := sql.Open("sqlite", sqliteDSN(path))
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	if err := sqlDB.Ping(); err != nil {
+		sqlDB.Close()
+		return nil, fmt.Errorf("ping database: %w", err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetMaxIdleConns(1)
+	// A Rows cursor holds that one connection until Close. Another Query/Exec
+	// in the same goroutine before Close waits forever.
+	return sqlDB, nil
 }
 
 // sqliteDSN applies pragmas on every connection. modernc.org/sqlite ignores
@@ -88,10 +93,10 @@ func (d *DB) Backup(path string) error {
 		return err
 	}
 	unfinished := path + ".unfinished"
-	if err := os.Remove(unfinished); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := removeCopy(unfinished); err != nil {
 		return err
 	}
-	defer os.Remove(unfinished)
+	defer removeCopy(unfinished)
 	if err := d.copyTo(unfinished); err != nil {
 		return err
 	}
@@ -117,6 +122,16 @@ func (d *DB) copyTo(path string) error {
 		return err
 	} else if copied != version {
 		return fmt.Errorf("the copy says it is version %d, not %d", copied, version)
+	}
+	return nil
+}
+
+// removeCopy takes away a copy that was not finished, with the journal that a kill leaves.
+func removeCopy(path string) error {
+	for _, file := range []string{path, path + "-journal"} {
+		if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
 	return nil
 }

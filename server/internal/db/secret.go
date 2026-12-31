@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/sandershome/server/internal/logs"
 )
@@ -183,30 +184,151 @@ func sealSecrets(d *DB) error {
 	return tx.Commit()
 }
 
-// oldKeysInside marks a database whose unused parts can still hold readable keys.
-const oldKeysInside = 0x6b657973
+// These mark a database whose unused parts can still hold readable keys.
+const (
+	oldKeysInside = 0x6b657973
+	// clearingOldKeys stays behind when the server was stopped in the middle of it.
+	clearingOldKeys = 0x6b657974
+)
 
-// clearOldKeys writes the whole file out again after its keys were encrypted. What
-// was changed or removed before that, even long ago, otherwise stays readable in
-// unused parts of the file and in the log beside it.
+var errClearingCutShort = errors.New("the server stopped while it did this at the last start, so this start leaves it out")
+
+// clearOldKeys replaces the file by one with only what is in use, after its keys were
+// encrypted. What was changed or removed before that, even long ago, otherwise stays
+// readable in unused parts of the file and in the log beside it.
 func (d *DB) clearOldKeys() error {
 	var mark int
-	if err := d.QueryRow(`PRAGMA application_id`).Scan(&mark); err != nil || mark != oldKeysInside {
+	if err := d.QueryRow(`PRAGMA application_id`).Scan(&mark); err != nil {
 		return err
 	}
-	// It works in memory, as a container may have no other place that it can write to.
-	if _, err := d.Exec(`PRAGMA temp_store = MEMORY; VACUUM; PRAGMA temp_store = DEFAULT`); err != nil {
+	if mark != oldKeysInside && mark != clearingOldKeys {
+		return nil
+	}
+	if d.path == ":memory:" {
+		_, err := d.Exec(`VACUUM; PRAGMA application_id = 0`)
 		return err
 	}
-	if d.path != ":memory:" {
-		var busy, pages, moved int
-		if err := d.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &pages, &moved); err != nil {
+	path, err := filepath.EvalSymlinks(d.path)
+	if err != nil {
+		return err
+	}
+	// One that was cut short. Its keys are encrypted, but it takes up room.
+	fresh := path + ".clearing"
+	if err := removeCopy(fresh); err != nil {
+		return err
+	}
+	if mark == clearingOldKeys {
+		// Something may be killing the server for it. It must not stop every start.
+		return errors.Join(errClearingCutShort, d.markOldKeys(oldKeysInside))
+	}
+	if err := d.roomToClear(path); err != nil {
+		return err
+	}
+	if err := d.markOldKeys(clearingOldKeys); err != nil {
+		return err
+	}
+	if err := d.replaceFile(path, fresh); err != nil {
+		removeCopy(fresh)
+		return errors.Join(err, d.markOldKeys(oldKeysInside))
+	}
+	return nil
+}
+
+func (d *DB) markOldKeys(mark int) error {
+	_, err := d.Exec(fmt.Sprintf(`PRAGMA application_id = %d`, mark))
+	return err
+}
+
+// replaceFile makes a checked copy on disk next to the database and gives it the
+// database's name. VACUUM would do it in place, but it writes everything twice, in one
+// go, and that made containers with a memory limit run out of it.
+func (d *DB) replaceFile(path, fresh string) (err error) {
+	// The connection starts anew either way, which also ends the lock below.
+	defer func() {
+		d.DB.Close()
+		again, openErr := open(d.path)
+		if openErr == nil {
+			d.DB = again
+		}
+		err = errors.Join(err, openErr)
+	}()
+	// Without its log the database is one file, and this fails while anyone else has it open.
+	var mode string
+	if err := d.QueryRow(`PRAGMA locking_mode = EXCLUSIVE`).Scan(&mode); err != nil {
+		return err
+	}
+	if err := d.QueryRow(`PRAGMA journal_mode = DELETE`).Scan(&mode); err != nil {
+		return err
+	}
+	if mode != "delete" {
+		return errors.New("something else is using the database")
+	}
+	if err := d.copyTo(fresh); err != nil {
+		return err
+	}
+	if err := finishCopy(path, fresh); err != nil {
+		return err
+	}
+	// Everything in it is committed. It belongs to the old file and must not meet the new one.
+	if err := os.Remove(path + "-journal"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return moveInto(fresh, path)
+}
+
+// finishCopy takes the mark off the copy, and gives it the owner and rights of the original.
+func finishCopy(original, fresh string) error {
+	copied, err := sql.Open("sqlite", "file:"+fresh)
+	if err != nil {
+		return err
+	}
+	_, err = copied.Exec(`PRAGMA application_id = 0`)
+	if err := errors.Join(err, copied.Close()); err != nil {
+		return err
+	}
+	was, err := os.Stat(original)
+	if err != nil {
+		return err
+	}
+	now, err := os.Stat(fresh)
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(fresh, was.Mode().Perm()); err != nil {
+		return err
+	}
+	owner, _ := was.Sys().(*syscall.Stat_t)
+	mine, _ := now.Sys().(*syscall.Stat_t)
+	if owner != nil && mine != nil && (owner.Uid != mine.Uid || owner.Gid != mine.Gid) {
+		if err := os.Chown(fresh, int(owner.Uid), int(owner.Gid)); err != nil {
 			return err
 		}
-		if busy != 0 {
-			return errors.New("something else is using the database")
-		}
 	}
-	_, err := d.Exec(`PRAGMA application_id = 0`)
-	return err
+	return syncFile(fresh)
+}
+
+// roomToClear checks that a copy of what is in use fits next to the database.
+func (d *DB) roomToClear(path string) error {
+	var pages, unused, size uint64
+	if err := d.QueryRow(`SELECT page_count, freelist_count, page_size FROM pragma_page_count, pragma_freelist_count, pragma_page_size`).Scan(&pages, &unused, &size); err != nil {
+		return err
+	}
+	const spare = 16 << 20
+	needed := (pages-unused)*size + spare
+	room, err := freeSpace(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	if room < needed {
+		return fmt.Errorf("%d MB is free and it needs %d MB", room>>20, needed>>20)
+	}
+	return nil
+}
+
+var freeSpace = func(folder string) (uint64, error) {
+	var disk syscall.Statfs_t
+	if err := syscall.Statfs(folder, &disk); err != nil {
+		return 0, err
+	}
+	return uint64(disk.Bavail) * uint64(disk.Bsize), nil
 }
