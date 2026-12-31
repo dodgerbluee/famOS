@@ -25,6 +25,9 @@ type ImmichService struct {
 	albumMu       sync.Mutex
 	albumCache    []ImmichAsset
 	albumCachedAt time.Time
+	// albumGen counts cache changes. An album fetch that started before a
+	// removal must not write the old list back over the updated cache.
+	albumGen int
 }
 
 func NewImmichService(database *db.DB) *ImmichService {
@@ -171,8 +174,8 @@ func (s *ImmichService) UpdateSource(id, name, url, apiKey, albumID string, setE
 	return s.GetSourceByID(id)
 }
 
-// DeleteSource removes a source together with its photo reports and
-// exclusions, in one transaction.
+// DeleteSource removes a source together with its photo reports, in one
+// transaction.
 func (s *ImmichService) DeleteSource(id string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -180,9 +183,6 @@ func (s *ImmichService) DeleteSource(id string) error {
 	}
 	defer tx.Rollback()
 	if _, err := tx.Exec(`DELETE FROM immich_photo_reports WHERE source_id = ?`, id); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM immich_photo_exclusions WHERE source_id = ?`, id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM immich_sources WHERE id = ?`, id); err != nil {
@@ -197,6 +197,7 @@ func (s *ImmichService) InvalidateCache() {
 	s.albumMu.Lock()
 	s.albumCache = nil
 	s.albumCachedAt = time.Time{}
+	s.albumGen++
 	s.albumMu.Unlock()
 }
 
@@ -219,10 +220,11 @@ type searchResponse struct {
 func (s *ImmichService) GetAlbumPhotos(ctx context.Context) ([]ImmichAsset, error) {
 	s.albumMu.Lock()
 	if s.albumCache != nil && time.Since(s.albumCachedAt) < time.Hour {
-		photos := s.applyExclusions(s.albumCache)
+		photos := s.albumCache
 		s.albumMu.Unlock()
 		return photos, nil
 	}
+	gen := s.albumGen
 	s.albumMu.Unlock()
 
 	sources, err := s.getSources()
@@ -262,44 +264,16 @@ func (s *ImmichService) GetAlbumPhotos(ctx context.Context) ([]ImmichAsset, erro
 		return nil, fmt.Errorf("could not reach any configured Immich album")
 	}
 
-	photos = s.applyExclusions(photos)
-
+	// A removal that happened while this fetch was in flight already updated
+	// the cache; writing this older list back would undo it.
 	s.albumMu.Lock()
-	s.albumCache = photos
-	s.albumCachedAt = time.Now()
+	if gen == s.albumGen {
+		s.albumCache = photos
+		s.albumCachedAt = time.Now()
+	}
 	s.albumMu.Unlock()
 
 	return photos, nil
-}
-
-// applyExclusions hides photos an adult removed from the album. The cached
-// slice is shared by every caller, so filtering never modifies it in place:
-// the result is either the same slice or a new one without the removed photos.
-func (s *ImmichService) applyExclusions(photos []ImmichAsset) []ImmichAsset {
-	rows, err := s.db.Query(`SELECT source_id, asset_id FROM immich_photo_exclusions`)
-	if err != nil {
-		return photos
-	}
-	defer rows.Close()
-
-	excluded := make(map[string]struct{})
-	for rows.Next() {
-		var sourceID, assetID string
-		if err := rows.Scan(&sourceID, &assetID); err == nil {
-			excluded[sourceID+"|"+assetID] = struct{}{}
-		}
-	}
-	if len(excluded) == 0 {
-		return photos
-	}
-
-	kept := make([]ImmichAsset, 0, len(photos))
-	for _, photo := range photos {
-		if _, hidden := excluded[photo.SourceID+"|"+photo.ID]; !hidden {
-			kept = append(kept, photo)
-		}
-	}
-	return kept
 }
 
 type assetItem struct {
@@ -439,12 +413,49 @@ func (s *ImmichService) testConfig(ctx context.Context, src ImmichSource) TestRe
 	}
 	json.NewDecoder(resp.Body).Decode(&album)
 
+	message := fmt.Sprintf("Connected — album \"%s\" with %d assets", album.AlbumName, album.AssetCount)
+	if warning, warned := s.checkAlbumRemovalPermission(ctx, src); warned {
+		message += " " + warning
+	}
+
 	return TestResult{
 		OK:         true,
-		Message:    fmt.Sprintf("Connected — album \"%s\" with %d assets", album.AlbumName, album.AssetCount),
+		Message:    message,
 		AlbumName:  album.AlbumName,
 		PhotoCount: album.AssetCount,
 	}
+}
+
+// checkAlbumRemovalPermission asks Immich what the key may do, so the test can
+// warn when the key cannot take photos out of albums. It reports false when the
+// check itself fails or names no permissions, leaving the connection message
+// as it is.
+func (s *ImmichService) checkAlbumRemovalPermission(ctx context.Context, src ImmichSource) (string, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src.URL+"/api/api-keys/me", nil)
+	if err != nil {
+		return "", false
+	}
+	req.Header.Set("x-api-key", src.APIKey)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return "", false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", false
+	}
+	var result struct {
+		Permissions *[]string `json:"permissions"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil || result.Permissions == nil {
+		return "", false
+	}
+	for _, permission := range *result.Permissions {
+		if permission == "all" || permission == "albumAsset.delete" {
+			return "", false
+		}
+	}
+	return "This key cannot remove photos from the album until it has the albumAsset.delete permission.", true
 }
 
 // ErrImmichPhotoNotFound covers photos outside the chosen albums, which nobody
@@ -474,15 +485,19 @@ func (s *ImmichService) albumPhoto(ctx context.Context, sourceID, assetID string
 // ImmichPhotoReport is one "this photo should not be shown" report. The album
 // name and photo date are copied from the album data at report time, so the
 // review list still makes sense if the source is edited or removed later.
+// AlbumNames lists the enabled sources whose album currently contains the
+// photo; when none match or the album cannot be loaded it holds the report's
+// own source name.
 type ImmichPhotoReport struct {
-	ID             string `json:"id"`
-	SourceID       string `json:"sourceId"`
-	AssetID        string `json:"assetId"`
-	SourceName     string `json:"sourceName"`
-	PhotoCreatedAt string `json:"photoCreatedAt"`
-	Status         string `json:"status"`
-	ReportedAt     string `json:"reportedAt"`
-	ResolvedAt     string `json:"resolvedAt,omitempty"`
+	ID             string   `json:"id"`
+	SourceID       string   `json:"sourceId"`
+	AssetID        string   `json:"assetId"`
+	SourceName     string   `json:"sourceName"`
+	PhotoCreatedAt string   `json:"photoCreatedAt"`
+	Status         string   `json:"status"`
+	ReportedAt     string   `json:"reportedAt"`
+	ResolvedAt     string   `json:"resolvedAt,omitempty"`
+	AlbumNames     []string `json:"albumNames"`
 }
 
 // ReportPhoto records that the photo on screen should not be shown. Only a
@@ -525,8 +540,11 @@ func (s *ImmichService) ReportPhoto(ctx context.Context, sourceID, assetID strin
 	return &report, true, nil
 }
 
-// ListPendingReports returns every pending report, newest first.
-func (s *ImmichService) ListPendingReports() ([]ImmichPhotoReport, error) {
+// ListPendingReports returns every pending report, newest first, with the
+// names of the albums that currently contain each photo. The album is loaded
+// best-effort: when it cannot be loaded or nothing matches, the report's own
+// source name is used, so listing works even when Immich is unreachable.
+func (s *ImmichService) ListPendingReports(ctx context.Context) ([]ImmichPhotoReport, error) {
 	rows, err := s.db.Query(`SELECT id, source_id, asset_id, source_name, photo_created_at, status, reported_at, COALESCE(resolved_at, '')
 		FROM immich_photo_reports WHERE status = 'pending' ORDER BY reported_at DESC, id`)
 	if err != nil {
@@ -543,30 +561,37 @@ func (s *ImmichService) ListPendingReports() ([]ImmichPhotoReport, error) {
 		}
 		reports = append(reports, report)
 	}
+
+	photos, _ := s.GetAlbumPhotos(ctx)
+	for i := range reports {
+		names := []string{}
+		seen := map[string]struct{}{}
+		for _, photo := range photos {
+			if photo.ID != reports[i].AssetID {
+				continue
+			}
+			if _, ok := seen[photo.SourceName]; ok {
+				continue
+			}
+			seen[photo.SourceName] = struct{}{}
+			names = append(names, photo.SourceName)
+		}
+		if len(names) == 0 {
+			names = []string{reports[i].SourceName}
+		}
+		reports[i].AlbumNames = names
+	}
 	return reports, nil
 }
 
 // ErrImmichReportNotFound covers an unknown or already resolved report.
 var ErrImmichReportNotFound = errors.New("report not found")
 
-// ResolveReport closes one pending report. Ignoring keeps the photo in the
-// album and lets it be reported again later. Removing hides the photo from
-// this app's screensaver album without writing to Immich: the report is
-// resolved and the exclusion recorded in one transaction.
-func (s *ImmichService) ResolveReport(id, resolution string) error {
-	status := "ignored"
-	if resolution == "removed" {
-		status = "removed"
-	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	result, err := tx.Exec(`UPDATE immich_photo_reports SET status = ?, resolved_at = CURRENT_TIMESTAMP
-		WHERE id = ? AND status = 'pending'`, status, id)
+// ResolveReport closes one pending report as ignored. The photo stays in the
+// album, and the photo may be reported again later.
+func (s *ImmichService) ResolveReport(id string) error {
+	result, err := s.db.Exec(`UPDATE immich_photo_reports SET status = 'ignored', resolved_at = CURRENT_TIMESTAMP
+		WHERE id = ? AND status = 'pending'`, id)
 	if err != nil {
 		return err
 	}
@@ -577,16 +602,242 @@ func (s *ImmichService) ResolveReport(id, resolution string) error {
 	if changed == 0 {
 		return ErrImmichReportNotFound
 	}
+	return nil
+}
 
-	if status == "removed" {
-		var sourceID, assetID string
-		err = tx.QueryRow(`SELECT source_id, asset_id FROM immich_photo_reports WHERE id = ?`, id).
-			Scan(&sourceID, &assetID)
-		if err != nil {
-			return err
+// AlbumRemovalError is a photo a source's album refused to give up. The
+// message names the album and says what to do; it never carries the API key or
+// Immich's raw output.
+type AlbumRemovalError struct {
+	SourceName string
+	Message    string
+}
+
+func (e *AlbumRemovalError) Error() string { return e.Message }
+
+// removalTarget is one album to call: sources that share a URL and album are
+// merged, so one successful call covers all of them.
+type removalTarget struct {
+	url       string
+	albumID   string
+	apiKey    string
+	name      string
+	sourceIDs []string
+}
+
+// RemoveReport takes a reported photo out of its Immich album. The photo is
+// never deleted from Immich, only removed from the album. Every enabled source
+// whose album currently contains the photo is cleared of it, plus the source
+// the report came from, each with its own URL, key and album. When every album
+// succeeds, this report and any other pending report for the same photo from
+// the handled sources are resolved, and the photo leaves the cached album so
+// the next album request and the photo and motion proxies no longer serve it.
+// When any album fails, the report stays pending and an AlbumRemovalError says
+// what to do; trying again works because a photo Immich already lost counts as
+// removed.
+func (s *ImmichService) RemoveReport(ctx context.Context, id string) error {
+	var sourceID, assetID string
+	err := s.db.QueryRow(`SELECT source_id, asset_id FROM immich_photo_reports WHERE id = ? AND status = 'pending'`, id).
+		Scan(&sourceID, &assetID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrImmichReportNotFound
 		}
-		if _, err := tx.Exec(`INSERT INTO immich_photo_exclusions (source_id, asset_id) VALUES (?, ?)`,
-			sourceID, assetID); err != nil {
+		return err
+	}
+
+	targets, err := s.removalTargets(ctx, sourceID, assetID)
+	if err != nil {
+		return err
+	}
+
+	// The Immich calls happen before the database changes, so no transaction
+	// is held open across them.
+	var handled []string
+	called := map[string]struct{}{}
+	for _, target := range targets {
+		pair := target.url + "|" + target.albumID
+		if _, ok := called[pair]; !ok {
+			called[pair] = struct{}{}
+			if err := s.removeAlbumAsset(ctx, target, assetID); err != nil {
+				return err
+			}
+		}
+		handled = append(handled, target.sourceIDs...)
+	}
+
+	s.dropFromCache(assetID, handled)
+	return s.resolveRemoval(id, assetID, handled)
+}
+
+// removalTargets works out which albums to call for a photo: every enabled
+// source whose album currently contains the photo, plus the source the report
+// came from, even when that source is disabled. Sources sharing a URL and
+// album merge into one target.
+func (s *ImmichService) removalTargets(ctx context.Context, sourceID, assetID string) ([]removalTarget, error) {
+	// Cached album entries come from enabled sources only, so a cached entry
+	// for the photo names an enabled source whose album holds it.
+	photoSources := map[string]struct{}{}
+	if photos, err := s.GetAlbumPhotos(ctx); err == nil {
+		for _, photo := range photos {
+			if photo.ID == assetID {
+				photoSources[photo.SourceID] = struct{}{}
+			}
+		}
+	}
+
+	include := map[string]ImmichSource{}
+	sources, err := s.getSources()
+	if err != nil {
+		return nil, err
+	}
+	for _, src := range sources {
+		if _, ok := photoSources[src.ID]; ok {
+			include[src.ID] = src
+		}
+	}
+	if report, err := s.GetSourceByID(sourceID); err == nil {
+		include[sourceID] = *report
+	}
+
+	targets := []removalTarget{}
+	byPair := map[string]int{}
+	for _, src := range include {
+		if src.URL == "" || src.AlbumID == "" {
+			continue
+		}
+		pair := src.URL + "|" + src.AlbumID
+		if at, ok := byPair[pair]; ok {
+			targets[at].sourceIDs = append(targets[at].sourceIDs, src.ID)
+			continue
+		}
+		byPair[pair] = len(targets)
+		targets = append(targets, removalTarget{
+			url: src.URL, albumID: src.AlbumID, apiKey: src.APIKey,
+			name: src.Name, sourceIDs: []string{src.ID},
+		})
+	}
+	return targets, nil
+}
+
+// removeAlbumAsset removes one photo from one album through the Immich API.
+// Only the album membership changes; the photo itself stays in Immich.
+func (s *ImmichService) removeAlbumAsset(ctx context.Context, target removalTarget, assetID string) error {
+	refuse := func(message string) error {
+		return &AlbumRemovalError{SourceName: target.name, Message: message}
+	}
+
+	body, _ := json.Marshal(map[string]any{"ids": []string{assetID}})
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete,
+		target.url+"/api/albums/"+url.PathEscape(target.albumID)+"/assets", bytes.NewReader(body))
+	if err != nil {
+		return refuse(fmt.Sprintf("Could not remove the photo from the album \"%s\".", target.name))
+	}
+	req.Header.Set("x-api-key", target.apiKey)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return refuse(fmt.Sprintf("Could not reach the album \"%s\". Check the Immich URL in Settings and try again.", target.name))
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized:
+		return refuse(fmt.Sprintf("The Immich API key for \"%s\" is not valid. Open the source in Settings and save a working key.", target.name))
+	case http.StatusForbidden:
+		return refuse(fmt.Sprintf("The API key for \"%s\" cannot remove photos from albums. Give it the albumAsset.delete permission in Immich.", target.name))
+	case http.StatusBadRequest:
+		return refuse(fmt.Sprintf("The API key for \"%s\" cannot edit that album. Check the album in Immich.", target.name))
+	default:
+		return refuse(fmt.Sprintf("Immich could not remove the photo from the album \"%s\". Try again.", target.name))
+	}
+
+	// Immich answers 200 with one entry per requested id. The entry decides
+	// the outcome; the status alone is not success.
+	var entries []struct {
+		ID      string `json:"id"`
+		Success bool   `json:"success"`
+		Error   string `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&entries); err != nil {
+		return refuse(fmt.Sprintf("Immich could not remove the photo from the album \"%s\". Try again.", target.name))
+	}
+	for _, entry := range entries {
+		if entry.ID != assetID {
+			continue
+		}
+		switch {
+		case entry.Success:
+			return nil
+		case entry.Error == "not_found":
+			// Already out of the album, which is what removal wanted.
+			return nil
+		case entry.Error == "no_permission":
+			return refuse(fmt.Sprintf("The API key for \"%s\" cannot remove photos from albums. Give it the albumAsset.delete permission in Immich.", target.name))
+		default:
+			return refuse(fmt.Sprintf("Immich could not remove the photo from the album \"%s\". Try again.", target.name))
+		}
+	}
+	return refuse(fmt.Sprintf("Immich could not remove the photo from the album \"%s\". Try again.", target.name))
+}
+
+// dropFromCache takes the photo out of the cached album for the handled
+// sources. The shared cached slice is replaced, never modified in place, and
+// the cache generation moves so an album fetch that began before this removal
+// cannot write the old list back.
+func (s *ImmichService) dropFromCache(assetID string, handled []string) {
+	s.albumMu.Lock()
+	defer s.albumMu.Unlock()
+	s.albumGen++
+	if s.albumCache == nil {
+		return
+	}
+	kept := make([]ImmichAsset, 0, len(s.albumCache))
+	for _, photo := range s.albumCache {
+		if photo.ID == assetID {
+			dropped := false
+			for _, sourceID := range handled {
+				if photo.SourceID == sourceID {
+					dropped = true
+					break
+				}
+			}
+			if dropped {
+				continue
+			}
+		}
+		kept = append(kept, photo)
+	}
+	s.albumCache = kept
+}
+
+// resolveRemoval resolves the report and any other pending report for the
+// same photo from the handled sources, in one transaction.
+func (s *ImmichService) resolveRemoval(id, assetID string, handled []string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(`UPDATE immich_photo_reports SET status = 'removed', resolved_at = CURRENT_TIMESTAMP
+		WHERE id = ? AND status = 'pending'`, id)
+	if err != nil {
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		// Someone resolved this report while the albums were being called.
+		return ErrImmichReportNotFound
+	}
+	for _, sourceID := range handled {
+		if _, err := tx.Exec(`UPDATE immich_photo_reports SET status = 'removed', resolved_at = CURRENT_TIMESTAMP
+			WHERE asset_id = ? AND source_id = ? AND status = 'pending'`, assetID, sourceID); err != nil {
 			return err
 		}
 	}

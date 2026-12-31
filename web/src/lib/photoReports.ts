@@ -68,6 +68,16 @@ export interface PendingPhotoReport {
   sourceName: string;
   photoCreatedAt: string;
   reportedAt: string;
+  /** Albums that currently contain the photo; the server falls back to the
+   * report's source name when no match is found. */
+  albumNames?: string[];
+}
+
+/** The albums a report covers, for the confirmation text. Falls back to the
+ * report's source name when the server listed no matching albums. */
+export function reportAlbumLabel(report: PendingPhotoReport): string {
+  const names = (report.albumNames ?? []).map((name) => name.trim()).filter(Boolean);
+  return names.length ? names.join(', ') : report.sourceName || 'the album';
 }
 
 /** The list after one report was ignored or removed. */
