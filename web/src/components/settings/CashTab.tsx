@@ -1,123 +1,91 @@
-import { parseMoney } from '../../lib/money';
-import { MoneyInput } from '../ui/MoneyInput';
+import { useState } from 'react';
+import { useSettings, useSettingsDraft, saveSettings } from '../../hooks/useSettingsDraft';
 import { display } from '../../lib/display';
-import { useEffect, useState } from 'react';
-import { api } from '../../api/client';
-import { invalidateQuery } from '../../lib/query';
+import { parseMoney } from '../../lib/money';
 import type { RewardPreset } from '../sanders-cash/AwardModal';
+import { FormDialog } from '../ui/FormDialog';
+import { MoneyInput } from '../ui/MoneyInput';
+import { Section, SettingRow } from '../ui/SettingRow';
+import { LoadError, LoadingRows } from '../ui/States';
 import { KidParticipation } from './KidParticipation';
 
-const inputClass = 'w-full min-w-0 rounded-control border border-border-subtle bg-canvas px-3 py-2 text-ink';
+const USUAL: RewardPreset[] = [
+  { reason: 'Great job!', amount: 500 },
+  { reason: 'Chores done', amount: 500 },
+  { reason: 'Being kind', amount: 1000 },
+  { reason: 'Good grades', amount: 2000 },
+  { reason: 'Helping out', amount: 500 },
+];
+
+function readPresets(raw: string | undefined): RewardPreset[] {
+  try {
+    const presets: unknown = JSON.parse(raw || 'null');
+    return Array.isArray(presets) ? presets : USUAL;
+  } catch {
+    return USUAL;
+  }
+}
+
+const money = (cents: number) => `${display().currencySymbol}${(cents / 100).toFixed(2)}`;
 
 export function CashTab() {
-  const [currencyName, setCurrencyName] = useState('');
-  const [familyName, setFamilyName] = useState('');
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState('');
-  const [cashPresets, setCashPresets] = useState<RewardPreset[]>([
-    { reason: 'Great job!', amount: 500 },
-    { reason: 'Chores done', amount: 500 },
-    { reason: 'Being kind', amount: 1000 },
-    { reason: 'Good grades', amount: 2000 },
-    { reason: 'Helping out', amount: 500 },
-  ]);
-  const [cashSaving, setCashSaving] = useState(false);
-  const [cashSaved, setCashSaved] = useState(false);
+  const { data: saved, error, refetch } = useSettings();
+  const [open, setOpen] = useState<'name' | number | 'new' | null>(null);
+  const close = () => setOpen(null);
+  const presets = readPresets(saved?.sanders_cash_presets);
 
-
-  useEffect(() => {
-    let mounted = true;
-    api.get<Record<string, string>>('/api/settings').then(settings => {
-      if (!mounted) return;
-      setFamilyName(settings.family_name ?? '');
-      setCurrencyName(settings.currency_name ?? '');
-      try {
-        const presets: unknown = JSON.parse(settings.sanders_cash_presets ?? 'null');
-        if (Array.isArray(presets)) setCashPresets(presets);
-      } catch {
-        // Keep the built-in presets when saved settings cannot be parsed.
-      }
-      setLoaded(true);
-    }).catch(() => { if (mounted) setError('Could not load Cash settings.'); });
-    return () => { mounted = false; };
-  }, []);
-
-  async function saveCashPresets() {
-    setCashSaving(true);
-    setCashSaved(false);
-    setError('');
-    try {
-      await api.put('/api/settings', {
-        currency_name: currencyName.trim(),
-        sanders_cash_presets: JSON.stringify(cashPresets.filter(preset => preset.reason.trim())),
-      });
-      invalidateQuery('/api/settings');
-      setCashSaved(true);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Could not save Cash settings.');
-    } finally {
-      setCashSaving(false);
-    }
-  }
-
+  if (!saved) return error ? <LoadError what="Cash settings" onRetry={refetch} /> : <LoadingRows label="Loading Cash settings" />;
+  const usualName = saved.family_name ? `${saved.family_name} Cash` : 'Family Cash';
   return (
-    <div className="space-y-4">
+    <>
+      <Section title="Cash">
+        <SettingRow title="Currency name" about={saved.currency_name || usualName}>
+          <button type="button" className="hz-button" aria-label="Edit currency name" onClick={() => setOpen('name')}>Edit</button>
+        </SettingRow>
+      </Section>
       <KidParticipation feature="cashEnabled" />
-      <section className="space-y-4 rounded-card border border-border-subtle bg-panel p-4 sm:p-5">
-        {error && <p role="alert" className="text-sm text-negative">{error}</p>}
-        <fieldset disabled={!loaded || cashSaving} className="min-w-0 space-y-4 disabled:opacity-65" onChange={() => setCashSaved(false)}>
-          <label className="block space-y-1 text-sm text-ink-muted">
-            <span>Currency name</span>
-            <input value={currencyName} onChange={event => setCurrencyName(event.target.value)} placeholder={familyName ? `${familyName} Cash` : 'Family Cash'} className={inputClass} />
-          </label>
-        <div className="space-y-4">
-          <h3 className="text-lg font-semibold text-ink">Quick Rewards</h3>
-          <p className="text-ink-muted text-sm">Configure quick-select reasons and their default amounts for the Award modal.</p>
-          <div className="space-y-2">
-            {cashPresets.map((preset, i) => (
-              <div key={`${loaded}-${cashPresets.length}-${i}`} className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={preset.reason}
-                  onChange={(e) => {
-                    const updated = [...cashPresets];
-                    updated[i] = { ...updated[i], reason: e.target.value };
-                    setCashPresets(updated);
-                  }}
-                  placeholder="Reason"
-                  aria-label={`Reason ${i + 1}`}
-                  className={`flex-1 ${inputClass}`}
-                />
-                <div className="relative w-24 shrink-0">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted font-bold">{display().currencySymbol}</span>
-                  <MoneyInput
-                    aria-label={`Amount for ${preset.reason || `reason ${i + 1}`}`}
-                    defaultValue={(preset.amount / 100).toFixed(2)}
-                    onChange={(e) => {
-                      const updated = [...cashPresets];
-                      updated[i] = { ...updated[i], amount: Math.max(0, parseMoney(e.target.value)) };
-                      setCashPresets(updated);
-                    }}
-                    className={`pl-7 ${inputClass}`}
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => { setCashSaved(false); setCashPresets(cashPresets.filter((_, j) => j !== i)); }}
-                  className="text-negative text-lg min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0"
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap justify-end gap-2 border-t border-border-subtle pt-3">
-            <button type="button" onClick={() => { setCashSaved(false); setCashPresets([...cashPresets, { reason: '', amount: 500 }]); }} className="min-h-11 rounded-control border border-border px-4 text-sm font-semibold text-ink hover:bg-panel-hover">+ Add Reward</button>
-            <button type="button" onClick={saveCashPresets} disabled={!loaded || cashSaving} className="min-h-11 rounded-control bg-brand-strong px-4 text-sm font-semibold text-white disabled:opacity-50">{cashSaving ? 'Saving…' : cashSaved ? 'Saved' : 'Save Rewards'}</button>
-          </div>
+      <Section title="Quick rewards" intro="Reasons to choose from when you give cash, with their usual amounts." action={<button type="button" className="hz-button" onClick={() => setOpen('new')}>Add quick reward</button>}>
+        {presets.length === 0 && <p className="py-3 text-ink-muted">No quick rewards. You can still type a reason and an amount.</p>}
+        <div className="hz-rows">
+          {presets.map((preset, i) => (
+            <SettingRow key={`${i}-${preset.reason}`} title={preset.reason} about={money(preset.amount)}>
+              <button type="button" className="hz-button" aria-label={`Edit ${preset.reason}`} onClick={() => setOpen(i)}>Edit</button>
+            </SettingRow>
+          ))}
         </div>
-        </fieldset>
-      </section>
-    </div>
+      </Section>
+      {open === 'name' && <NameDialog usual={usualName} onClose={close} />}
+      {(open === 'new' || typeof open === 'number') && <PresetDialog presets={presets} at={open === 'new' ? presets.length : open} onClose={close} />}
+    </>
+  );
+}
+
+function NameDialog({ usual, onClose }: { usual: string; onClose: () => void }) {
+  const draft = useSettingsDraft();
+  return (
+    <FormDialog size="small" title="Currency name" save={draft.save} canSave={draft.ready} onClose={onClose}>
+      <label className="hz-field">Name<input className="hz-input" placeholder={usual} value={draft.value('currency_name')} onChange={(event) => draft.change('currency_name', event.target.value)} /><span>Leave blank to use the family name.</span></label>
+    </FormDialog>
+  );
+}
+
+function PresetDialog({ presets, at, onClose }: { presets: RewardPreset[]; at: number; onClose: () => void }) {
+  const preset = presets[at] as RewardPreset | undefined;
+  const [reason, setReason] = useState(preset?.reason ?? '');
+  const [amount, setAmount] = useState(preset?.amount ?? 500);
+  const store = (next: RewardPreset[]) => saveSettings({ sanders_cash_presets: JSON.stringify(next) });
+  return (
+    <FormDialog
+      size="small"
+      title={preset ? `Edit ${preset.reason}` : 'Add a quick reward'}
+      action={preset ? 'Save' : 'Add quick reward'}
+      canSave={Boolean(reason.trim())}
+      save={() => store([...presets.slice(0, at), { reason: reason.trim(), amount }, ...presets.slice(at + 1)])}
+      remove={preset && { action: 'Remove', title: `Remove ${preset.reason}?`, message: 'Cash that was given for it stays.', run: () => store(presets.filter((_, i) => i !== at)) }}
+      onClose={onClose}
+    >
+      <label className="hz-field">Reason<input className="hz-input" required value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+      <label className="hz-field">Usual amount ({display().currencySymbol})<MoneyInput className="hz-input" defaultValue={(amount / 100).toFixed(2)} onChange={(event) => setAmount(Math.max(0, parseMoney(event.target.value)))} /></label>
+    </FormDialog>
   );
 }

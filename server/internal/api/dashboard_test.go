@@ -27,7 +27,7 @@ func TestDashboardGet_ReturnsBoundedJSONWithoutIntegrations(t *testing.T) {
 
 	familyID := uuid.New().String()
 	memberID := uuid.New().String()
-	database.Exec(`INSERT INTO families (id, name) VALUES (?, 'Sanders')`, familyID)
+	database.Exec(`INSERT INTO families (id, name) VALUES (?, 'Rivera')`, familyID)
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES (?, 'Alex', 'admin', '#89b4fa', ?, 'alex', 'x')`, memberID, familyID)
 	kidID := uuid.New().String()
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id) VALUES (?, 'Kid', 'kid', '#a6e3a1', ?)`, kidID, familyID)
@@ -75,7 +75,7 @@ func TestDashboardGet_ReturnsBoundedJSONWithoutIntegrations(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Settings["family_name"] != "Sanders" {
+	if body.Settings["family_name"] != "Rivera" {
 		t.Fatalf("family name: %+v", body.Settings)
 	}
 	if len(body.Family) != 2 {

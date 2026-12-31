@@ -3,11 +3,12 @@ package caldav
 import (
 	"fmt"
 	"io"
-	"log"
 	"strings"
 	"time"
 
 	"github.com/emersion/go-ical"
+
+	"github.com/sandershome/server/internal/logs"
 )
 
 type ParsedEvent struct {
@@ -55,7 +56,7 @@ func ParseICS(data string, loc *time.Location) ([]ParsedEvent, error) {
 				parsed.Status = "CANCELLED"
 			}
 			if parsed.UID == "" || parsed.StartAt.IsZero() {
-				log.Printf("calendar: left out an event without a readable name or start")
+				logs.Infof("calendar: left out an event without a readable name or start")
 				continue
 			}
 			events = append(events, parsed)

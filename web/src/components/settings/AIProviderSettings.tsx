@@ -1,7 +1,11 @@
-import { Select } from '../ui/Select';
-import { useEffect, useState } from 'react';
+import { useId, useState } from 'react';
 import { api } from '../../api/client';
-import { toastError } from '../../lib/toast';
+import { invalidateQueriesWithPrefix } from '../../lib/query';
+import { FormDialog } from '../ui/FormDialog';
+import { SecretInput } from '../ui/SecretInput';
+import { Select } from '../ui/Select';
+import { TestMessage, type TestResult } from './integrations/SettingsDialog';
+import { SourceList } from './integrations/SourceList';
 
 interface AIProvider {
   id: string;
@@ -12,329 +16,85 @@ interface AIProvider {
   kind: string;
   active: boolean;
 }
+interface Discovery { ok: boolean; error?: string; note?: string; models?: string[] }
 
-type ProviderKind = 'ollama' | 'openai';
-
-const KIND_LABELS: Record<ProviderKind, string> = {
-  ollama: 'Ollama',
-  openai: 'OpenAI-compatible',
-};
-
-interface TestResult {
-  ok: boolean;
-  error?: string;
-  note?: string;
-  models?: string[];
-}
+const PATH = '/api/ai/providers';
+const KINDS: Record<string, string> = { ollama: 'Ollama', openai: 'OpenAI-compatible' };
 
 export function AIProviderSettings() {
-  const [providers, setProviders] = useState<AIProvider[]>([]);
-  const [adding, setAdding] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newKind, setNewKind] = useState<ProviderKind>('ollama');
-  const [newUrl, setNewUrl] = useState('');
-  const [newApiKey, setNewApiKey] = useState('');
+  return (
+    <SourceList<AIProvider>
+      path={PATH}
+      what="AI providers"
+      empty="No providers yet. Horizon then writes no summary of the day."
+      status={(provider) => (provider.active ? 'on' : 'off')}
+      about={(provider) => `${KINDS[provider.kind] ?? provider.kind} at ${provider.url} · ${provider.model || 'no model chosen'}`}
+      actions={(provider, change) => !provider.active && <button type="button" className="hz-button" onClick={() => change({ active: true })}>Use this one</button>}
+      test={async (provider) => {
+        const models = await api.get<string[]>(`${PATH}/${provider.id}/models`);
+        return { ok: true, msg: `Connected, with ${models.length} ${models.length === 1 ? 'model' : 'models'}` };
+      }}
+      form={(provider, onClose) => <ProviderDialog provider={provider} onClose={onClose} />}
+    />
+  );
+}
+
+function ProviderDialog({ provider, onClose }: { provider: AIProvider | null; onClose: () => void }) {
+  const listId = useId();
+  const [form, setForm] = useState({ name: provider?.name ?? '', kind: provider?.kind ?? 'ollama', url: provider?.url ?? '', apiKey: '', model: provider?.model ?? '' });
+  const [removeKey, setRemoveKey] = useState(false);
+  const [models, setModels] = useState<string[]>([]);
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<TestResult | null>(null);
-  const [selectedModel, setSelectedModel] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState<TestResult | null>(null);
+  const [savedId, setSavedId] = useState(provider?.id);
+  const set = (change: Partial<typeof form>) => { setForm({ ...form, ...change }); setResult(null); };
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editModels, setEditModels] = useState<string[]>([]);
-  const [editModelValue, setEditModelValue] = useState('');
-  const [editLoading, setEditLoading] = useState(false);
-
-  const load = () => {
-    api.get<AIProvider[]>('/api/ai/providers').then(setProviders).catch((error) => toastError(error, 'Could not load AI providers.'));
-  };
-
-  useEffect(load, []);
-
-  const testConnection = async () => {
+  const test = async () => {
     setTesting(true);
-    setTestResult(null);
     try {
-      const res = await api.post<TestResult>('/api/ai/providers/test', {
-        url: newUrl,
-        apiKey: newApiKey,
-        kind: newKind,
-      });
-      setTestResult(res);
-      if (res.ok && res.models && res.models.length > 0) {
-        setSelectedModel(res.models[0]);
-      }
-    } catch (e) {
-      setTestResult({ ok: false, error: e instanceof Error ? e.message : 'Connection failed' });
+      const found = provider && !form.apiKey && !removeKey && form.url === provider.url && form.kind === provider.kind
+        ? { ok: true, models: await api.get<string[]>(`${PATH}/${provider.id}/models`) }
+        : await api.post<Discovery>(`${PATH}/test`, form);
+      const names = found.models ?? [];
+      setModels(names);
+      if (found.ok && !form.model && names.length) setForm({ ...form, model: names[0] });
+      setResult({ ok: found.ok, msg: found.ok ? (names.length ? `Connected, with ${names.length} ${names.length === 1 ? 'model' : 'models'}` : 'Connected, but it does not list its models. Type the name of one.') : ('error' in found && found.error) || 'It did not answer.' });
+    } catch (err) {
+      setResult({ ok: false, msg: err instanceof Error ? err.message : 'It did not answer.' });
     } finally {
       setTesting(false);
     }
   };
 
-  const saveProvider = async () => {
-    setSaving(true);
-    try {
-      const { id } = await api.post<{ id: string }>('/api/ai/providers', {
-        name: newName || 'AI Provider',
-        url: newUrl,
-        apiKey: newApiKey,
-        kind: newKind,
-      });
-      const active = true;
-      await api.put(`/api/ai/providers/${id}`, { model: selectedModel, active });
-      resetForm();
-      load();
-    } catch { /* ignore */ } finally {
-      setSaving(false);
-    }
-  };
-
-  const resetForm = () => {
-    setAdding(false);
-    setNewName('');
-    setNewKind('ollama');
-    setNewUrl('');
-    setNewApiKey('');
-    setTestResult(null);
-    setSelectedModel('');
-  };
-
-  const toggleActive = async (id: string, active: boolean) => {
-    await api.put(`/api/ai/providers/${id}`, { active });
-    load();
-  };
-
-  const deleteProvider = async (id: string) => {
-    await api.delete(`/api/ai/providers/${id}`);
-    load();
-  };
-
-  const startEditModel = async (id: string, current: string) => {
-    setEditingId(id);
-    setEditModelValue(current);
-    setEditLoading(true);
-    try {
-      const models = await api.get<string[]>(`/api/ai/providers/${id}/models`);
-      setEditModels(models);
-    } catch {
-      setEditModels([]);
-    } finally {
-      setEditLoading(false);
-    }
-  };
-
-  const saveModel = async (id: string, model: string) => {
-    await api.put(`/api/ai/providers/${id}`, { model });
-    setEditingId(null);
-    load();
+  const save = async () => {
+    const { apiKey, ...body } = { ...form, name: form.name.trim() || KINDS[form.kind], model: form.model.trim() };
+    const id = savedId ?? (await api.post<{ id: string }>(PATH, { ...body, apiKey })).id;
+    setSavedId(id);
+    await api.put(`${PATH}/${id}`, { ...body, ...(apiKey || removeKey ? { apiKey } : {}), ...(provider ? {} : { active: true }) });
+    invalidateQueriesWithPrefix('/api/ai');
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-medium text-brand-soft uppercase tracking-wide">AI Provider</h3>
-        {!adding && (
-          <button
-            onClick={() => setAdding(true)}
-            className="bg-brand-strong text-white text-sm px-4 py-2 rounded-xl font-medium active:scale-95 transition-transform"
-          >
-            + Add Provider
-          </button>
-        )}
+    <FormDialog
+      title={provider ? `Edit ${provider.name}` : 'Add an AI provider'}
+      description="It writes the summary of the day from the calendar, the weather and the kids’ cash. Those are sent to this address."
+      save={save}
+      action={provider ? 'Save' : 'Add provider'}
+      remove={provider ? { action: 'Remove', title: `Remove ${provider.name}?`, message: 'Horizon stops writing summaries with it and forgets its key.', run: () => api.delete(`${PATH}/${provider.id}`) } : undefined}
+      extra={<button type="button" className="hz-button me-auto" disabled={testing || !form.url} onClick={() => void test()}>{testing ? 'Testing…' : 'Test connection'}</button>}
+      onClose={onClose}
+    >
+      <label className="hz-field">Name<input className="hz-input" value={form.name} placeholder={KINDS[form.kind]} onChange={(event) => set({ name: event.target.value })} /></label>
+      <div className="hz-field"><span>Kind</span>
+        <Select aria-label="Kind" value={form.kind} onValueChange={(kind) => set({ kind })} className="hz-input">
+          {Object.entries(KINDS).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+        </Select>
       </div>
-
-      {providers.map((p) => (
-        <div key={p.id} className="bg-panel-hover rounded-xl p-4 space-y-2">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-ink font-medium">
-                {p.name}
-                <span className="ml-2 text-ink-muted text-xs bg-panel px-2 py-0.5 rounded-lg">
-                  {KIND_LABELS[p.kind as ProviderKind] ?? p.kind}
-                </span>
-              </p>
-              <p className="text-ink-muted text-xs">{p.url}</p>
-            </div>
-            <div className="flex items-center gap-2">
-              {p.active ? (
-                <span className="text-positive text-xs font-medium bg-positive/10 px-2 py-1 rounded-lg">Active</span>
-              ) : (
-                <button
-                  onClick={() => toggleActive(p.id, true)}
-                  className="text-ink-muted text-xs px-2 py-1 rounded-lg border border-panel-raised hover:text-ink"
-                >
-                  Set Active
-                </button>
-              )}
-              <button
-                onClick={() => deleteProvider(p.id)}
-                className="text-negative text-xs font-medium"
-              >
-                Remove
-              </button>
-            </div>
-          </div>
-
-          {editingId === p.id ? (
-            <div className="flex gap-2 items-center">
-              {editLoading ? (
-                <span className="text-ink-muted text-sm">Loading models...</span>
-              ) : (
-                <>
-                  <input
-                    type="text"
-                    value={editModelValue}
-                    onChange={(e) => setEditModelValue(e.target.value)}
-                    list={`ai-edit-model-options-${p.id}`}
-                    placeholder="model name"
-                    className="flex-1 bg-panel text-ink rounded-lg px-3 py-2 text-sm outline-none"
-                  />
-                  <datalist id={`ai-edit-model-options-${p.id}`}>
-                    {editModels.map((m) => (
-                      <option key={m} value={m} />
-                    ))}
-                  </datalist>
-                  <button
-                    onClick={() => saveModel(p.id, editModelValue)}
-                    disabled={!editModelValue}
-                    className="text-positive text-sm disabled:opacity-50"
-                  >
-                    Save
-                  </button>
-                  <button onClick={() => setEditingId(null)} className="text-ink-muted text-sm">
-                    Cancel
-                  </button>
-                </>
-              )}
-            </div>
-          ) : (
-            <div className="flex items-center justify-between">
-              <p className="text-ink-muted text-sm">
-                Model: <span className="text-ink">{p.model || 'not set'}</span>
-              </p>
-              <button
-                onClick={() => startEditModel(p.id, p.model)}
-                className="text-brand-soft text-xs font-medium"
-              >
-                Change Model
-              </button>
-            </div>
-          )}
-        </div>
-      ))}
-
-      {providers.length === 0 && !adding && (
-        <p className="text-ink-muted text-sm text-center py-4">No AI providers configured</p>
-      )}
-
-      {adding && (
-        <div className="bg-panel-hover rounded-xl p-4 space-y-3">
-          <div>
-            <label htmlFor="a-i-provider-settings-name" className="block text-sm text-ink-muted mb-1">Name</label>
-            <input id="a-i-provider-settings-name"
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="e.g. Ollama, Strata, Open WebUI"
-              className="w-full bg-panel text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
-            />
-          </div>
-
-          <div>
-            <p className="block text-sm text-ink-muted mb-1">Provider Type</p>
-            <Select aria-label="Provider Type"
-              value={newKind}
-              onValueChange={(value) => { setNewKind(value as ProviderKind); setTestResult(null); }}
-              className="w-full bg-panel text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
-            >
-              <option value="ollama">Ollama (or Open WebUI proxy)</option>
-              <option value="openai">OpenAI-compatible API (OpenAI, Strata, vLLM, ...)</option>
-            </Select>
-          </div>
-
-          <div>
-            <label htmlFor="a-i-provider-settings-url" className="block text-sm text-ink-muted mb-1">URL</label>
-            <input id="a-i-provider-settings-url"
-              type="url"
-              value={newUrl}
-              onChange={(e) => { setNewUrl(e.target.value); setTestResult(null); }}
-              placeholder={newKind === 'openai' ? 'https://api.example.com/v1' : 'http://localhost:11434'}
-              className="w-full bg-panel text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="a-i-provider-settings-api-key" className="block text-sm text-ink-muted mb-1">API Key</label>
-            <input id="a-i-provider-settings-api-key"
-              type="password"
-              value={newApiKey}
-              onChange={(e) => { setNewApiKey(e.target.value); setTestResult(null); }}
-              placeholder="Optional — leave blank if not required"
-              autoComplete="off"
-              className="w-full bg-panel text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
-            />
-          </div>
-
-          <button
-            onClick={testConnection}
-            disabled={testing || !newUrl}
-            className="bg-panel text-ink px-4 py-2 rounded-xl font-medium min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
-          >
-            {testing ? 'Testing...' : 'Test Connection'}
-          </button>
-
-          {testResult && !testResult.ok && (
-            <p className="text-negative text-sm">{testResult.error}</p>
-          )}
-
-          {testResult?.ok && (
-            <div className="space-y-2">
-              <p className="text-positive text-sm">
-                {testResult.models && testResult.models.length > 0
-                  ? `Connected — ${testResult.models.length} model(s) available`
-                  : (testResult.note || 'Connected')}
-              </p>
-              <div>
-                <label htmlFor="a-i-provider-settings-model" className="block text-sm text-ink-muted mb-1">Model</label>
-                <input id="a-i-provider-settings-model"
-                  type="text"
-                  value={selectedModel}
-                  onChange={(e) => setSelectedModel(e.target.value)}
-                  list="ai-new-model-options"
-                  placeholder={testResult.models && testResult.models.length > 0 ? '' : 'type the model name'}
-                  className="w-full bg-panel text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
-                />
-                <datalist id="ai-new-model-options">
-                  {(testResult.models ?? []).map((m) => (
-                    <option key={m} value={m} />
-                  ))}
-                </datalist>
-              </div>
-
-              <div className="flex gap-2">
-                <button
-                  onClick={saveProvider}
-                  disabled={saving || !selectedModel}
-                  className="flex-1 bg-positive text-canvas font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
-                >
-                  {saving ? 'Saving...' : 'Save Provider'}
-                </button>
-                <button
-                  onClick={resetForm}
-                  className="px-4 py-3 rounded-xl text-ink-muted font-medium"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-
-          {!testResult && (
-            <button onClick={resetForm} className="text-ink-muted text-sm font-medium">
-              Cancel
-            </button>
-          )}
-        </div>
-      )}
-    </div>
+      <label className="hz-field">Address<input type="url" required className="hz-input" value={form.url} placeholder={form.kind === 'openai' ? 'https://api.example.com/v1' : 'http://ollama.local:11434'} onChange={(event) => set({ url: event.target.value })} /></label>
+      <SecretInput label="API key" saved={Boolean(provider?.apiKey)} value={form.apiKey} onChange={(apiKey) => { setRemoveKey(false); set({ apiKey }); }} onRemove={() => setRemoveKey(true)} help={provider?.apiKey ? undefined : 'Leave blank if it needs none.'} />
+      <TestMessage result={result} />
+      <label className="hz-field">Model<input className="hz-input" required list={listId} value={form.model} onChange={(event) => setForm({ ...form, model: event.target.value })} /><span>Test the connection to choose from what it offers.</span></label>
+      <datalist id={listId}>{models.map((model) => <option key={model} value={model} />)}</datalist>
+    </FormDialog>
   );
 }

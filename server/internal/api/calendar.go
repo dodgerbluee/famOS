@@ -6,12 +6,12 @@ import (
 	"errors"
 	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/caldav"
-	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/sandershome/server/internal/logs"
 	"github.com/sandershome/server/internal/service"
 )
 
@@ -88,7 +88,7 @@ func (h *CalendarHandler) CreateSource(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		count, err := h.svc.SyncSource(ctx, src.ID)
 		if err != nil {
-			log.Printf("initial sync for source %s failed: %v", src.ID, err)
+			logs.Warnf("initial sync for source %s failed: %v", src.ID, err)
 			h.hub.Broadcast("calendar_sync_error", map[string]string{"sourceId": src.ID, "error": service.SyncProblem(err)})
 			return
 		}
@@ -132,7 +132,7 @@ func (h *CalendarHandler) ListRemoteCalendars(w http.ResponseWriter, r *http.Req
 	id := chi.URLParam(r, "id")
 	calendars, err := h.svc.ListRemoteCalendars(r.Context(), id)
 	if err != nil {
-		log.Printf("list remote calendars: %v", err)
+		logs.Warnf("list remote calendars: %v", err)
 		writeError(w, http.StatusBadGateway, "could not read the calendars in this account. Check its address and sign-in in Settings")
 		return
 	}
@@ -163,7 +163,7 @@ func (h *CalendarHandler) SyncSource(w http.ResponseWriter, r *http.Request) {
 		count, err := h.svc.SyncSource(ctx, id)
 		result := service.SyncResult{SourceID: id, SourceName: sourceName, EventCount: count}
 		if err != nil {
-			log.Printf("sync %s: %v", sourceName, err)
+			logs.Warnf("sync %s: %v", sourceName, err)
 			result.Error = service.SyncProblem(err)
 		}
 		h.hub.Broadcast("calendar_synced", map[string]any{"status": "complete", "results": []service.SyncResult{result}})
@@ -418,7 +418,7 @@ func writeCalendarError(w http.ResponseWriter, action string, err error) {
 		errors.Is(err, service.ErrRepeatGone), errors.Is(err, service.ErrRepeatElsewhere):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
-		log.Printf("%s calendar event: %v", action, err)
+		logs.Warnf("%s calendar event: %v", action, err)
 		writeError(w, http.StatusBadGateway, "could not "+action+" this in your calendar, so nothing changed")
 	}
 }
@@ -455,6 +455,6 @@ func writeSourceError(w http.ResponseWriter, action string, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	log.Printf("%s calendar: %v", action, err)
+	logs.Warnf("%s calendar: %v", action, err)
 	writeError(w, http.StatusInternalServerError, "could not "+action+" this calendar")
 }

@@ -136,6 +136,8 @@ export function Select({ value, onValueChange, children, className = '', disable
               list.current?.hidePopover();
               trigger.current?.focus();
               onValueChange(option.value);
+              // Like a native field, so a form around it knows that it changed.
+              trigger.current?.dispatchEvent(new Event('input', { bubbles: true }));
             }}
           >
             {option.children}

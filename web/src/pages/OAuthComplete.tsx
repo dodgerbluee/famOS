@@ -75,7 +75,7 @@ export function OAuthComplete() {
             <button
               type="button"
               onClick={() => navigate('/login', { replace: true })}
-              className="w-full bg-brand text-canvas font-bold py-3 rounded-xl min-h-[48px]"
+              className="w-full bg-brand-strong text-white font-bold py-3 rounded-xl min-h-[48px]"
             >
               Back to sign in
             </button>
@@ -108,7 +108,7 @@ export function OAuthComplete() {
               <button
                 type="submit"
                 disabled={linkSubmitting}
-                className="w-full bg-brand text-canvas font-bold py-3 rounded-xl min-h-[48px] disabled:opacity-50"
+                className="w-full bg-brand-strong text-white font-bold py-3 rounded-xl min-h-[48px] disabled:opacity-50"
               >
                 {linkSubmitting ? 'Linking…' : 'Link account'}
               </button>

@@ -189,7 +189,7 @@ export function Countdowns() {
           countdown={editing === 'new' ? undefined : editing}
           events={events}
           onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); invalidateQuery('/api/countdowns'); }}
+          onSaved={() => invalidateQuery('/api/countdowns')}
         />
       )}
 

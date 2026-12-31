@@ -17,7 +17,7 @@ export function ChristmasArtwork({ disabled }: { disabled: boolean }) {
   const [message, setMessage] = useState('');
   if (!allowed) return null;
   async function change(file?: File) {
-    if (!file && !(await askConfirm('Remove the Christmas paintings for your household?', 'Remove'))) return;
+    if (!file && !(await askConfirm('Remove the Christmas paintings?', 'Remove', { message: 'Every screen in your family stops showing them.' }))) return;
     setSaving(true);
     try {
       if (file) {
@@ -64,7 +64,7 @@ export function ChristmasArtwork({ disabled }: { disabled: boolean }) {
         onChange={async (e) => {
           const file = e.target.files?.[0];
           e.target.value = '';
-          if (file && (!data || (await askConfirm('Replace the current Christmas paintings?', 'Replace'))))
+          if (file && (!data || (await askConfirm('Replace the Christmas paintings?', 'Replace', { message: 'The ones you have now are deleted.' }))))
             void change(file);
         }}
       />

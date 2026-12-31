@@ -1,3 +1,4 @@
+import { tinted } from '../../lib/tinted';
 import { useToday } from '../../hooks/useToday';
 import { EventCard } from './EventCard';
 import type { CalendarEvent } from '../../api/client';
@@ -208,7 +209,7 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
                 backgroundColor: `${seg.event.sourceColor || '#6366f1'}25`,
                 borderLeft: seg.isStart ? `2px solid ${seg.event.sourceColor || '#6366f1'}` : undefined,
                 borderRadius: `${seg.isStart ? '6px' : '0'} ${seg.isEnd ? '6px' : '0'} ${seg.isEnd ? '6px' : '0'} ${seg.isStart ? '6px' : '0'}`,
-                color: seg.event.sourceColor || '#6366f1',
+                color: tinted(seg.event.sourceColor || '#6366f1'),
               }}
             >
               {barLabel(seg.event, seg.isStart, timezone)}
@@ -253,7 +254,7 @@ function WeekEventItem({ event, onSelect, referenceTime, timezone }: {
   return (
     <button
       onClick={() => onSelect?.(event)}
-      className={`w-full rounded-lg border border-white/[0.04] px-1.5 py-1.5 text-left shadow-sm transition-all hover:border-white/10 hover:brightness-110 ${onSelect ? 'active:scale-[0.97]' : ''} ${
+      className={`w-full rounded-lg border border-border-subtle px-1.5 py-1.5 text-left shadow-sm transition-all hover:border-border hover:brightness-110 ${onSelect ? 'active:scale-[0.97]' : ''} ${
         visualState === 'muted' ? 'saturate-50' : ''
       } ${visualState === 'highlight' ? 'ring-1 ring-warning/50' : ''}`}
       style={{ background: `linear-gradient(135deg, ${(event.sourceColor || '#6366f1')}22, ${(event.sourceColor || '#6366f1')}0d)` }}

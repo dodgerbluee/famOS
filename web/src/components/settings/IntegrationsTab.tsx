@@ -1,42 +1,76 @@
-import type { ReactNode } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { api } from '../../api/client';
+import { useAuth } from '../../contexts/AuthContext';
+import { useSettings } from '../../hooks/useSettingsDraft';
+import { toast, toastError } from '../../lib/toast';
+import { Badge, Section, SettingRow } from '../ui/SettingRow';
+import { LoadError, LoadingRows } from '../ui/States';
 import { AIProviderSettings } from './AIProviderSettings';
 import { ImmichSourcesSettings } from './ImmichSourcesSettings';
-import { ReportedPhotos } from './ReportedPhotos';
-import { FamilySection, FrigateSection, GatusSection, MqttSection, ScreensaverSection, SeerrSection, VikunjaSection, WeatherSection } from './integrations/sections';
+import { KidParticipation } from './KidParticipation';
 import { MusicSettings } from './MusicSettings';
+import { ReportedPhotos } from './ReportedPhotos';
+import { FrigateDialog, GatusDialog, MqttDialog, SeerrDialog, VikunjaDialog, WeatherDialog } from './integrations/sections';
+import { TESTS } from './integrations/tests';
+import { TestMessage, type TestResult } from './integrations/SettingsDialog';
 
-const SECTIONS: { id: string; label: string; content: ReactNode }[] = [
-  { id: 'family', label: 'Family', content: <FamilySection /> },
-  { id: 'weather', label: 'Weather', content: <WeatherSection /> },
-  { id: 'frigate', label: 'Frigate', content: <FrigateSection /> },
-  { id: 'mqtt', label: 'MQTT', content: <MqttSection /> },
-  { id: 'music', label: 'Music', content: <Titled title="Music Assistant"><MusicSettings /></Titled> },
-  { id: 'immich', label: 'Photos', content: <div className="space-y-6"><Titled title="Immich albums"><ImmichSourcesSettings /></Titled><ScreensaverSection /><Titled title="Reported photos"><ReportedPhotos /></Titled></div> },
-  { id: 'vikunja', label: 'Vikunja', content: <VikunjaSection /> },
-  { id: 'gatus', label: 'Gatus', content: <GatusSection /> },
-  { id: 'overseerr', label: 'Overseerr', content: <SeerrSection /> },
-  { id: 'ai', label: 'AI', content: <Titled title="AI providers"><AIProviderSettings /></Titled> },
+const SERVICES = [
+  { id: 'weather', name: 'Weather', about: 'The forecast for your town', key: 'location_lat', test: TESTS.weather, Form: WeatherDialog },
+  { id: 'frigate', name: 'Frigate', about: 'Cameras', key: 'frigate_url', test: TESTS.frigate, Form: FrigateDialog },
+  { id: 'mqtt', name: 'MQTT', about: 'Motion alerts from Frigate', key: 'mqtt_host', Form: MqttDialog },
+  { id: 'vikunja', name: 'Vikunja', about: 'Chores and tasks. Horizon keeps them itself without it.', key: 'vikunja_url', test: TESTS.vikunja, Form: VikunjaDialog },
+  { id: 'gatus', name: 'Gatus', about: 'Which services are up, on Homelab', key: 'gatus_url', test: TESTS.gatus, Form: GatusDialog },
+  { id: 'overseerr', name: 'Overseerr or Jellyseerr', about: 'Requested films and shows, on Homelab', key: 'seerr_url', test: TESTS.seerr, Form: SeerrDialog },
 ];
 
-function Titled({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="space-y-3"><h3 className="text-lg font-semibold">{title}</h3>{children}</section>;
-}
-
 export function IntegrationsTab() {
+  const { user } = useAuth();
+  const { data: saved, error, refetch } = useSettings();
   const [params, setParams] = useSearchParams();
-  const active = SECTIONS.find((section) => section.id === params.get('service')) ?? SECTIONS[0];
+  const [open, setOpen] = useState(params.get('service'));
+  const [testing, setTesting] = useState('');
+  const [results, setResults] = useState<Record<string, TestResult>>({});
+  const service = SERVICES.find(({ id }) => id === open);
+
+  const run = async (id: string, test: () => Promise<TestResult>) => {
+    setTesting(id);
+    const result = await test().catch((err: unknown) => ({ ok: false, msg: err instanceof Error ? err.message : 'It did not answer.' }));
+    setResults((current) => ({ ...current, [id]: result }));
+    setTesting('');
+  };
+  const close = () => {
+    setOpen(null);
+    setResults({});
+    if (params.has('service')) setParams({}, { replace: true });
+  };
+  const writeBriefing = () => api.post('/api/batch/trigger/briefing', {})
+    .then(() => toast('Writing the summary. It shows on Home in a moment.', 'success'))
+    .catch((err) => toastError(err, 'Could not start the summary.'));
+
   return (
-    <div className="hz-card">
-      <h2 className="mb-3 font-semibold">Integrations</h2>
-      <div className="grid min-w-0 gap-5 md:grid-cols-[11rem_minmax(0,1fr)]">
-        <nav aria-label="Integrations" className="flex flex-wrap gap-2 md:flex-col">
-          {SECTIONS.map(({ id, label }) => (
-            <button key={id} type="button" className="hz-button md:justify-start" aria-pressed={active.id === id} onClick={() => setParams({ section: 'integrations', service: id }, { replace: true })}>{label}</button>
-          ))}
-        </nav>
-        <div key={active.id} className="min-w-0">{active.content}</div>
-      </div>
-    </div>
+    <>
+      <Section title="Services" intro="Horizon works without any of these.">
+        {!saved && (error ? <LoadError what="the services" onRetry={refetch} /> : <LoadingRows label="Loading services" />)}
+        <div className="hz-rows">
+          {saved && SERVICES.map(({ id, name, about, key, test }) => {
+            const on = Boolean(saved[key]);
+            const result = results[id];
+            return (
+              <SettingRow key={id} title={name} badge={<Badge status={result && !result.ok ? 'error' : on ? 'on' : 'off'} />} about={<>{about}<TestMessage result={result ?? null} /></>}>
+                {on && test && <button type="button" className="hz-button" aria-label={`Test ${name}`} disabled={testing === id} onClick={() => void run(id, test)}>{testing === id ? 'Testing…' : 'Test'}</button>}
+                <button type="button" className="hz-button" aria-label={`${on ? 'Edit' : 'Connect'} ${name}`} onClick={() => setOpen(id)}>{on ? 'Edit' : 'Connect'}</button>
+              </SettingRow>
+            );
+          })}
+        </div>
+      </Section>
+      <Section title="Immich albums" intro="Photos for the screensaver."><ImmichSourcesSettings /></Section>
+      <Section title="Reported photos" intro="Someone reported these from the screensaver. A photo that you take out of an album stays in Immich."><ReportedPhotos /></Section>
+      <Section title="Music Assistant" intro="Speakers that people can play music on."><MusicSettings /></Section>
+      <Section title="AI providers" intro="Write the summary of the day on Home." action={user?.role !== 'admin' && <button type="button" className="hz-button" onClick={() => void writeBriefing()}>Write a summary now</button>}><AIProviderSettings /></Section>
+      <KidParticipation feature="choresEnabled" />
+      {service && <service.Form onClose={close} />}
+    </>
   );
 }

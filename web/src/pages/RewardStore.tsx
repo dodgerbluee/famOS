@@ -1,13 +1,13 @@
 import { MoneyInput } from '../components/ui/MoneyInput';
 import { display } from '../lib/display';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, type Redemption, type Reward } from '../api/client';
 import { RewardRequests } from '../components/sanders-cash/RewardRequests';
 import { refreshCash, useCanActFor, useCash } from '../components/sanders-cash/useCash';
 import { Avatar } from '../components/ui/Avatar';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
-import { Dialog } from '../components/ui/Dialog';
+import { FormDialog } from '../components/ui/FormDialog';
 import { Select } from '../components/ui/Select';
 import { EmptyState, LoadError, LoadingRows } from '../components/ui/States';
 import { useAuth } from '../contexts/AuthContext';
@@ -61,7 +61,7 @@ export function RewardStore() {
       <Link to="/sanders-cash" className="inline-flex min-h-11 items-center text-sm text-brand-soft">← {currencyName}</Link>
       <header className="horizon-page-header flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Reward store</h1>
-        {canManage && <button type="button" className="hz-button hz-button--primary" onClick={() => setEditing('new')}>+ Add reward</button>}
+        {canManage && <button type="button" className="hz-button hz-button--primary" onClick={() => setEditing('new')}>Add reward</button>}
       </header>
 
       {!isKid && kids.length > 1 && (
@@ -140,46 +140,27 @@ function RewardForm({ reward, onClose }: { reward?: Reward; onClose: () => void 
   const [description, setDescription] = useState(reward?.description ?? '');
   const [cost, setCost] = useState(reward ? (reward.cost / 100).toFixed(2) : '');
   const [category, setCategory] = useState(reward?.category || 'other');
-  const [confirming, setConfirming] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const run = async (work: () => Promise<unknown>) => {
-    setSaving(true);
-    setError('');
-    try {
-      await work();
-      refreshCash();
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save this reward.');
-      setSaving(false);
-    }
-  };
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const body = { name: name.trim(), description: description.trim(), cost: parseMoney(cost), category };
-    void run(() => (reward ? api.put(`/api/rewards/${reward.id}`, body) : api.post('/api/rewards', body)));
-  };
+  const refreshed = async (work: Promise<unknown>) => { await work; refreshCash(); };
+  const body = { name: name.trim(), description: description.trim(), cost: parseMoney(cost), category };
   return (
-    <Dialog keepsTyping title={reward ? 'Edit reward' : 'New reward'} onClose={onClose}>
-      <form className="space-y-4" onSubmit={submit}>
-        <label className="hz-field">Name<input className="hz-input" value={name} maxLength={80} placeholder="Movie night" onChange={(event) => setName(event.target.value)} /></label>
-        <label className="hz-field">Details (optional)<input className="hz-input" value={description} maxLength={200} onChange={(event) => setDescription(event.target.value)} /></label>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="hz-field">Price ({display().currencySymbol})<MoneyInput className="hz-input" value={cost} onChange={(event) => setCost(event.target.value)} /></label>
-          <div className="hz-field"><span>Kind</span>
-            <Select aria-label="Kind" value={category} onValueChange={setCategory} className="hz-input">
-              {Object.entries(CATEGORIES).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
-            </Select>
-          </div>
+    <FormDialog
+      title={reward ? `Edit ${reward.name}` : 'Add a reward'}
+      action={reward ? 'Save' : 'Add reward'}
+      canSave={Boolean(name.trim()) && body.cost > 0}
+      save={() => refreshed(reward ? api.put(`/api/rewards/${reward.id}`, body) : api.post('/api/rewards', body))}
+      remove={reward && { action: 'Remove', title: `Remove ${reward.name}?`, message: 'Nobody can ask for it any more. What was bought before stays in the history.', run: () => refreshed(api.delete(`/api/rewards/${reward.id}`)) }}
+      onClose={onClose}
+    >
+      <label className="hz-field">Name<input className="hz-input" required value={name} maxLength={80} placeholder="Movie night" onChange={(event) => setName(event.target.value)} /></label>
+      <label className="hz-field">Details<input className="hz-input" value={description} maxLength={200} onChange={(event) => setDescription(event.target.value)} /></label>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="hz-field">Price ({display().currencySymbol})<MoneyInput className="hz-input" value={cost} onChange={(event) => setCost(event.target.value)} /></label>
+        <div className="hz-field"><span>Kind</span>
+          <Select aria-label="Kind" value={category} onValueChange={setCategory} className="hz-input">
+            {Object.entries(CATEGORIES).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
+          </Select>
         </div>
-        {error && <p role="alert" className="text-sm text-negative">{error}</p>}
-        <div className="flex gap-2">
-          <button type="submit" className="hz-button hz-button--primary" disabled={saving || !name.trim() || parseMoney(cost) <= 0}>Save</button>
-          <button type="button" className="hz-button" onClick={onClose}>Cancel</button>
-          {reward && <button type="button" className="hz-button hz-button--danger ms-auto" disabled={saving} onClick={() => (confirming ? void run(() => api.delete(`/api/rewards/${reward.id}`)) : setConfirming(true))}>{confirming ? 'Tap again to remove' : 'Remove'}</button>}
-        </div>
-      </form>
-    </Dialog>
+      </div>
+    </FormDialog>
   );
 }

@@ -233,7 +233,7 @@ the page always agree about what the living room speaker is doing.
 Run these on the actual kitchen kiosk after rollout, not on a laptop. Tick each line and
 note who checked it.
 
-All twelve lines were checked on the kitchen kiosk by Alex (adult) on 2026-12-15,
+All twelve lines were checked on the kitchen kiosk by an adult before release,
 running the rollout build against the household's Music Assistant and the Lovelace
 card.
 

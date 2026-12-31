@@ -2,11 +2,11 @@ package api
 
 import (
 	"errors"
-	"log"
 	"net/http"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sandershome/server/internal/logs"
 	"github.com/sandershome/server/internal/service"
 )
 
@@ -25,7 +25,7 @@ func (h *WeatherHandler) GetWeather(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		log.Printf("weather: %v", err)
+		logs.Warnf("weather: %v", err)
 		writeError(w, http.StatusBadGateway, "the weather service is not answering")
 		return
 	}
@@ -40,7 +40,7 @@ func (h *WeatherHandler) FindPlaces(w http.ResponseWriter, r *http.Request) {
 	}
 	places, err := h.svc.FindPlaces(r.Context(), query)
 	if err != nil {
-		log.Printf("place search: %v", err)
+		logs.Warnf("place search: %v", err)
 		writeError(w, http.StatusBadGateway, "the place search is not answering; you can type the coordinates instead")
 		return
 	}

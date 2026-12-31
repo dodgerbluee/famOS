@@ -5,7 +5,7 @@ import { api, type AccountWithMember } from '../../api/client';
 import { useCurrencyName } from '../../hooks/useCurrencyName';
 import { formatMoney, parseMoney } from '../../lib/money';
 import { getDateKey, useTimezone } from '../../lib/timezone';
-import { Dialog } from '../ui/Dialog';
+import { FormDialog } from '../ui/FormDialog';
 
 export interface RewardPreset {
   reason: string;
@@ -39,8 +39,6 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
   const [date, setDate] = useState(today);
   const [photos, setPhotos] = useState<{ file: File; preview: string }[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
   const [presets, setPresets] = useState<RewardPreset[]>(DEFAULT_PRESETS);
 
   useEffect(() => {
@@ -51,7 +49,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
           if (parsed.length > 0) setPresets(parsed);
         } catch { /* use defaults */ }
       }
-    }).catch(() => {});
+    }).catch(() => { /* the usual reasons do */ });
   }, []);
 
   const effectiveAmount = selectedPreset?.amount ?? parseMoney(customAmount);
@@ -59,64 +57,34 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
 
   const selectedAccount = accounts.find((a) => a.memberId === selectedKid);
 
-  const handleSubmit = async () => {
-    if (!selectedKid) { setError('Select a kid'); return; }
-    if (effectiveAmount <= 0) { setError('Enter an amount'); return; }
-    if (!effectiveReason) { setError('Choose or enter a reason'); return; }
-
-    setSubmitting(true);
-    setError('');
-    try {
-      const account = accounts.find((a) => a.memberId === selectedKid);
-      if (!account) return;
-
-      const photoUrls: string[] = [];
-      for (const p of photos) {
-        const uploaded = await api.upload('/api/uploads', p.file);
-        photoUrls.push(uploaded.url);
-      }
-
-      const finalAmount = direction === 'subtract' ? -effectiveAmount : effectiveAmount;
-      await api.post('/api/sanders-cash/transactions', {
-        accountId: account.id,
-        amount: finalAmount,
-        type: direction === 'subtract' ? 'adjust' : 'earn',
-        reason: effectiveReason,
-        photoUrls,
-        date: date !== today ? date : '',
-      });
-      onAwarded();
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed');
-    } finally {
-      setSubmitting(false);
-    }
+  const subtract = direction === 'subtract';
+  const save = async () => {
+    const photoUrls: string[] = [];
+    for (const p of photos) photoUrls.push((await api.upload('/api/uploads', p.file)).url);
+    await api.post('/api/sanders-cash/transactions', {
+      accountId: selectedAccount!.id,
+      amount: subtract ? -effectiveAmount : effectiveAmount,
+      type: subtract ? 'adjust' : 'earn',
+      reason: effectiveReason,
+      photoUrls,
+      date: date !== today ? date : '',
+    });
+    onAwarded();
   };
 
   return (
-    <Dialog keepsTyping title={direction === 'earn' ? `Give ${currencyName}` : `Take away ${currencyName}`} onClose={onClose}>
-      <div className="space-y-5">
+    <FormDialog
+      title={subtract ? `Take away ${currencyName}` : `Give ${currencyName}`}
+      action={`${subtract ? 'Take away' : 'Give'}${effectiveAmount > 0 ? ` ${formatMoney(effectiveAmount)}` : ''}`}
+      danger={subtract}
+      canSave={effectiveAmount > 0 && Boolean(selectedAccount && effectiveReason)}
+      save={save}
+      onClose={onClose}
+    >
         {/* Direction */}
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setDirection('earn')}
-            className={`flex-1 py-3 rounded-xl font-semibold min-h-[48px] transition-colors ${
-              direction === 'earn' ? 'bg-positive text-canvas' : 'bg-panel-raised text-ink-muted'
-            }`}
-          >
-            + Award
-          </button>
-          <button
-            type="button"
-            onClick={() => setDirection('subtract')}
-            className={`flex-1 py-3 rounded-xl font-semibold min-h-[48px] transition-colors ${
-              direction === 'subtract' ? 'bg-negative text-white' : 'bg-panel-raised text-ink-muted'
-            }`}
-          >
-            − Subtract
-          </button>
+        <div className="flex gap-2" role="group" aria-label="Give or take away">
+          <button type="button" className="hz-button flex-1" aria-pressed={!subtract} onClick={() => setDirection('earn')}>Give</button>
+          <button type="button" className="hz-button flex-1" aria-pressed={subtract} onClick={() => setDirection('subtract')}>Take away</button>
         </div>
 
         {/* Who */}
@@ -128,6 +96,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
                 <button
                   key={account.memberId}
                   type="button"
+                  aria-pressed={selectedKid === account.memberId}
                   onClick={() => setSelectedKid(account.memberId)}
                   className={`flex items-center gap-2 px-4 py-3 rounded-xl font-medium transition-all min-h-[48px] ${
                     selectedKid === account.memberId
@@ -136,7 +105,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
                   }`}
                 >
                   <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-canvas"
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-[#0b1522]"
                     style={{ backgroundColor: account.memberColor }}
                   >
                     {account.memberName[0]}
@@ -156,6 +125,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
               <button
                 key={p.reason}
                 type="button"
+                aria-pressed={selectedPreset?.reason === p.reason && !customReason}
                 onClick={() => {
                   if (selectedPreset?.reason === p.reason) {
                     setSelectedPreset(null);
@@ -171,13 +141,14 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
                     : 'bg-panel-raised text-ink-muted'
                 }`}
               >
-                {p.reason}{direction === 'earn' && p.amount > 0 ? ` · $${(p.amount / 100).toFixed(2)}` : ''}
+                {p.reason}{direction === 'earn' && p.amount > 0 ? ` · ${formatMoney(p.amount)}` : ''}
               </button>
             ))}
           </div>
           <input
             type="text"
-            placeholder={selectedPreset ? `Add detail (e.g. Magic Tree House #1)` : 'Or type a custom reason...'}
+            aria-label={selectedPreset ? 'Detail' : 'Reason'}
+            placeholder={selectedPreset ? 'Add a detail' : 'Or type a reason'}
             value={selectedPreset ? detail : customReason}
             onChange={(e) => {
               if (selectedPreset) {
@@ -186,7 +157,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
                 setCustomReason(e.target.value);
               }
             }}
-            className="w-full mt-2 bg-panel-raised text-ink rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
+            className="hz-input mt-2"
           />
           {selectedPreset && detail && (
             <p className="text-ink-muted text-xs mt-1">{selectedPreset.reason} — {detail}</p>
@@ -215,6 +186,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted font-bold text-lg">{display().currencySymbol}</span>
               <MoneyInput
+                aria-label="Amount"
                 placeholder="0.00"
                 value={customAmount}
                 onChange={(e) => {
@@ -239,14 +211,14 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="w-full bg-panel-raised text-ink rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
+            className="hz-input"
           />
         </div>
 
         {/* Photos */}
         {direction === 'earn' && (
           <div>
-            <label htmlFor="award-modal-photos-optional" className="block text-sm text-ink-muted mb-2">Photos (optional)</label>
+            <label htmlFor="award-modal-photos-optional" className="block text-sm text-ink-muted mb-2">Photos</label>
             <input id="award-modal-photos-optional"
               ref={fileRef}
               type="file"
@@ -290,24 +262,6 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
             </div>
           </div>
         )}
-
-        {error && <p className="text-negative text-sm">{error}</p>}
-
-        <button
-          type="button"
-          onClick={handleSubmit}
-          disabled={submitting || effectiveAmount <= 0 || !selectedKid || !effectiveReason}
-          className={`w-full font-bold py-4 rounded-xl text-lg min-h-[56px] active:scale-95 transition-transform disabled:opacity-50 ${
-            direction === 'subtract' ? 'bg-negative text-white' : 'bg-positive text-canvas'
-          }`}
-        >
-          {submitting
-            ? 'Processing...'
-            : effectiveAmount > 0
-              ? `${direction === 'subtract' ? '−' : '+'} $${(effectiveAmount / 100).toFixed(2)}`
-              : direction === 'subtract' ? 'Subtract' : 'Award'}
-        </button>
-      </div>
-    </Dialog>
+    </FormDialog>
   );
 }

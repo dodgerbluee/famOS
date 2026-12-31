@@ -9,6 +9,7 @@
     <link rel="manifest" href="/manifest.webmanifest?v=horizon-3" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#061019" />
+    <script src="/theme.js"></script>
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -16,9 +17,9 @@
   </head>
   <body>
     <div id="root">
-      <div style="min-height:100%;background:#090b10;color:#f4f7fb;display:flex;flex-direction:column;font-family:system-ui,sans-serif">
-        <div style="height:56px;border-bottom:1px solid #202734;background:#11151c"></div>
-        <div style="flex:1;background:radial-gradient(circle at 8% 0%,#171a36 0,transparent 45%)"></div>
+      <div style="min-height:100%;background:#090b10;background:light-dark(#eef2f8,#090b10);display:flex;flex-direction:column;font-family:system-ui,sans-serif">
+        <div style="height:56px;border-bottom:1px solid light-dark(#dae2ed,#202734);background:light-dark(#fff,#11151c)"></div>
+        <div style="flex:1"></div>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

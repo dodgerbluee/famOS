@@ -1,152 +1,88 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api, type Kiosk } from '../../api/client';
+import { invalidateQuery, useQuery } from '../../lib/query';
 import { formatDate, useTimezone } from '../../lib/timezone';
 import { toastError } from '../../lib/toast';
-import { CopyLink } from '../ui/CopyLink';
 import { PairingQr } from '../kiosk/PairingQr';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { CopyLink } from '../ui/CopyLink';
+import { Dialog } from '../ui/Dialog';
+import { FormDialog } from '../ui/FormDialog';
+import { Badge, Section, SettingRow } from '../ui/SettingRow';
+import { LoadError, LoadingRows } from '../ui/States';
 
-function pairingUrl(token: string) {
-  return `${window.location.origin}/kiosk/pair/${token}`;
-}
+const PATH = '/api/kiosks';
 
 function formatSeen(value: string | undefined, timezone: string) {
-  if (!value) return 'Never';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return 'Never';
-  const diff = Date.now() - d.getTime();
-  if (diff < 60_000) return 'Just now';
+  const seen = value ? new Date(value).getTime() : NaN;
+  if (Number.isNaN(seen)) return 'never';
+  const diff = Date.now() - seen;
+  if (diff < 60_000) return 'just now';
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
-  return formatDate(d, timezone, { month: 'short', day: 'numeric' });
+  return formatDate(new Date(seen), timezone, { month: 'short', day: 'numeric' });
 }
+
+interface Pairing { name: string; token: string }
 
 export function KiosksTab() {
   const timezone = useTimezone();
-  const [kiosks, setKiosks] = useState<Kiosk[]>([]);
-  const [name, setName] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState('');
-  const [activePairing, setActivePairing] = useState<{ name: string; token: string; expiresAt?: string } | null>(null);
+  const { data: kiosks, error, refetch } = useQuery<Kiosk[]>(PATH, () => api.get(PATH));
+  const [adding, setAdding] = useState(false);
+  const [pairing, setPairing] = useState<Pairing | null>(null);
+  const [asking, setAsking] = useState<{ what: 'sign-out' | 'remove'; kiosk: Kiosk } | null>(null);
+  const refresh = () => invalidateQuery(PATH);
 
-  const load = useCallback(() => {
-    api.get<Kiosk[]>('/api/kiosks').then(setKiosks).catch((error) => toastError(error, 'Could not load kiosks.'));
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setCreating(true);
-    try {
-      const created = await api.post<Kiosk>('/api/kiosks', { name: name.trim() });
-      setName('');
-      if (created.pairingToken) {
-        setActivePairing({ name: created.name, token: created.pairingToken, expiresAt: created.expiresAt });
-      }
-      load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create kiosk');
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const showQr = async (kiosk: Kiosk) => {
-    try {
-      const pairing = await api.post<{ pairingToken: string; expiresAt: string; name: string }>(`/api/kiosks/${kiosk.id}/pairing`, {});
-      setActivePairing({ name: pairing.name || kiosk.name, token: pairing.pairingToken, expiresAt: pairing.expiresAt });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create pairing');
-    }
-  };
-
-  const logout = async (id: string) => {
-    await api.post(`/api/kiosks/${id}/logout`, {}).catch((err) => toastError(err, 'Could not sign this kiosk out.'));
-    load();
-  };
-
-  const remove = async (id: string) => {
-    try {
-      await api.delete(`/api/kiosks/${id}`);
-    } catch (err) {
-      toastError(err, 'Could not remove this kiosk.');
-      return;
-    }
-    if (activePairing) setActivePairing(null);
-    load();
+  const pair = (kiosk: Kiosk) => {
+    api.post<{ pairingToken: string }>(`${PATH}/${kiosk.id}/pairing`, {})
+      .then(({ pairingToken }) => setPairing({ name: kiosk.name, token: pairingToken }))
+      .catch((err) => toastError(err, 'Could not make a pairing code.'));
   };
 
   return (
-    <div className="bg-panel rounded-2xl p-5 space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-ink">Kiosks</h2>
-        <p className="text-ink-muted text-sm mt-1">
-          Shared screens stay signed in across restarts. Scan the QR on the kiosk device, or open the pairing link there.
-        </p>
-      </div>
-
-      <form onSubmit={create} className="flex flex-col sm:flex-row gap-3">
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Kitchen tablet"
-          className="hz-input"
-          required
-        />
-        <button
-          type="submit"
-          disabled={creating || !name.trim()}
-          className="bg-brand-strong text-white px-4 py-3 rounded-xl font-medium min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
-        >
-          {creating ? 'Adding...' : 'Add Kiosk'}
-        </button>
-      </form>
-
-      {error && <p className="text-negative text-sm">{error}</p>}
-
-      {activePairing && (
-        <div className="bg-panel-raised rounded-xl p-5 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h3 className="text-ink font-semibold">Pair {activePairing.name}</h3>
-              <p className="text-ink-muted text-sm mt-1">Open this on the kiosk. The code expires in 15 minutes.</p>
-            </div>
-            <button onClick={() => setActivePairing(null)} className="text-ink-muted text-2xl leading-none min-w-[44px] min-h-[44px]">×</button>
-          </div>
-          <PairingQr value={pairingUrl(activePairing.token)} />
-          <CopyLink label="Pairing link" link={pairingUrl(activePairing.token)} />
-        </div>
-      )}
-
-      <div className="horizon-card-grid">
-        {kiosks.map((k) => (
-          <div key={k.id} className="min-w-0 rounded-xl border border-border-subtle bg-panel-raised p-3 space-y-2">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <p className="break-words text-ink font-medium">{k.name}</p>
-                <p className="text-ink-muted text-sm">
-                  {k.paired ? `Signed in · Last seen ${formatSeen(k.lastSeenAt, timezone)}` : 'Not signed in'}
-                </p>
-              </div>
-              <span className={`text-xs font-medium px-2 py-1 rounded-lg ${k.paired ? 'bg-positive/20 text-positive' : 'bg-panel-hover text-ink-muted'}`}>
-                {k.paired ? 'Active' : 'Waiting'}
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button onClick={() => showQr(k)} className="text-brand text-sm px-1 py-1 min-h-[40px]">Show QR</button>
-              {k.paired && (
-                <button onClick={() => logout(k.id)} className="text-ink-muted text-sm px-1 py-1 min-h-[40px]">Log out</button>
-              )}
-              <button onClick={() => remove(k.id)} className="text-negative text-sm px-1 py-1 min-h-[40px]">Remove</button>
-            </div>
-          </div>
+    <Section title="Kiosks" intro="Shared screens, which stay signed in across restarts." action={<button type="button" className="hz-button" onClick={() => setAdding(true)}>Add kiosk</button>}>
+      {error && <LoadError what="kiosks" onRetry={refetch} shown={Boolean(kiosks)} />}
+      {!kiosks && !error && <LoadingRows label="Loading kiosks" />}
+      {kiosks?.length === 0 && <p className="py-3 text-ink-muted">No kiosks yet. Add one, then open its pairing link on the tablet.</p>}
+      <div className="hz-rows">
+        {kiosks?.map((kiosk) => (
+          <SettingRow key={kiosk.id} title={kiosk.name} badge={<Badge status={kiosk.paired ? 'on' : 'off'}>{kiosk.paired ? 'Signed in' : 'Waiting'}</Badge>} about={kiosk.paired ? `Last seen ${formatSeen(kiosk.lastSeenAt, timezone)}` : 'Open its pairing link on the screen.'}>
+            <button type="button" className="hz-button" aria-label={`Pair ${kiosk.name}`} onClick={() => pair(kiosk)}>Pair</button>
+            {kiosk.paired && <button type="button" className="hz-button" aria-label={`Sign out ${kiosk.name}`} onClick={() => setAsking({ what: 'sign-out', kiosk })}>Sign out</button>}
+            <button type="button" className="hz-button hz-button--ghost text-negative" aria-label={`Remove ${kiosk.name}`} onClick={() => setAsking({ what: 'remove', kiosk })}>Remove</button>
+          </SettingRow>
         ))}
-        {kiosks.length === 0 && (
-          <p className="text-ink-muted text-center py-4">No kiosks yet. Add one, then scan the QR from the tablet.</p>
-        )}
       </div>
-    </div>
+      {adding && <AddDialog onAdded={setPairing} onClose={() => { setAdding(false); refresh(); }} />}
+      {pairing && <PairingDialog {...pairing} onClose={() => { setPairing(null); refresh(); }} />}
+      {asking?.what === 'sign-out' && <ConfirmDialog title={`Sign out ${asking.kiosk.name}?`} message="It shows a pairing code until someone pairs it again." action="Sign out" danger onConfirm={async () => { await api.post(`${PATH}/${asking.kiosk.id}/logout`, {}); refresh(); }} onClose={() => setAsking(null)} />}
+      {asking?.what === 'remove' && <ConfirmDialog title={`Remove ${asking.kiosk.name}?`} message="The screen is signed out right away. To use it again, add it as a new kiosk." action={`Remove ${asking.kiosk.name}`} danger onConfirm={async () => { await api.delete(`${PATH}/${asking.kiosk.id}`); refresh(); }} onClose={() => setAsking(null)} />}
+    </Section>
+  );
+}
+
+function AddDialog({ onAdded, onClose }: { onAdded: (pairing: Pairing) => void; onClose: () => void }) {
+  const [name, setName] = useState('');
+  const save = async () => {
+    const kiosk = await api.post<Kiosk>(PATH, { name: name.trim() });
+    if (kiosk.pairingToken) onAdded({ name: kiosk.name, token: kiosk.pairingToken });
+  };
+  return (
+    <FormDialog size="small" title="Add a kiosk" action="Add kiosk" save={save} canSave={Boolean(name.trim())} onClose={onClose}>
+      <label className="hz-field">Name<input className="hz-input" required placeholder="Kitchen tablet" value={name} onChange={(event) => setName(event.target.value)} /></label>
+    </FormDialog>
+  );
+}
+
+function PairingDialog({ name, token, onClose }: Pairing & { onClose: () => void }) {
+  const link = `${window.location.origin}/kiosk/pair/${token}`;
+  return (
+    <Dialog title={`Pair ${name}`} description="Open this on the kiosk. The code expires in 15 minutes." onClose={onClose}>
+      <div className="space-y-4">
+        <PairingQr value={link} />
+        <CopyLink label="Pairing link" link={link} />
+      </div>
+      <div className="hz-dialog-actions"><button type="button" className="hz-button hz-button--primary" onClick={onClose}>Done</button></div>
+    </Dialog>
   );
 }

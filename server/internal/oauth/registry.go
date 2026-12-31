@@ -1,14 +1,15 @@
 package oauth
 
 import (
+	"context"
 	"fmt"
-	"log"
 	"net/url"
 	"strings"
 	"sync"
 
 	"github.com/sandershome/server/internal/config"
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 )
 
 var supportedTypes = map[string]bool{
@@ -44,7 +45,7 @@ func (r *Registry) Load() {
 	r.loadFromDB()
 	r.loadFromEnv()
 	if len(r.providers) == 0 {
-		log.Println("No OAuth providers configured")
+		logs.Infof("No OAuth providers configured")
 	}
 }
 
@@ -89,7 +90,7 @@ func (r *Registry) loadFromDB() {
 		SELECT name, display_name, provider_type, client_id, client_secret, issuer_url, scopes, auto_register
 		FROM oauth_providers WHERE enabled = 1`)
 	if err != nil {
-		log.Printf("Could not load OAuth providers from DB, falling back to env: %v", err)
+		logs.Warnf("Could not load OAuth providers from DB, falling back to env: %v", err)
 		return
 	}
 	defer rows.Close()
@@ -97,16 +98,16 @@ func (r *Registry) loadFromDB() {
 	for rows.Next() {
 		var name, displayName, providerType, clientID, clientSecret, issuerURL, scopes string
 		var autoRegister bool
-		if err := rows.Scan(&name, &displayName, &providerType, &clientID, &clientSecret, &issuerURL, &scopes, &autoRegister); err != nil {
+		if err := rows.Scan(&name, &displayName, &providerType, &clientID, r.db.Secret(&clientSecret), &issuerURL, &scopes, &autoRegister); err != nil {
 			continue
 		}
 		p, err := providerFromFields(name, displayName, providerType, clientID, clientSecret, issuerURL, scopes, autoRegister)
 		if err != nil {
-			log.Printf("OAuth provider '%s': %v, skipping", name, err)
+			logs.Warnf("OAuth provider '%s': %v, skipping", name, err)
 			continue
 		}
 		r.providers[p.Name()] = p
-		log.Printf("Registered OAuth provider: %s (%s)", p.Name(), p.DisplayName())
+		logs.Infof("Registered OAuth provider: %s (%s)", p.Name(), p.DisplayName())
 	}
 }
 
@@ -132,11 +133,11 @@ func (r *Registry) loadFromEnv() {
 		r.cfg.OAuthAutoRegister,
 	)
 	if err != nil {
-		log.Printf("env-var OAuth: %v", err)
+		logs.Warnf("env-var OAuth: %v", err)
 		return
 	}
 	r.providers[p.Name()] = p
-	log.Printf("Registered OAuth provider from env: %s (%s)", p.Name(), p.DisplayName())
+	logs.Infof("Registered OAuth provider from env: %s (%s)", p.Name(), p.DisplayName())
 }
 
 func providerFromFields(name, displayName, providerType, clientID, clientSecret, issuerURL, scopes string, autoRegister bool) (*Provider, error) {
@@ -181,4 +182,10 @@ func splitScopes(raw string) []string {
 
 func SupportedType(providerType string) bool {
 	return supportedTypes[strings.ToLower(strings.TrimSpace(providerType))]
+}
+
+// Check asks an issuer for its description, as the first sign-in would.
+func (r *Registry) Check(ctx context.Context, issuerURL string) error {
+	_, err := NewProvider(ProviderConfig{IssuerURL: issuerURL}).getOIDC(ctx)
+	return err
 }

@@ -60,7 +60,7 @@ export function ApproveKiosk() {
         {done ? (
           <div className="space-y-4 text-center">
             <p className="text-positive font-medium">{name} is approved. The kiosk should open the dashboard shortly.</p>
-            <Link to="/settings?section=kiosks" className="text-brand underline">Manage kiosks in Settings</Link>
+            <Link to="/settings/kiosks" className="text-brand underline">Manage kiosks in Settings</Link>
           </div>
         ) : (
           <form onSubmit={approve} className="space-y-4">

@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const port = 8123;
+// Another run on the same computer can take its own port.
+const port = Number(process.env.BROWSER_TEST_PORT) || 8123;
 const folder = './node_modules/.tmp/browser';
 
 // Runs the real server with an empty database and the built pages. No outside
@@ -16,7 +17,7 @@ export default defineConfig({
   // iPhones use Safari's engine. It gets the pages a phone is used for, after the
   // full run in Chromium has set up the family.
   projects: [
-    { name: 'chromium', testMatch: 'app.spec.ts' },
+    { name: 'chromium', testMatch: ['app.spec.ts', 'settings.spec.ts'] },
     { name: 'iphone', testMatch: 'iphone.spec.ts', dependencies: ['chromium'], use: { ...devices['iPhone 14'], serviceWorkers: 'block', timezoneId: 'America/Chicago' } },
   ],
   webServer: {

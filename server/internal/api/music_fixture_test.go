@@ -315,7 +315,7 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 	case "music/artists/library_items":
 		return musicFavoriteFilter([]map[string]any{
 			// A fragment is stripped; credentials are dropped outright.
-			{"uri": "library://artist/7", "name": "The Sanders Choir", "favorite": true,
+			{"uri": "library://artist/7", "name": "The Rivera Choir", "favorite": true,
 				"image": "https://art.example.test/artist/7.jpg?size=large#v2"},
 			{"uri": "library://artist/8", "name": "Secret Streams", "favorite": false,
 				"image": "https://token:hunter2@art.example.test/artist/8.jpg"},

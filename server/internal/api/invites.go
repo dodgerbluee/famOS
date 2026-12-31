@@ -18,10 +18,11 @@ type InviteHandler struct {
 	db      *db.DB
 	cfg     *config.Config
 	vikunja *service.VikunjaService
+	logins  *signInLimiter
 }
 
-func NewInviteHandler(database *db.DB, cfg *config.Config, vikunja *service.VikunjaService) *InviteHandler {
-	return &InviteHandler{db: database, cfg: cfg, vikunja: vikunja}
+func NewInviteHandler(database *db.DB, cfg *config.Config, vikunja *service.VikunjaService, logins *signInLimiter) *InviteHandler {
+	return &InviteHandler{db: database, cfg: cfg, vikunja: vikunja, logins: logins}
 }
 
 func (h *InviteHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -33,6 +34,8 @@ func (h *InviteHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		Role string `json:"role"`
+		// CurrentPassword is that of whoever sends it, for an invite that makes an admin.
+		CurrentPassword string `json:"currentPassword"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
@@ -46,6 +49,9 @@ func (h *InviteHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "only an admin can invite an admin")
 		return
 	}
+	if req.Role == "admin" && !confirmsThemselves(w, r, h.db, h.logins, req.CurrentPassword) {
+		return
+	}
 
 	tokenBytes := make([]byte, 32)
 	rand.Read(tokenBytes)
@@ -56,7 +62,7 @@ func (h *InviteHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	_, err := h.db.Exec(
 		`INSERT INTO invite_links (id, token, family_id, role, created_by, expires_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		id, token, user.FamilyID, req.Role, user.MemberID, expiresAt,
+		id, storedInvite(token, req.Role), user.FamilyID, req.Role, user.MemberID, expiresAt,
 	)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -71,6 +77,15 @@ func (h *InviteHandler) Create(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// storedInvite is what the database keeps of a token. One that makes an admin cannot be
+// read again, not even from the database.
+func storedInvite(token, role string) string {
+	if role == "admin" {
+		return db.HashInvite(token)
+	}
+	return token
+}
+
 func (h *InviteHandler) List(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
 	if user == nil {
@@ -79,7 +94,7 @@ func (h *InviteHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := h.db.Query(
-		`SELECT i.id, i.token, i.role, i.expires_at, i.created_at, m.name as created_by_name
+		`SELECT i.id, CASE i.role WHEN 'admin' THEN '' ELSE i.token END, i.role, i.expires_at, i.created_at, m.name as created_by_name
 		FROM invite_links i
 		JOIN family_members m ON m.id = i.created_by
 		WHERE i.family_id = ? AND i.used_at IS NULL AND i.expires_at > ? AND (i.role != 'admin' OR ? = 'admin')
@@ -94,7 +109,7 @@ func (h *InviteHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	type invite struct {
 		ID            string `json:"id"`
-		Token         string `json:"token"`
+		Token         string `json:"token,omitempty"` // Not for an admin: that link is shown once.
 		Role          string `json:"role"`
 		ExpiresAt     string `json:"expiresAt"`
 		CreatedAt     string `json:"createdAt"`
@@ -138,11 +153,11 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 		Color    string `json:"color"`
 	}
-	if err := readJSON(r, &req); err != nil {
+	if err := readSmallJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
-	if err := firstError(cleanTitle(&req.Name, "your name"), cleanTitle(&req.Username, "a username"), checkColor(&req.Color)); err != nil {
+	if err := firstError(cleanTitle(&req.Name, "your name"), checkUsername(&req.Username), checkColor(&req.Color)); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -150,13 +165,15 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 		req.Color = "#89b4fa"
 	}
 
-	var inviteID, role, familyID string
+	var inviteID, role, familyID, inviter, inviterRole string
 	var expiresAt time.Time
 	err := h.db.QueryRow(
-		`SELECT id, role, family_id, expires_at FROM invite_links WHERE token = ? AND used_at IS NULL`,
-		req.Token,
-	).Scan(&inviteID, &role, &familyID, &expiresAt)
-	if err != nil {
+		`SELECT i.id, i.role, i.family_id, i.expires_at, m.id, m.role FROM invite_links i JOIN family_members m ON m.id = i.created_by
+			WHERE i.token = CASE i.role WHEN 'admin' THEN ? ELSE ? END AND i.used_at IS NULL`,
+		db.HashInvite(req.Token), req.Token,
+	).Scan(&inviteID, &role, &familyID, &expiresAt, &inviter, &inviterRole)
+	// Whoever sent it must still be allowed to.
+	if err != nil || !auth.MemberMay(h.db, inviter, inviterRole, "invites.manage") {
 		writeError(w, http.StatusNotFound, "invite not found or already used")
 		return
 	}
@@ -176,7 +193,7 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 	}
 	passwordHash, err := auth.HashPassword(req.Password)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to hash password")
+		writeHashError(w, err)
 		return
 	}
 
@@ -189,8 +206,11 @@ func (h *InviteHandler) Accept(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
-	// Claiming the invite first means two people cannot use it at once.
-	claimed, err := tx.Exec(`UPDATE invite_links SET used_at = ? WHERE id = ? AND used_by IS NULL AND used_at IS NULL`, time.Now(), inviteID)
+	// Claiming the invite first means two people cannot use it at once. Whoever sent
+	// it may have been turned off or demoted a moment ago.
+	claimed, err := tx.Exec(`UPDATE invite_links SET used_at = ? WHERE id = ? AND used_by IS NULL AND used_at IS NULL
+		AND EXISTS (SELECT 1 FROM family_members m WHERE m.id = invite_links.created_by AND NOT m.disabled
+			AND (m.role = 'admin' OR invite_links.role != 'admin'))`, time.Now(), inviteID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not accept the invite")
 		return

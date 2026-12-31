@@ -11,7 +11,7 @@
   .dashboard-eyebrow, .horizon-dock-link[aria-current='page'] { color: #ffdc99; }
 }
 
-.app-canvas[data-calendar="true"] {
+html:not([data-theme='light']) .app-canvas[data-calendar="true"] {
   --horizon-sky: #0a1525;
   --horizon-mid: #081320;
   --color-panel: #0b1725;
@@ -26,8 +26,8 @@
 }
 
 .horizon-topbar {
-  border-bottom: 1px solid rgb(183 212 249 / 0.14);
-  background: rgb(8 18 34 / 0.45);
+  border-bottom: 1px solid rgb(var(--hair) / 0.14);
+  background: var(--bar);
 }
 
 .horizon-page h1,
@@ -81,32 +81,6 @@
 }
 
 .horizon-homelab-status { grid-column: 1; margin-inline-start: var(--page-gutter); }
-.horizon-version {
-  display: flex;
-  width: fit-content;
-  align-items: center;
-  margin-inline-start: auto;
-  padding: 0.15rem;
-  border: 1px solid rgb(173 194 242 / 0.18);
-  border-radius: 0.7rem;
-  background: linear-gradient(145deg, #1b2a40, #101b2a);
-  box-shadow: inset 0 1px rgb(255 255 255 / 0.05), 0 4px 14px rgb(0 0 0 / 0.25);
-  white-space: nowrap;
-}
-.horizon-version a { display: flex; align-items: center; border-radius: 0.48rem; }
-.horizon-version a:is(:hover, :focus-visible) { color: var(--color-brand-soft); background: rgb(173 194 242 / 0.1); }
-.horizon-build-link { gap: 0.28rem; padding: 0.1rem 0.25rem; }
-.horizon-build-link img { width: 1.2rem; height: 1.2rem; }
-.horizon-build-name { font-size: max(0.72rem, var(--smallest-text)); font-weight: 680; }
-.horizon-build-link code { color: var(--color-brand-soft); font-size: max(0.62rem, var(--smallest-text)); }
-.horizon-repo-link {
-  justify-content: center;
-  width: 1.6rem;
-  height: 1.55rem;
-  box-shadow: -1px 0 rgb(173 194 242 / 0.16);
-  color: var(--color-ink-muted);
-}
-
 @media (min-width: 82rem) {
   .horizon-bottom { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .horizon-bottom .horizon-dock { grid-area: 1 / 2; max-width: 100%; margin-bottom: 0; }
@@ -120,10 +94,10 @@
   max-width: calc(100% - 1rem);
   margin: 0.4rem 0 calc(0.65rem + env(safe-area-inset-bottom));
   padding: 0.35rem;
-  border: 1px solid rgb(216 232 255 / 0.24);
+  border: 1px solid rgb(var(--hair) / 0.3);
   border-radius: 1.5rem;
-  background: linear-gradient(160deg, rgb(144 181 231 / 0.19), rgb(17 32 54 / 0.88));
-  box-shadow: inset 0 1px rgb(255 255 255 / 0.08), 0 0.85rem 2.5rem rgb(0 0 0 / 0.4);
+  background: var(--dock);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.08), 0 0.85rem 2.5rem var(--shade);
   backdrop-filter: blur(28px);
   overflow-x: auto;
   scrollbar-width: thin;
@@ -161,7 +135,7 @@
 }
 
 .horizon-dock-link:hover {
-  background-color: rgb(206 224 255 / 0.09);
+  background-color: rgb(var(--wash) / 0.09);
   color: var(--color-ink);
 }
 

@@ -453,9 +453,9 @@ export function SmartMarkers({
         <Dialog
           className="smart-picker marker-settings"
           title={selected ? 'Edit icon' : 'Place icon'}
-          onClose={() => {
-            if (!busy) close();
-          }}
+          keepsTyping
+          busy={busy}
+          onClose={close}
         >
           <fieldset disabled={busy}>
             <div className="marker-types">
@@ -535,7 +535,7 @@ export function SmartMarkers({
               {!!selected && (
                 <button
                   onClick={async () => {
-                    if (await askConfirm('Remove this icon?', 'Remove')) void save(true);
+                    if (await askConfirm(`Remove ${draft.label || markerKinds[draft.kind]}?`, 'Remove', { message: 'The icon goes away. The devices it was linked to stay.' })) void save(true);
                   }}
                 >
                   Remove

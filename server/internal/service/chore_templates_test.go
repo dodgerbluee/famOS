@@ -72,7 +72,7 @@ func setupTemplateTest(t *testing.T) (*ChoreTemplateService, *mockVikunjaClient,
 		t.Fatal(err)
 	}
 
-	database.Exec(`INSERT INTO families (id, name) VALUES ('fam1', 'Sanders')`)
+	database.Exec(`INSERT INTO families (id, name) VALUES ('fam1', 'Rivera')`)
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, vikunja_project_id) VALUES ('kid1', 'Ivy', 'kid', '#ff0000', 'fam1', 100)`)
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, vikunja_project_id) VALUES ('kid2', 'Finn', 'kid', '#00ff00', 'fam1', 200)`)
 	database.Exec(`INSERT INTO sanders_cash_accounts (id, member_id, balance) VALUES ('acc1', 'kid1', 0)`)

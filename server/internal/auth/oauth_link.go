@@ -19,6 +19,7 @@ type OAuthLinkClaims struct {
 	OAuthUsername  string `json:"oauthUsername"`
 	TargetMemberID string `json:"targetMemberId"`
 	TargetUsername string `json:"targetUsername"`
+	AccessChanges  int64  `json:"accessChanges"`
 	Exp            int64  `json:"exp"`
 }
 
