@@ -284,3 +284,69 @@ test('a sign-in provider can be tested before it is saved', async ({ browser, re
   await expect(dialog.getByText(/did not answer|refused|could not/i)).toBeVisible();
   expect((await (await request.get('/api/admin/oauth-providers')).json() ?? []).length).toBe(0);
 });
+
+test('an answer that comes in while a page is being drawn is shown', async ({ browser, request }) => {
+  await adminApi(request);
+  const family = await (await request.get('/api/family')).json();
+  const { cookies } = await (await pageFor(browser, 'alex')).context().storageState();
+  // The account menu asks first, and its answer can land in the middle of the page's
+  // first draw. That was missed about once in twenty times, with nothing in the cache.
+  for (let wait = 0; wait < 40; wait++) {
+    const context = await browser.newContext();
+    await context.addCookies(cookies);
+    const page = await context.newPage();
+    await page.route('**/api/family', async (route) => {
+      await new Promise((done) => setTimeout(done, wait % 10));
+      await route.fulfill({ json: family });
+    });
+    await page.goto('/settings/people');
+    await expect(page.getByRole('button', { name: 'Edit Alex' })).toBeVisible();
+    await context.close();
+  }
+});
+
+test('an old answer that comes in late does not replace newer news', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await kid(request, 'Robin');
+  const page = await pageFor(browser, 'alex');
+  // Holds back one answer until the test has changed what it says.
+  const late = async (path: string) => {
+    let letGo = () => {};
+    const held = new Promise<void>((done) => { letGo = done; });
+    let caught = () => {};
+    const asked = new Promise<void>((done) => { caught = done; });
+    let first = true;
+    await page.route(`**${path}`, async (route) => {
+      const answer = await request.get(path);
+      if (first) {
+        first = false;
+        caught();
+        await held;
+      }
+      await route.fulfill({ response: answer });
+    });
+    return { asked, letGo };
+  };
+  const cents = async () => ((await (await request.get('/api/sanders-cash/accounts')).json()) as { memberId: string; balance: number }[]).find((account) => account.memberId === id)!.balance;
+  const dashboard = await late('/api/dashboard');
+  const socket = page.waitForEvent('websocket');
+  await page.goto('/', { waitUntil: 'commit' });
+  await dashboard.asked;
+  const told = (await socket).waitForEvent('framereceived', { predicate: ({ payload }) => String(payload).includes('sanders_cash_accounts') });
+  await expect.poll(() => page.evaluate(() => document.readyState)).toBe('complete');
+  expect((await request.post(`/api/sanders-cash/quick-award/${id}`, { data: { amount: 125, reason: 'Helping' } })).ok()).toBeTruthy();
+  await told;
+  dashboard.letGo();
+  await expect(page.locator('.fixed-horizon-cash')).toContainText(((await cents()) / 100).toFixed(2));
+
+  const clock = page.locator('.briefing-time');
+  const config = await late('/api/config');
+  await request.put('/api/settings', { data: { display_clock: '24' } });
+  await config.asked;
+  await request.put('/api/settings', { data: { display_clock: '' } });
+  await page.waitForTimeout(500);
+  config.letGo();
+  await page.waitForTimeout(500);
+  await expect(clock).toHaveText(/[AP]M/);
+  await page.unrouteAll({ behavior: 'wait' });
+});

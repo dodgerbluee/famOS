@@ -91,6 +91,9 @@ function QuerySync() {
     useCallback((msg: { type: string; payload: unknown }) => {
       if (msg.type === 'sanders_cash_accounts') {
         setQueryData('/api/sanders-cash/accounts', msg.payload as AccountWithMember[]);
+        // An older answer that is still on its way would put the old balance back.
+        invalidateQueriesWithPrefix('/api/sanders-cash/accounts');
+        invalidateQueriesWithPrefix('/api/dashboard');
       }
       if (msg.type === 'calendar_synced') {
         invalidateQueriesWithPrefix('/api/calendar/events');

@@ -22,10 +22,13 @@ export function TimezoneProvider({ children, sessionKey }: { children: ReactNode
   useEffect(() => {
     if (!sessionKey) return;
     let current = true;
+    let asked = 0;
     const load = () => {
+      const mine = ++asked;
       api.get<{ timezone: string } & Display>('/api/config')
         .then((config) => {
-          if (!current) return;
+          // Two changes in a row can be answered the other way round.
+          if (!current || mine !== asked) return;
           if (config.timezone) setTimezone(config.timezone);
           if (setDisplay(config)) setRevision((value) => value + 1);
         })
