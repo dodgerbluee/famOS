@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -50,7 +51,41 @@ func New(path string) (*DB, error) {
 	return &DB{sqlDB, path, key}, nil
 }
 
+// open waits while a first start replaces the file. Whoever opened the old one then
+// would write to a file that is gone, and use the log of the new one with it.
 func open(path string) (*sql.DB, error) {
+	if path != ":memory:" {
+		// Without the lock the file is not replaced either: see replaceFile.
+		if unlock, err := lockFolder(path, syscall.LOCK_SH); err == nil {
+			defer unlock()
+		}
+	}
+	return connect(path)
+}
+
+// lockFolder is held on the folder of the database, so it needs no file of its own, and
+// it ends with the process that has it.
+func lockFolder(path string, how int) (unlock func(), err error) {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	folder, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	for {
+		if err = syscall.Flock(int(folder.Fd()), how); err != syscall.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		folder.Close()
+		return nil, err
+	}
+	return func() { folder.Close() }, nil
+}
+
+func connect(path string) (*sql.DB, error) {
 	sqlDB, err := sql.Open("sqlite", sqliteDSN(path))
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
