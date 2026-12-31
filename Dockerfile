@@ -25,7 +25,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
 # --- Stage 3: Runtime ---
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata su-exec \
-    && adduser -D -H -u 10001 app && mkdir /data && chown app:app /data
+    && adduser -D -H -u 10001 app && mkdir /data
 WORKDIR /app
 COPY --from=backend /app/server/sandershome .
 COPY --from=frontend /app/web/dist ./web/dist

@@ -22,11 +22,13 @@ const usage = `usage: sandershome [command]
 // runCommand handles the commands, which are safe while the server is running.
 func runCommand(cfg *config.Config, args []string) error {
 	var work func(*db.DB) error
+	copyTo := ""
 	switch {
 	case args[0] == "backup" && len(args) <= 2:
 		path := filepath.Join(filepath.Dir(cfg.DatabasePath), "backups", time.Now().Format("sandershome-20060102-150405.db"))
 		if len(args) == 2 {
 			path = args[1]
+			copyTo = path
 		}
 		work = func(database *db.DB) error {
 			if err := database.Backup(path); err != nil {
@@ -44,7 +46,11 @@ func runCommand(cfg *config.Config, args []string) error {
 	if _, err := os.Stat(cfg.DatabasePath); err != nil {
 		return fmt.Errorf("there is no database yet: %w", err)
 	}
-	if err := becomeOwner(filepath.Dir(cfg.DatabasePath)); err != nil {
+	folder := filepath.Dir(cfg.DatabasePath)
+	if copyTo != "" && !ownerCanWrite(folder, filepath.Dir(copyTo)) {
+		// Only root may write there, such as another folder mounted for copies.
+		defer returnToOwner(folder, cfg.DatabasePath)
+	} else if err := becomeOwner(folder); err != nil {
 		return err
 	}
 	database, err := db.New(cfg.DatabasePath)
@@ -66,13 +72,54 @@ func becomeOwner(folder string) error {
 	if os.Geteuid() != 0 || !ok || owner.Uid == 0 {
 		return nil
 	}
-	if err := syscall.Setgroups([]int{int(owner.Gid)}); err != nil {
+	if err := syscall.Setgroups([]int{int(owner.Gid)}); errors.Is(err, syscall.EPERM) {
+		return nil // This container may not change user, so the server did not either.
+	} else if err != nil {
 		return err
 	}
 	if err := syscall.Setgid(int(owner.Gid)); err != nil {
 		return err
 	}
 	return syscall.Setuid(int(owner.Uid))
+}
+
+// ownerCanWrite says whether whoever owns the data folder may add files to another one.
+func ownerCanWrite(data, folder string) bool {
+	owner, ownerErr := os.Stat(data)
+	target, targetErr := os.Stat(folder)
+	if ownerErr != nil || targetErr != nil {
+		return true // Making the folder, or saying what is wrong, is up to the copy.
+	}
+	from, ok := owner.Sys().(*syscall.Stat_t)
+	to, alsoOK := target.Sys().(*syscall.Stat_t)
+	if !ok || !alsoOK || os.Geteuid() != 0 {
+		return true
+	}
+	return mayWrite(from, to, target.Mode().Perm())
+}
+
+func mayWrite(user, folder *syscall.Stat_t, mode os.FileMode) bool {
+	switch {
+	case user.Uid == folder.Uid:
+		return mode&0o200 != 0
+	case user.Gid == folder.Gid:
+		return mode&0o020 != 0
+	default:
+		return mode&0o002 != 0
+	}
+}
+
+// returnToOwner hands over what opening the database as root may have added.
+func returnToOwner(folder, database string) {
+	info, err := os.Stat(folder)
+	if err != nil {
+		return
+	}
+	if owner, ok := info.Sys().(*syscall.Stat_t); ok {
+		for _, path := range []string{database, database + "-wal", database + "-shm", filepath.Join(folder, "encryption-key")} {
+			_ = os.Lchown(path, int(owner.Uid), int(owner.Gid))
+		}
+	}
 }
 
 func resetPassword(database *db.DB, username string) error {

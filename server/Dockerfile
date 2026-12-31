@@ -8,7 +8,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/sandershome/s
 
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata su-exec \
-    && adduser -D -H -u 10001 app && mkdir /data && chown app:app /data
+    && adduser -D -H -u 10001 app && mkdir /data
 WORKDIR /app
 COPY --from=builder /app/sandershome .
 COPY docker-entrypoint.sh /usr/local/bin/
