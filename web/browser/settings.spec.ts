@@ -128,6 +128,10 @@ test('a failed save keeps the form and says why', async ({ browser, request }) =
   const dialog = page.getByRole('dialog', { name: 'Change password' });
   await dialog.getByLabel('Current password').fill('not this one');
   await dialog.getByLabel('New password').fill('another-long-one');
+  await dialog.getByLabel('Confirm password').fill('another-long-two');
+  await dialog.getByRole('button', { name: 'Change password' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(/not the same/);
+  await dialog.getByLabel('Confirm password').fill('another-long-one');
   await dialog.getByRole('button', { name: 'Change password' }).click();
   await expect(dialog.getByRole('alert')).toHaveText(/not your current password/);
   await expect(dialog.getByLabel('New password')).toHaveValue('another-long-one');
@@ -144,6 +148,7 @@ test('a new password signs the other devices out, and this one stays', async ({ 
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Current password').fill(PASSWORD);
   await dialog.getByLabel('New password').fill('correct-horse-2');
+  await dialog.getByLabel('Confirm password').fill('correct-horse-2');
   await dialog.getByRole('button', { name: 'Change password' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('You are not signed in anywhere else.')).toBeVisible();
