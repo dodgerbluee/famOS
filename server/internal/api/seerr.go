@@ -2,9 +2,9 @@ package api
 
 import (
 	"errors"
-	"log"
 	"net/http"
 
+	"github.com/sandershome/server/internal/logs"
 	"github.com/sandershome/server/internal/service"
 )
 
@@ -23,7 +23,7 @@ func (h *SeerrHandler) GetRequests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		log.Printf("media requests: %v", err)
+		logs.Warnf("media requests: %v", err)
 		writeError(w, http.StatusServiceUnavailable, "the media request service is not answering")
 		return
 	}

@@ -48,7 +48,7 @@ func TestSanitizeUsername(t *testing.T) {
 
 func TestConsumeStateOnce(t *testing.T) {
 	database := testDB(t)
-	if err := CreateState(database, "s1", "ver", "nonce", "http://localhost/cb", "authentik"); err != nil {
+	if err := CreateState(database, "s1", "ver", "nonce", "http://localhost/cb", "authentik", ""); err != nil {
 		t.Fatal(err)
 	}
 	first, err := ConsumeState(database, "s1")

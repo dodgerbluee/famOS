@@ -15,13 +15,15 @@ type StoredState struct {
 	Nonce        string
 	RedirectURI  string
 	ProviderName string
+	// MemberID is who asked to connect this sign-in to their own account.
+	MemberID string
 }
 
-func CreateState(database *db.DB, state, codeVerifier, nonce, redirectURI, providerName string) error {
+func CreateState(database *db.DB, state, codeVerifier, nonce, redirectURI, providerName, memberID string) error {
 	_, err := database.Exec(
-		`INSERT INTO oauth_states (id, state, code_verifier, nonce, redirect_uri, provider_name)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		uuid.New().String(), state, codeVerifier, nonce, redirectURI, providerName,
+		`INSERT INTO oauth_states (id, state, code_verifier, nonce, redirect_uri, provider_name, member_id)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		uuid.New().String(), state, codeVerifier, nonce, redirectURI, providerName, memberID,
 	)
 	return err
 }
@@ -32,9 +34,9 @@ func ConsumeState(database *db.DB, state string) (*StoredState, error) {
 	err := database.QueryRow(
 		`DELETE FROM oauth_states
 		 WHERE state = ? AND created_at > ?
-		 RETURNING code_verifier, nonce, COALESCE(redirect_uri, ''), COALESCE(provider_name, '')`,
+		 RETURNING code_verifier, nonce, COALESCE(redirect_uri, ''), COALESCE(provider_name, ''), member_id`,
 		state, cutoff,
-	).Scan(&stored.CodeVerifier, &stored.Nonce, &stored.RedirectURI, &stored.ProviderName)
+	).Scan(&stored.CodeVerifier, &stored.Nonce, &stored.RedirectURI, &stored.ProviderName, &stored.MemberID)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

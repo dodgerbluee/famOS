@@ -2,7 +2,7 @@ package api
 
 import (
 	"bytes"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,7 +13,10 @@ import (
 
 func TestTheLogHasNoSecrets(t *testing.T) {
 	var out bytes.Buffer
-	logged := middleware.RequestLogger(pathLogger{&middleware.DefaultLogFormatter{Logger: log.New(&out, "", 0), NoColor: true}})
+	before := slog.Default()
+	defer slog.SetDefault(before)
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	logged := middleware.RequestLogger(requestLog{})
 	seen := ""
 	logged(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { seen = r.URL.Query().Get("secret") })).
 		ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/api/kiosks/pending/abc?secret=hush", nil))

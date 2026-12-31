@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"path"
@@ -16,6 +15,8 @@ import (
 	"github.com/emersion/go-ical"
 	"github.com/emersion/go-webdav/caldav"
 	"github.com/google/uuid"
+
+	"github.com/sandershome/server/internal/logs"
 )
 
 type CalDAVClient struct {
@@ -87,7 +88,7 @@ func (c *CalDAVClient) FetchCalDAV(ctx context.Context, endpoint, username, pass
 
 		objects, err := client.QueryCalendar(ctx, cp.path, query)
 		if err != nil {
-			log.Printf("query calendar %s: %v", cp.name, err)
+			logs.Warnf("query calendar %s: %v", cp.name, err)
 			queryErr = err
 			continue
 		}

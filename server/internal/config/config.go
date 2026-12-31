@@ -1,7 +1,6 @@
 package config
 
 import (
-	"log"
 	"net/netip"
 	"os"
 	"strconv"
@@ -9,6 +8,8 @@ import (
 	"time"
 
 	_ "time/tzdata" // the container images need not ship timezone data
+
+	"github.com/sandershome/server/internal/logs"
 )
 
 type Config struct {
@@ -131,7 +132,7 @@ func envBool(key string, fallback bool) bool {
 func envTimezone(key, fallback string) string {
 	value := envStr(key, fallback)
 	if _, err := time.LoadLocation(value); err != nil {
-		log.Printf("warning: %s=%q is not a known timezone, so times are shown in %s", key, value, fallback)
+		logs.Warnf("warning: %s=%q is not a known timezone, so times are shown in %s", key, value, fallback)
 		return fallback
 	}
 	return value
@@ -150,7 +151,7 @@ func envNetworks(key, fallback string) []netip.Prefix {
 		} else if network, err := netip.ParsePrefix(part); err == nil {
 			networks = append(networks, network)
 		} else {
-			log.Printf("%s: %q is not an address or a network, so it is ignored", key, part)
+			logs.Warnf("%s: %q is not an address or a network, so it is ignored", key, part)
 		}
 	}
 	return networks

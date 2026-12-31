@@ -43,7 +43,7 @@ func (h *AIProvidersHandler) List(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var p aiProviderRow
 		var active int
-		if err := rows.Scan(&p.ID, &p.Name, &p.URL, &p.APIKey, &p.Model, &p.Kind, &active); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.URL, h.db.Secret(&p.APIKey), &p.Model, &p.Kind, &active); err != nil {
 			continue
 		}
 		p.Active = active == 1
@@ -86,7 +86,7 @@ func (h *AIProvidersHandler) Create(w http.ResponseWriter, r *http.Request) {
 	id := uuid.NewString()
 	_, err := h.db.Exec(
 		`INSERT INTO ai_providers (id, name, url, api_key, kind) VALUES (?, ?, ?, ?, ?)`,
-		id, req.Name, req.URL, req.APIKey, req.Kind,
+		id, req.Name, req.URL, h.db.Seal(req.APIKey), req.Kind,
 	)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -122,7 +122,7 @@ func (h *AIProvidersHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	if req.URL != nil && (req.APIKey == nil || *req.APIKey == "••••••••") {
 		var address, key string
-		if err := tx.QueryRow(`SELECT url, COALESCE(api_key, '') FROM ai_providers WHERE id = ?`, id).Scan(&address, &key); err != nil {
+		if err := tx.QueryRow(`SELECT url, COALESCE(api_key, '') FROM ai_providers WHERE id = ?`, id).Scan(&address, h.db.Secret(&key)); err != nil {
 			writeError(w, http.StatusNotFound, "this AI provider no longer exists")
 			return
 		}
@@ -146,7 +146,7 @@ func (h *AIProvidersHandler) Update(w http.ResponseWriter, r *http.Request) {
 		tx.Exec(`UPDATE ai_providers SET url = ? WHERE id = ?`, *req.URL, id)
 	}
 	if req.APIKey != nil && *req.APIKey != "••••••••" {
-		tx.Exec(`UPDATE ai_providers SET api_key = ? WHERE id = ?`, *req.APIKey, id)
+		tx.Exec(`UPDATE ai_providers SET api_key = ? WHERE id = ?`, h.db.Seal(*req.APIKey), id)
 	}
 	if req.Model != nil {
 		tx.Exec(`UPDATE ai_providers SET model = ? WHERE id = ?`, *req.Model, id)
@@ -220,7 +220,7 @@ func (h *AIProvidersHandler) TestConnection(w http.ResponseWriter, r *http.Reque
 func (h *AIProvidersHandler) ListModels(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var url, apiKey, kind string
-	err := h.db.QueryRow(`SELECT url, api_key, COALESCE(kind, 'ollama') FROM ai_providers WHERE id = ?`, id).Scan(&url, &apiKey, &kind)
+	err := h.db.QueryRow(`SELECT url, api_key, COALESCE(kind, 'ollama') FROM ai_providers WHERE id = ?`, id).Scan(&url, h.db.Secret(&apiKey), &kind)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "provider not found")
 		return

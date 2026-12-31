@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -12,6 +11,7 @@ import (
 	"github.com/sandershome/server/internal/config"
 	"github.com/sandershome/server/internal/db"
 	"github.com/sandershome/server/internal/frigate"
+	"github.com/sandershome/server/internal/logs"
 	"github.com/sandershome/server/internal/service"
 )
 
@@ -56,7 +56,7 @@ func (a *app) start() {
 		return
 	}
 	if a.stop != nil {
-		log.Printf("the timezone is now %s", timezone)
+		logs.Infof("the timezone is now %s", timezone)
 		a.stop()
 	}
 	cfg := *a.cfg
@@ -100,7 +100,7 @@ func (a *app) connectAlerts() {
 		if !shouldBroadcastMotionAlert(a.db, alert) {
 			return
 		}
-		log.Printf("motion alert: %s detected on %s", alert.Label, alert.Camera)
+		logs.Infof("motion alert: %s detected on %s", alert.Label, alert.Camera)
 		a.hub.Broadcast("motion_alert", alert)
 	})
 	a.alerts.Start()

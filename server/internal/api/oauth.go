@@ -3,7 +3,6 @@ package api
 import (
 	"crypto/subtle"
 	"errors"
-	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/config"
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 	"github.com/sandershome/server/internal/oauth"
 	"github.com/sandershome/server/internal/service"
 )
@@ -82,16 +82,33 @@ func (h *OAuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// "connect" adds this way to sign in to the account that is open. It is a plain
+	// link, so the callback checks that the same person is still signed in.
+	memberID := ""
+	if r.URL.Query().Has("connect") {
+		// Another site could otherwise start this and connect a sign-in of its own.
+		if r.Header.Get("Sec-Fetch-Site") != "same-origin" && !strings.HasPrefix(r.Referer(), publicOrigin(r)+"/") {
+			writeError(w, http.StatusForbidden, "start this from Settings")
+			return
+		}
+		user := h.signedIn(r)
+		if user == nil || !auth.HasPermission(user, "settings.view") {
+			writeError(w, http.StatusUnauthorized, "sign in first")
+			return
+		}
+		memberID = user.MemberID
+	}
+
 	callbackURL := publicOrigin(r) + "/api/auth/oauth/callback"
 	oauth.CleanExpiredStates(h.db)
-	if err := oauth.CreateState(h.db, state, verifier, nonce, callbackURL, providerName); err != nil {
+	if err := oauth.CreateState(h.db, state, verifier, nonce, callbackURL, providerName, memberID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to start sign-in")
 		return
 	}
 
 	authURL, err := provider.AuthorizationURL(r.Context(), state, challenge, nonce, callbackURL)
 	if err != nil {
-		log.Printf("OAuth authorization URL: %v", err)
+		logs.Warnf("OAuth authorization URL: %v", err)
 		writeError(w, http.StatusBadGateway, "Sign-in service is currently unavailable. Please try again later.")
 		return
 	}
@@ -131,7 +148,7 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		case "server_error", "temporarily_unavailable":
 			msg = "Sign-in service is temporarily unavailable. Please try again later."
 		}
-		log.Printf("OAuth callback error: %s - %s", oauthError, msg)
+		logs.Warnf("OAuth callback error: %s - %s", oauthError, msg)
 		redirectError(msg)
 		return
 	}
@@ -168,7 +185,7 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	normalized, err := provider.Exchange(r.Context(), code, stored.CodeVerifier, stored.Nonce, redirectURI)
 	if err != nil {
 		raw := err.Error()
-		log.Printf("OAuth callback failed: %s", raw)
+		logs.Warnf("OAuth callback failed: %s", raw)
 		userMessage := "Authentication failed. Please try again or contact your administrator."
 		switch {
 		case strings.Contains(raw, "Token exchange failed"):
@@ -184,6 +201,26 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 
 	if auth.NeedsSetup(h.db) {
 		redirectError("Complete household setup before using SSO.")
+		return
+	}
+
+	if stored.MemberID != "" {
+		done := func(query url.Values) {
+			http.Redirect(w, r, origin+"/settings/account?"+query.Encode(), http.StatusFound)
+		}
+		if user := h.signedIn(r); user == nil || user.MemberID != stored.MemberID {
+			done(url.Values{"error": {"You were signed out in the meantime. Sign in and connect it again."}})
+			return
+		}
+		if owner, err := oauth.GetMemberByOAuthID(h.db, stored.ProviderName, normalized.ID); err != nil {
+			done(url.Values{"error": {"Could not connect it. Try again."}})
+		} else if owner != nil && owner.ID != stored.MemberID {
+			done(url.Values{"error": {"That sign-in already belongs to someone else in Horizon."}})
+		} else if err := oauth.LinkMember(h.db, stored.MemberID, stored.ProviderName, normalized.ID); err != nil {
+			done(url.Values{"error": {"Could not connect it. Try again."}})
+		} else {
+			done(url.Values{"connected": {provider.DisplayName()}})
+		}
 		return
 	}
 
@@ -211,13 +248,13 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		raw := err.Error()
-		log.Printf("OAuth resolve failed: %s", raw)
+		logs.Warnf("OAuth resolve failed: %s", raw)
 		switch {
 		case errors.Is(err, oauth.ErrNoAccount):
 			redirectError("No account found for this identity. Please contact your administrator to create an account.")
 		case errors.Is(err, oauth.ErrNeedsSetup):
 			redirectError("Complete household setup before using SSO.")
-		case errors.Is(err, oauth.ErrUsernameTaken), errors.Is(err, oauth.ErrLinkedOther), errors.Is(err, oauth.ErrOtherIdentity):
+		case errors.Is(err, oauth.ErrDisabled), errors.Is(err, oauth.ErrUsernameTaken), errors.Is(err, oauth.ErrLinkedOther), errors.Is(err, oauth.ErrOtherIdentity):
 			redirectError(raw)
 		default:
 			redirectError("Authentication failed. Please try again or contact your administrator.")
@@ -257,6 +294,10 @@ func (h *OAuthHandler) Link(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "User account not found")
 		return
 	}
+	if member.Disabled {
+		writeError(w, http.StatusForbidden, oauth.ErrDisabled.Error())
+		return
+	}
 	if member.PasswordHash == "" {
 		writeError(w, http.StatusBadRequest, "Account cannot be linked: no password is set")
 		return
@@ -290,6 +331,19 @@ func (h *OAuthHandler) Link(w http.ResponseWriter, r *http.Request) {
 		"username":    member.Username,
 		"permissions": auth.ResolvePermissions(member.Role, nil),
 	})
+}
+
+// signedIn is who the browser is signed in as, on addresses that also work without.
+func (h *OAuthHandler) signedIn(r *http.Request) *auth.UserInfo {
+	cookie, err := r.Cookie("session")
+	if err != nil {
+		return nil
+	}
+	user, err := auth.ValidateSession(h.db, h.cfg.SessionSecret, cookie.Value)
+	if err != nil {
+		return nil
+	}
+	return user
 }
 
 func (h *OAuthHandler) issueSession(w http.ResponseWriter, r *http.Request, memberID string) error {

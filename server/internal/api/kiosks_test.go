@@ -213,7 +213,7 @@ func TestFamilyCreateAdultRequiresLogin(t *testing.T) {
 	}
 
 	w = doJSON(t, r, "POST", "/api/family", map[string]string{
-		"name": "Sam", "role": "parent", "color": "#a6e3a1", "username": "sam", "password": "secret-1",
+		"name": "Sam", "role": "parent", "color": "#a6e3a1", "username": "sam", "password": "secret-word-1",
 	}, false)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create parent: got %d %s", w.Code, w.Body.String())

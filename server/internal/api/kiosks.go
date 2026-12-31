@@ -1,7 +1,6 @@
 package api
 
 import (
-	"log"
 	"net/http"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/config"
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 )
 
 const kioskPairingTTL = 15 * time.Minute
@@ -178,7 +178,7 @@ func (h *KioskHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	h.db.Exec(`DELETE FROM kiosk_pairing_tokens WHERE kiosk_member_id = ?`, id)
 	if err := deleteFamilyMember(r.Context(), h.db, id, user.MemberID); err != nil {
-		log.Printf("delete kiosk %s: %v", id, err)
+		logs.Warnf("delete kiosk %s: %v", id, err)
 		writeError(w, http.StatusInternalServerError, "failed to delete kiosk")
 		return
 	}

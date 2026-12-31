@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/sandershome/server/internal/config"
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 )
 
 type Engine struct {
@@ -33,7 +33,7 @@ func NewEngine(cfg *config.Config, database *db.DB) *Engine {
 
 func (e *Engine) loadActiveProvider(cfg *config.Config) {
 	var url, apiKey, model, kind string
-	err := e.db.QueryRow(`SELECT url, api_key, model, COALESCE(kind, 'ollama') FROM ai_providers WHERE active = 1 LIMIT 1`).Scan(&url, &apiKey, &model, &kind)
+	err := e.db.QueryRow(`SELECT url, api_key, model, COALESCE(kind, 'ollama') FROM ai_providers WHERE active = 1 LIMIT 1`).Scan(&url, e.db.Secret(&apiKey), &model, &kind)
 	if err == nil && url != "" {
 		e.provider = NewProvider(kind, url, model, apiKey)
 		return
@@ -190,7 +190,8 @@ Example style, only when the input supports it: "Happy anniversary, Aída and Ja
 	result, parsed := parseDailyBriefing(resp.Text)
 	result = normalizeDailyBriefing(result, today)
 	if !parsed {
-		log.Printf("briefing: model returned malformed JSON; recovered available fields; raw=%q", truncateForLog(resp.Text, 500))
+		logs.Warnf("briefing: the model returned malformed JSON, so only part of it is used")
+		logs.Debugf("briefing: raw=%q", truncateForLog(resp.Text, 500))
 		if result.Summary == "" {
 			result.Summary = fallbackBriefingSummary(result)
 		}
@@ -300,18 +301,18 @@ func (e *Engine) setCache(key, content string, ttl time.Duration) {
 	_, err := e.db.Exec(`INSERT OR REPLACE INTO ai_cache (id, cache_key, content, expires_at) VALUES (?, ?, ?, ?)`,
 		key, key, content, expires)
 	if err != nil {
-		log.Printf("cache set error: %v", err)
+		logs.Warnf("cache set error: %v", err)
 	}
 }
 
 func (e *Engine) complete(ctx context.Context, req CompletionRequest) (*CompletionResponse, error) {
-	log.Printf("ai.request provider=%s prompt_chars=%d max_tokens=%d temperature=%.2f", e.provider.Name(), len(req.Prompt), req.MaxTokens, req.Temperature)
+	logs.Debugf("ai.request provider=%s prompt_chars=%d max_tokens=%d temperature=%.2f", e.provider.Name(), len(req.Prompt), req.MaxTokens, req.Temperature)
 	resp, err := e.provider.Complete(ctx, req)
 	if err != nil {
-		log.Printf("ai.error provider=%s err=%v", e.provider.Name(), err)
+		logs.Warnf("ai.error provider=%s err=%v", e.provider.Name(), err)
 		return nil, err
 	}
-	log.Printf("ai.response provider=%s chars=%d text=%q", e.provider.Name(), len(resp.Text), truncateForLog(resp.Text, 800))
+	logs.Debugf("ai.response provider=%s chars=%d text=%q", e.provider.Name(), len(resp.Text), truncateForLog(resp.Text, 800))
 	return resp, nil
 }
 

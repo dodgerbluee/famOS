@@ -3,10 +3,10 @@ package service
 import (
 	"context"
 	"database/sql"
-	"log"
 	"time"
 
 	"github.com/sandershome/server/internal/caldav"
+	"github.com/sandershome/server/internal/logs"
 )
 
 type querier interface {
@@ -54,7 +54,7 @@ func (s *CalendarService) storeSynced(ctx context.Context, sourceID string, even
 			continue
 		}
 		if err := s.upsertEvent(tx, sourceID, ev); err != nil {
-			log.Printf("upsert event %s: %v", ev.UID, err)
+			logs.Warnf("upsert event %s: %v", ev.UID, err)
 			continue
 		}
 		count++

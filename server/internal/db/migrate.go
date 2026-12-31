@@ -5,10 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/url"
 	"os"
 	"strings"
+
+	"github.com/sandershome/server/internal/logs"
 )
 
 // migrations each run once, in order. The database remembers how many it has had
@@ -35,6 +36,15 @@ var migrations = []func(*DB) error{
 	},
 	moveCameraVariablesToSettings,
 	dropImmichPhotoExclusions,
+	func(d *DB) error {
+		return addColumns(d, []column{
+			{"family_members", "email", "TEXT NOT NULL DEFAULT ''"},
+			{"family_members", "disabled", "BOOLEAN NOT NULL DEFAULT FALSE"},
+			{"family_members", "last_sign_in_at", "DATETIME"},
+			{"oauth_states", "member_id", "TEXT NOT NULL DEFAULT ''"},
+		})
+	},
+	sealSecrets,
 }
 
 // dropImmichPhotoExclusions removes the local hidden-photo list: removals now go
@@ -89,9 +99,9 @@ func (d *DB) Migrate() error {
 	if version < len(migrations) && tables > 0 && d.path != ":memory:" {
 		copyPath := fmt.Sprintf("%s.before-v%d", d.path, len(migrations))
 		if err := d.Backup(copyPath); err != nil {
-			log.Printf("updating the database without a safety copy: %v", err)
+			logs.Warnf("updating the database without a safety copy: %v", err)
 		} else {
-			log.Printf("saved a copy of the database to %s before updating it", copyPath)
+			logs.Infof("saved a copy of the database to %s before updating it", copyPath)
 		}
 	}
 
@@ -111,7 +121,7 @@ func (d *DB) Migrate() error {
 	// This can only succeed once shared names are gone, so it is not numbered.
 	if _, err := d.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_family_members_username
 		ON family_members (LOWER(username)) WHERE username != ''`); err != nil {
-		log.Printf("two people share a username; rename one in Settings: %v", err)
+		logs.Warnf("two people share a username; rename one in Settings: %v", err)
 	}
 	return nil
 }
@@ -253,7 +263,7 @@ func rebuildFamilyMembersIfNeeded(d *DB) error {
 	if strings.Contains(definition, "'admin'") && strings.Contains(definition, "'kiosk'") {
 		return nil
 	}
-	log.Println("rebuilding family_members table for expanded role CHECK constraint")
+	logs.Infof("rebuilding family_members table for expanded role CHECK constraint")
 	return rebuildTable(d,
 		`CREATE TABLE family_members_new (
 			id TEXT PRIMARY KEY,
@@ -370,14 +380,14 @@ func moveCameraVariablesToSettings(d *DB) error {
 			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, string(encoded)); err != nil {
 			return err
 		}
-		log.Printf("copied %s from the environment or an older setting to Settings", key)
+		logs.Infof("copied %s from the environment or an older setting to Settings", key)
 	}
 	return nil
 }
 
 func (d *DB) setting(key string) string {
 	var raw, value string
-	if err := d.QueryRow(`SELECT value FROM app_settings WHERE key = ?`, key).Scan(&raw); err != nil {
+	if err := d.QueryRow(`SELECT value FROM app_settings WHERE key = ?`, key).Scan(d.Secret(&raw)); err != nil {
 		return ""
 	}
 	if err := json.Unmarshal([]byte(raw), &value); err != nil {

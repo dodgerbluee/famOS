@@ -1,6 +1,7 @@
 package db
 
 import (
+	"crypto/cipher"
 	"database/sql"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 type DB struct {
 	*sql.DB
 	path string
+	key  cipher.AEAD
 }
 
 func New(path string) (*DB, error) {
@@ -49,7 +51,12 @@ func New(path string) (*DB, error) {
 	// A Rows cursor holds that one connection until Close. Another Query/Exec
 	// in the same goroutine before Close waits forever.
 
-	return &DB{sqlDB, path}, nil
+	key, err := loadKey(path)
+	if err != nil {
+		sqlDB.Close()
+		return nil, err
+	}
+	return &DB{sqlDB, path, key}, nil
 }
 
 // sqliteDSN applies pragmas on every connection. modernc.org/sqlite ignores

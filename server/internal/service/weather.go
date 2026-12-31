@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 )
 
 const (
@@ -210,7 +210,7 @@ func (s *WeatherService) GetWeather(ctx context.Context) (*WeatherData, error) {
 			s.failedAt, s.failure = time.Now(), err
 		}
 		if usable {
-			log.Printf("weather: refresh failed, serving stale snapshot from %s: %v", fetchedAt.Format(time.RFC3339), err)
+			logs.Warnf("weather: refresh failed, serving stale snapshot from %s: %v", fetchedAt.Format(time.RFC3339), err)
 			return s.asOf(data, fetchedAt, time.Now()), nil
 		}
 		return nil, err

@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"time"
 
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 )
 
 type GatusService struct {
@@ -82,7 +82,7 @@ func (s *GatusService) fetch(ctx context.Context, baseURL string) (*GatusStatus,
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		log.Printf("gatus: %v", err)
+		logs.Warnf("gatus: %v", err)
 		return nil, fmt.Errorf("Gatus is not answering")
 	}
 	defer resp.Body.Close()

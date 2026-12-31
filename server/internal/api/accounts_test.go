@@ -75,7 +75,7 @@ func TestMemberChangesAreAllOrNothing(t *testing.T) {
 
 func TestNewPasswordSignsOutOtherDevices(t *testing.T) {
 	router, database := buildTestRouter(t)
-	start := send(router, "POST", "/api/setup", `{"familyName":"Test","name":"Mom","username":"Mom","password":"first-one"}`, "")
+	start := send(router, "POST", "/api/setup", `{"familyName":"Test","name":"Mom","username":"Mom","password":"first-one-1"}`, "")
 	expect(t, start, 200, "setup")
 	expect(t, send(router, "POST", "/api/setup", `{"familyName":"Again","name":"Eve","username":"eve","password":"long-enough"}`, ""), 403, "setup a second time")
 	admin := sessionOf(start)
@@ -95,8 +95,9 @@ func TestNewPasswordSignsOutOtherDevices(t *testing.T) {
 
 	var adminID string
 	database.QueryRow(`SELECT id FROM family_members WHERE role = 'admin'`).Scan(&adminID)
-	other := sessionOf(send(router, "POST", "/api/auth/login", `{"username":"mom","password":"first-one"}`, ""))
-	expect(t, send(router, "PUT", "/api/family/"+adminID, `{"password":"second-one"}`, admin), 200, "change own password")
+	other := sessionOf(send(router, "POST", "/api/auth/login", `{"username":"mom","password":"first-one-1"}`, ""))
+	expect(t, send(router, "PUT", "/api/family/"+adminID, `{"password":"second-one"}`, admin), 403, "change own password without the current one")
+	expect(t, send(router, "PUT", "/api/family/"+adminID, `{"password":"second-one","currentPassword":"first-one-1"}`, admin), 200, "change own password")
 	expect(t, send(router, "GET", "/api/auth/me", "", admin), 200, "the device that changed it stays signed in")
 	expect(t, send(router, "GET", "/api/auth/me", "", other), 401, "the other device")
 	expect(t, send(router, "POST", "/api/auth/logout", "", admin), 200, "sign out")

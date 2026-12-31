@@ -104,7 +104,7 @@ func (s *VikunjaService) configOrErr() (string, string, error) {
 
 	var rawURL, rawKey string
 	s.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'vikunja_url'`).Scan(&rawURL)
-	s.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'vikunja_api_key'`).Scan(&rawKey)
+	s.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'vikunja_api_key'`).Scan(s.db.Secret(&rawKey))
 
 	var url, key string
 	json.Unmarshal([]byte(rawURL), &url)

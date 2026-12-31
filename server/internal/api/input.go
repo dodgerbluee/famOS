@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"fmt"
+	"net/mail"
 	"net/url"
 	"regexp"
 	"strings"
@@ -192,4 +193,17 @@ func checkReward(name, description, category, image *string, cost *int) error {
 		}
 	}
 	return checkText(description, "the description")
+}
+
+// checkEmail trims an address and accepts none at all.
+func checkEmail(value *string) error {
+	*value = strings.TrimSpace(*value)
+	if *value == "" {
+		return nil
+	}
+	parsed, err := mail.ParseAddress(*value)
+	if err != nil || parsed.Address != *value || len(*value) > maxTitle {
+		return errors.New("that is not a valid email address")
+	}
+	return nil
 }

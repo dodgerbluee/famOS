@@ -5,11 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -18,9 +17,12 @@ import (
 	"github.com/sandershome/server/internal/config"
 	"github.com/sandershome/server/internal/db"
 	"github.com/sandershome/server/internal/frigate"
+	"github.com/sandershome/server/internal/logs"
+	"github.com/sandershome/server/internal/version"
 )
 
 func main() {
+	logs.Start()
 	cfg := config.Load()
 	if len(os.Args) > 1 {
 		if err := runCommand(cfg, os.Args[1:]); err != nil {
@@ -30,17 +32,17 @@ func main() {
 		return
 	}
 	if err := cfg.EnsureSessionSecret(); err != nil {
-		log.Fatal(err)
+		fatal("could not read or make the session secret", err)
 	}
 
 	database, err := db.New(cfg.DatabasePath)
 	if err != nil {
-		log.Fatalf("failed to open database: %v", err)
+		fatal("failed to open database", err)
 	}
 	defer database.Close()
 
 	if err := database.Migrate(); err != nil {
-		log.Fatalf("failed to run migrations: %v", err)
+		fatal("failed to run migrations", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -58,9 +60,9 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("Horizon listening on :%d", cfg.Port)
+		slog.Info("Horizon is listening", "port", cfg.Port, "version", version.Number())
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("server error: %v", err)
+			fatal("server error", err)
 		}
 	}()
 
@@ -68,44 +70,24 @@ func main() {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 
-	log.Println("shutting down server...")
+	logs.Infof("shutting down server...")
 	cancel()
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Fatalf("server forced shutdown: %v", err)
+		fatal("server forced shutdown", err)
 	}
-	log.Println("server stopped")
+	logs.Infof("server stopped")
 }
 
-// runCommand handles "sandershome backup [file]", which is safe while the
-// server is running.
-func runCommand(cfg *config.Config, args []string) error {
-	if args[0] != "backup" || len(args) > 2 {
-		return fmt.Errorf("usage: sandershome [backup [file]]")
-	}
-	path := filepath.Join(filepath.Dir(cfg.DatabasePath), "backups", time.Now().Format("sandershome-20060102-150405.db"))
-	if len(args) == 2 {
-		path = args[1]
-	}
-	if _, err := os.Stat(cfg.DatabasePath); err != nil {
-		return fmt.Errorf("no database to back up: %w", err)
-	}
-	database, err := db.New(cfg.DatabasePath)
-	if err != nil {
-		return err
-	}
-	defer database.Close()
-	if err := database.Backup(path); err != nil {
-		return fmt.Errorf("backup failed: %w", err)
-	}
-	fmt.Println(path)
-	return nil
+func fatal(problem string, err error) {
+	slog.Error(problem, "problem", err)
+	os.Exit(1)
 }
 
 func getSetting(database *db.DB, key string) string {
 	var raw string
-	err := database.QueryRow("SELECT value FROM app_settings WHERE key = ?", key).Scan(&raw)
+	err := database.QueryRow("SELECT value FROM app_settings WHERE key = ?", key).Scan(database.Secret(&raw))
 	if err != nil {
 		return ""
 	}
@@ -123,7 +105,7 @@ func applyFrigateSettings(database *db.DB, client *frigate.Client) {
 
 	client.Configure(url, user, pass, getSetting(database, "frigate_proxy_secret"))
 	if url != "" {
-		log.Printf("Frigate configured: %s (auth: %v)", url, user != "")
+		logs.Infof("Frigate configured: %s (auth: %v)", url, user != "")
 	}
 }
 
