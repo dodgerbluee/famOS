@@ -295,7 +295,7 @@ const twoCameraConfig = `{
 func newResolvedClient(t *testing.T, f *testFrigate) *Client {
 	t.Helper()
 	c := NewClient(f.srv.URL)
-	c.Configure(f.srv.URL, "admin", "hunter2")
+	c.Configure(f.srv.URL, "admin", "hunter2", "")
 	return c
 }
 
@@ -482,7 +482,7 @@ func TestResolveStreamPinsGenerationAcrossReconfigure(t *testing.T) {
 	if a.requestCount() < 2 {
 		t.Fatal("first upstream never received the pending validation")
 	}
-	c.Configure(b.srv.URL, "admin", "hunter2")
+	c.Configure(b.srv.URL, "admin", "hunter2", "")
 	got := <-done
 	if got == nil {
 		t.Fatal("resolve against blocked first upstream returned no route")

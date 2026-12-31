@@ -100,7 +100,7 @@ func TestRewardRequestFlowByRole(t *testing.T) {
 
 func TestSecretsStayOnTheServer(t *testing.T) {
 	database, call := household(t)
-	for _, key := range []string{"vikunja_api_key", "seerr_api_key", "frigate_password", "mqtt_password"} {
+	for _, key := range []string{"vikunja_api_key", "seerr_api_key", "frigate_password", "frigate_proxy_secret", "mqtt_password"} {
 		database.Exec(`INSERT INTO app_settings (key, value) VALUES (?, '"s3cret-value"')`, key)
 	}
 	for _, who := range []string{"mom", "sam", "wall"} {

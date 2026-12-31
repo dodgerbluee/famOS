@@ -35,12 +35,14 @@ export function FrigateSection() {
   return (
     <SettingsForm title="Frigate cameras" draft={draft} test={async () => {
       const { available } = await api.get<{ available: boolean }>('/api/cameras/status');
-      return { ok: available, msg: available ? 'Frigate answers' : 'Frigate does not answer at this address' };
+      return { ok: available, msg: available ? 'Frigate answers' : 'Frigate does not answer at this address, or refuses the login or secret' };
     }}>
       <SettingField draft={draft} name="frigate_url" label="Address" type="url" placeholder="http://frigate.local:5000" />
       <div className="grid gap-4 sm:grid-cols-2">
         <SettingField draft={draft} name="frigate_username" label="Username, if it asks for one" />
         <SettingField draft={draft} name="frigate_password" label="Password" type="password" autoComplete="new-password" />
+        <SettingField draft={draft} name="frigate_proxy_secret" label="Proxy secret, if it asks for one" type="password" autoComplete="new-password" help="The proxy.auth_secret in Frigate's config." />
+        <SettingField draft={draft} name="frigate_open_url" label="Address for “Open Frigate”" type="url" placeholder="https://frigate.example.com" help="Only if people open Frigate at another address than Horizon." />
       </div>
       {cameras.length > 0 && (
         <fieldset className="space-y-2">

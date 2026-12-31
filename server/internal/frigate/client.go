@@ -17,13 +17,16 @@ import (
 )
 
 type Client struct {
-	mu         sync.RWMutex
-	baseURL    string
-	username   string
-	password   string
-	httpClient *http.Client
-	streams    *streamCache
-	streamTTL  time.Duration
+	mu       sync.RWMutex
+	baseURL  string
+	username string
+	password string
+	// proxySecret is Frigate's proxy.auth_secret, which it wants from everyone
+	// when another sign-in stands in front of it.
+	proxySecret string
+	httpClient  *http.Client
+	streams     *streamCache
+	streamTTL   time.Duration
 }
 
 func NewClient(baseURL string) *Client {
@@ -38,14 +41,15 @@ func NewClient(baseURL string) *Client {
 	}
 }
 
-func (c *Client) Configure(baseURL, username, password string) {
+func (c *Client) Configure(baseURL, username, password, proxySecret string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.baseURL = strings.TrimRight(baseURL, "/")
 	c.username = username
 	c.password = password
+	c.proxySecret = proxySecret
 	jar, _ := cookiejar.New(nil)
-	c.httpClient = &http.Client{Timeout: 15 * time.Second, Jar: jar}
+	c.httpClient = &http.Client{Timeout: 15 * time.Second, Jar: jar, Transport: proxySecretTransport{c.baseURL, proxySecret}}
 	c.streams = &streamCache{}
 }
 
@@ -53,7 +57,7 @@ func (c *Client) Configure(baseURL, username, password string) {
 func (c *Client) pinned() *Client {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return &Client{baseURL: c.baseURL, username: c.username, password: c.password, httpClient: c.httpClient, streams: c.streams, streamTTL: c.streamTTL}
+	return &Client{baseURL: c.baseURL, username: c.username, password: c.password, proxySecret: c.proxySecret, httpClient: c.httpClient, streams: c.streams, streamTTL: c.streamTTL}
 }
 
 func (c *Client) config() (string, string, string) {
@@ -66,6 +70,32 @@ func (c *Client) BaseURL() string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.baseURL
+}
+
+// proxySecretTransport adds the secret to requests for Frigate itself. A
+// redirect to another server does not get it.
+type proxySecretTransport struct{ baseURL, secret string }
+
+func (t proxySecretTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	base, err := url.Parse(t.baseURL)
+	if t.secret != "" && err == nil && r.URL.Scheme == base.Scheme && r.URL.Host == base.Host {
+		r = r.Clone(r.Context())
+		r.Header.Set(proxySecretHeader, t.secret)
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+const proxySecretHeader = "X-Proxy-Secret"
+
+// StreamHeader is what a websocket to Frigate has to send.
+func (c *Client) StreamHeader() http.Header {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	header := http.Header{"X-Csrf-Token": {"1"}}
+	if c.proxySecret != "" {
+		header.Set(proxySecretHeader, c.proxySecret)
+	}
+	return header
 }
 
 func (c *Client) CookieJar() http.CookieJar {
