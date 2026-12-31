@@ -222,6 +222,7 @@ test('someone who only uses single sign-on can be edited and turned off', async 
     await route.continue();
   });
   await page.goto('/settings/people');
+  await expect(page.locator('main')).toContainText('Kim');
   await page.getByRole('button', { name: 'Edit Kim' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name', { exact: true }).fill('Kimberly');
@@ -234,6 +235,7 @@ test('someone who only uses single sign-on can be edited and turned off', async 
   expect(saved.map(({ disabled, password }) => ({ disabled, password }))).toEqual([{}, { disabled: true }]);
   const users = await (await request.get('/api/admin/users')).json() as { id: string; disabled: boolean }[];
   expect(users.find((user) => user.id === id)?.disabled).toBe(true);
+  await page.unrouteAll({ behavior: 'wait' });
   await request.delete(`/api/family/${id}`);
 });
 
