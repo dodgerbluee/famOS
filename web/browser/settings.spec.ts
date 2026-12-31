@@ -258,7 +258,7 @@ test('someone who only uses single sign-on can be edited and turned off', async 
   expect(saved.map(({ disabled, password }) => ({ disabled, password }))).toEqual([{}, { disabled: true }]);
   const users = await (await request.get('/api/admin/users')).json() as { id: string; disabled: boolean }[];
   expect(users.find((user) => user.id === id)?.disabled).toBe(true);
-  await page.unrouteAll({ behavior: 'wait' });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
   await request.delete(`/api/family/${id}`);
 });
 
@@ -332,44 +332,62 @@ test('an old answer that comes in late does not replace newer news', async ({ br
   await adminApi(request);
   const id = await kid(request, 'Robin');
   const page = await pageFor(browser, 'alex');
-  // Holds back one answer until the test has changed what it says.
-  const late = async (path: string) => {
-    let letGo = () => {};
-    const held = new Promise<void>((done) => { letGo = done; });
-    let caught = () => {};
-    const asked = new Promise<void>((done) => { caught = done; });
-    let first = true;
-    await page.route(`**${path}`, async (route) => {
-      const answer = await request.get(path);
-      if (first) {
-        first = false;
-        caught();
-        await held;
-      }
-      await route.fulfill({ response: answer });
-    });
-    return { asked, letGo };
-  };
+  // Holds back the first answer until the test has changed what it says.
+  let letGo = () => {};
+  const held = new Promise<void>((done) => { letGo = done; });
+  let caught = () => {};
+  const asked = new Promise<void>((done) => { caught = done; });
+  await page.route('**/api/dashboard', async (route) => {
+    const answer = await request.get('/api/dashboard');
+    caught();
+    await held;
+    await route.fulfill({ response: answer });
+  }, { times: 1 });
   const cents = async () => ((await (await request.get('/api/sanders-cash/accounts')).json()) as { memberId: string; balance: number }[]).find((account) => account.memberId === id)!.balance;
-  const dashboard = await late('/api/dashboard');
   const socket = page.waitForEvent('websocket');
   await page.goto('/', { waitUntil: 'commit' });
-  await dashboard.asked;
+  await asked;
   const told = (await socket).waitForEvent('framereceived', { predicate: ({ payload }) => String(payload).includes('sanders_cash_accounts') });
   await expect.poll(() => page.evaluate(() => document.readyState)).toBe('complete');
   expect((await request.post(`/api/sanders-cash/quick-award/${id}`, { data: { amount: 125, reason: 'Helping' } })).ok()).toBeTruthy();
   await told;
-  dashboard.letGo();
+  letGo();
   await expect(page.locator('.fixed-horizon-cash')).toContainText(((await cents()) / 100).toFixed(2));
+});
 
+test('two changes in a row both reach an open screen', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
   const clock = page.locator('.briefing-time');
-  const config = await late('/api/config');
-  await request.put('/api/settings', { data: { display_clock: '24' } });
-  await config.asked;
-  await request.put('/api/settings', { data: { display_clock: '' } });
-  await page.waitForTimeout(500);
-  config.letGo();
-  await page.waitForTimeout(500);
+  const connections: string[] = [];
+  page.on('websocket', (socket) => connections.push(socket.url()));
+  const heard = page.waitForEvent('websocket').then((socket) => socket.waitForEvent('framereceived', { predicate: ({ payload }) => String(payload).includes('settings_updated') }));
+  await page.goto('/');
   await expect(clock).toHaveText(/[AP]M/);
-  await page.unrouteAll({ behavior: 'wait' });
+  // The change after this one was missed while the page connected again.
+  await expect(async () => {
+    await request.put('/api/settings', { data: { display_clock: '24' } });
+    await expect(clock).toHaveText(/^\d\d:\d\d$/, { timeout: 1000 });
+  }).toPass();
+  await heard;
+  expect(connections).toHaveLength(1);
+
+  // The answer about the first change arrives after the one about the second.
+  let asked = 0;
+  await page.route('**/api/config', async (route) => {
+    const answer = await request.get('/api/config');
+    const { clock: said } = await answer.json() as { clock: string };
+    if (said === '24') {
+      asked++;
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+    await route.fulfill({ response: answer });
+  });
+  await request.put('/api/settings', { data: { display_currency_symbol: '€' } });
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await request.put('/api/settings', { data: { display_clock: '', display_currency_symbol: '' } });
+  // Long enough for the held answer to come in.
+  await page.waitForTimeout(1500);
+  await expect(clock).toHaveText(/[AP]M/);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
