@@ -16,7 +16,7 @@ test('the account menu has everything in order, with the version', async ({ brow
   await page.goto('/');
   await menu(page).click();
   const items = page.locator('header').locator('button, a');
-  await expect(items).toContainText(['Dark mode', 'Settings', 'Integrations', 'Admin', 'Sign out', /Horizon\s*Version (dev|\d+\.\d+\.\d+)/]);
+  await expect(items).toContainText(['Dark mode', 'Settings', 'Integrations', 'Admin', 'Sign out', 'GitHub', /^\s*(dev|\d+\.\d+\.\d+)\s*$/]);
   await expect(page.getByRole('link', { name: /Version / })).toHaveAttribute('href', 'https://github.com/dodgerbluee/famOS/releases');
   await expect(page.getByRole('link', { name: 'Horizon on GitHub' })).toHaveAttribute('href', 'https://github.com/dodgerbluee/famOS');
   await page.keyboard.press('Escape');
@@ -81,7 +81,7 @@ test('a wall screen stays dark and stays signed in', async ({ browser, request }
   for (const name of ['Settings', 'Integrations', 'Admin']) await expect(page.getByRole('link', { name })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   // The releases page would leave Horizon, with no way back on a wall.
-  await expect(page.getByText(/^Version (dev|\d)/)).toBeVisible();
+  await expect(page.locator('p.horizon-build')).toBeVisible();
   await expect(page.getByRole('link', { name: /Version |GitHub/ })).toHaveCount(0);
 });
 
