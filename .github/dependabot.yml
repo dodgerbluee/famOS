@@ -1,22 +1,47 @@
 version: 2
 
-# One pull request a month with every update. Security updates arrive on their own.
-multi-ecosystem-groups:
-  monthly:
-    schedule:
-      interval: monthly
-
-# Workflows are left out: Mission Control checks them against a reviewed copy.
+# Small updates arrive together each month and major versions get
+# their own pull request. Security fixes arrive at once; new releases wait a week, in case one turns out to be bad.
 updates:
   - package-ecosystem: gomod
     directory: /server
-    patterns: ['*']
-    multi-ecosystem-group: monthly
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      small:
+        patterns: ['*']
+        update-types: [minor, patch]
+      security:
+        applies-to: security-updates
+        patterns: ['*']
+        update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /web
-    patterns: ['*']
-    multi-ecosystem-group: monthly
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      small:
+        patterns: ['*']
+        update-types: [minor, patch]
+      security:
+        applies-to: security-updates
+        patterns: ['*']
+        update-types: [minor, patch]
   - package-ecosystem: docker
     directory: /
-    patterns: ['*']
-    multi-ecosystem-group: monthly
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      small:
+        patterns: ['*']
+        update-types: [minor, patch]
+      security:
+        applies-to: security-updates
+        patterns: ['*']
+        update-types: [minor, patch]
