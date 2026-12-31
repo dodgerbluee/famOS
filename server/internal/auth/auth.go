@@ -313,3 +313,27 @@ func DeleteOtherMemberSessions(tx execer, memberID, keepSessionID string) error 
 type execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
+
+// EndUnfinished is part of every change of a password or role, and of turning someone
+// off or on. What they began or had remembered before then no longer counts: unused
+// invites, codes for a wall screen, single sign-on that is being connected, and
+// browsers that signed in before. A wall screen that is already paired stays.
+func EndUnfinished(tx execer, memberID string) error {
+	for _, statement := range []string{
+		`UPDATE family_members SET access_changes = access_changes + 1 WHERE id = ?`,
+		`DELETE FROM invite_links WHERE created_by = ? AND used_at IS NULL`,
+		`UPDATE kiosk_pairing_tokens SET status = 'revoked', claim_token = '' WHERE created_by = ? AND status = 'approved'`,
+		`DELETE FROM oauth_states WHERE member_id = ?`,
+	} {
+		if _, err := tx.Exec(statement, memberID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// AccessChanges is compared with an earlier value to see whether EndUnfinished ran since.
+func AccessChanges(database *db.DB, memberID string) (count int64, err error) {
+	err = database.QueryRow(`SELECT access_changes FROM family_members WHERE id = ?`, memberID).Scan(&count)
+	return count, err
+}

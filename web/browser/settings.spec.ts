@@ -391,3 +391,22 @@ test('two changes in a row both reach an open screen', async ({ browser, request
   await expect(clock).toHaveText(/[AP]M/);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
+
+test('connecting single sign-on asks for the current password', async ({ browser, request }) => {
+  await adminApi(request);
+  const made = await request.post('/api/admin/oauth-providers', { data: { name: 'home', displayName: 'Home login', providerType: 'generic_oidc', clientId: 'c', clientSecret: 's', issuerUrl: 'http://127.0.0.1:1' } });
+  expect(made.ok()).toBeTruthy();
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/settings/account');
+  await page.getByRole('button', { name: 'Connect Home login' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Connect Home login' });
+  await dialog.getByLabel('Current password').fill('not this one');
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(/not your current password/);
+  await dialog.getByLabel('Current password').fill(PASSWORD);
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  // Nothing answers at that address, so it goes no further than this.
+  await expect(dialog.getByRole('alert')).toHaveText(/unavailable/);
+  const { id } = await made.json() as { id: string };
+  expect((await request.delete(`/api/admin/oauth-providers/${id}`)).ok()).toBeTruthy();
+});

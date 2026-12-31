@@ -47,7 +47,10 @@ var migrations = []func(*DB) error{
 			{"family_members", "email", "TEXT NOT NULL DEFAULT ''"},
 			{"family_members", "disabled", "BOOLEAN NOT NULL DEFAULT FALSE"},
 			{"family_members", "last_sign_in_at", "DATETIME"},
+			// Goes up with every new password or role, and when someone is turned off or on.
+			{"family_members", "access_changes", "INTEGER NOT NULL DEFAULT 0"},
 			{"oauth_states", "member_id", "TEXT NOT NULL DEFAULT ''"},
+			{"oauth_states", "session_id", "TEXT NOT NULL DEFAULT ''"},
 		})
 	},
 	sealSecrets,

@@ -24,6 +24,8 @@ import (
 type fakeSignInService struct {
 	*httptest.Server
 	person, nonce string
+	// asked runs while Horizon waits for the answer.
+	asked func()
 }
 
 func newFakeSignInService(t *testing.T) *fakeSignInService {
@@ -51,6 +53,9 @@ func newFakeSignInService(t *testing.T) *fakeSignInService {
 		reply(w, map[string]string{"sub": "id-" + s.person, "preferred_username": s.person, "name": s.person})
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
+		if s.asked != nil {
+			s.asked()
+		}
 		claims, _ := json.Marshal(map[string]any{"iss": s.URL, "aud": "client", "sub": "id-" + s.person, "nonce": s.nonce,
 			"preferred_username": s.person, "name": s.person, "iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix()})
 		signed := b64([]byte(`{"alg":"RS256","kid":"k"}`)) + "." + b64(claims)
@@ -123,6 +128,11 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 		return send(router, "POST", "/api/auth/oauth/link", string(body), "")
 	}
 	expect(t, link("wrong"), 401, "link with a wrong password")
+	if err := auth.EndUnfinished(database, "mom"); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, link("pw"), 409, "link after a change of the account")
+	got, _ = signIn("mom", nil)
 	expect(t, link("pw"), 200, "link")
 	if got, rec := signIn("mom", nil); got.Get("error") != "" || sessionOf(rec) == "" {
 		t.Fatalf("sign-in after linking: %v", got)
@@ -160,25 +170,52 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	connect := func(from string) *httptest.ResponseRecorder {
-		return send(router, "GET", "/api/auth/oauth/login?provider=home&connect", "", momSession, "Sec-Fetch-Site", from)
+	start := func(password string) *httptest.ResponseRecorder {
+		return send(router, "POST", "/api/account/connect", `{"provider":"home","currentPassword":"`+password+`"}`, momSession)
 	}
-	expect(t, connect("cross-site"), 403, "connect started by another site")
-	started := connect("same-origin")
-	expect(t, started, 302, "connect")
-	away, _ := url.Parse(started.Header().Get("Location"))
-	service.person, service.nonce = "mom-at-work", away.Query().Get("nonce")
-	{
+	expect(t, start("wrong"), 403, "connect with a wrong password")
+	expect(t, send(router, "POST", "/api/account/connect", `{"provider":"home","currentPassword":"pw"}`, ""), 401, "connect while signed out")
+	// finish connects with session, after meanwhile happened at the provider.
+	finish := func(session string, meanwhile func()) string {
+		t.Helper()
+		started := start("pw")
+		expect(t, started, 200, "connect")
+		var answer struct{ URL string }
+		json.Unmarshal(started.Body.Bytes(), &answer)
+		away, _ := url.Parse(answer.URL)
+		service.person, service.nonce = "mom-at-work", away.Query().Get("nonce")
+		meanwhile()
 		back := httptest.NewRequest("GET", "/api/auth/oauth/callback?code=c&state="+away.Query().Get("state"), nil)
 		for _, cookie := range started.Result().Cookies() {
 			back.AddCookie(cookie)
 		}
-		back.AddCookie(&http.Cookie{Name: "session", Value: momSession})
+		back.AddCookie(&http.Cookie{Name: "session", Value: session})
 		done := httptest.NewRecorder()
 		router.ServeHTTP(done, back)
-		if to := done.Header().Get("Location"); !strings.Contains(to, "/settings/account?connected=Home") {
-			t.Fatalf("after connecting: %s", to)
+		return done.Header().Get("Location")
+	}
+	another, err := auth.CreateSession(database, "test-secret", "mom", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if to := finish(another, func() {}); !strings.Contains(to, "/settings/account?error=") {
+		t.Fatalf("finished in another session: %s", to)
+	}
+	changed := func() {
+		if err := auth.EndUnfinished(database, "mom"); err != nil {
+			t.Fatal(err)
 		}
+	}
+	if to := finish(momSession, changed); !strings.Contains(to, "error=") {
+		t.Fatalf("finished after a change of the account: %s", to)
+	}
+	service.asked = changed
+	if to := finish(momSession, func() {}); !strings.Contains(to, "error=") {
+		t.Fatalf("finished after a change while the provider answered: %s", to)
+	}
+	service.asked = nil
+	if to := finish(momSession, func() {}); !strings.Contains(to, "/settings/account?connected=Home") {
+		t.Fatalf("after connecting: %s", to)
 	}
 	var connected string
 	if database.QueryRow(`SELECT oauth_provider_id FROM family_members WHERE id = 'mom'`).Scan(&connected); connected != "id-mom-at-work" {

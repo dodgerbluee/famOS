@@ -100,7 +100,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	if err != nil {
 		loc = time.UTC
 	}
-	familyHandler := &FamilyHandler{db: database, hub: hub, cash: svc.Cash, vikunja: svc.Vikunja, choreTemplates: svc.ChoreTemplates, logins: newSignInLimiter(cfg)}
+	familyHandler := &FamilyHandler{db: database, hub: hub, cash: svc.Cash, vikunja: svc.Vikunja, choreTemplates: svc.ChoreTemplates, logins: newSignInLimiter(cfg, database)}
 	authHandler := &AuthHandler{db: database, cfg: cfg, vikunja: svc.Vikunja,
 		logins: familyHandler.logins, applyTimezone: svc.ApplyTimezone}
 	inviteHandler := NewInviteHandler(database, cfg, svc.Vikunja)
@@ -417,6 +417,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequirePermission("settings.view")).Get("/api/account", accountHandler.Get)
 		r.With(auth.RequirePermission("settings.view")).Get("/api/account/export", accountHandler.Export)
 		r.With(auth.RequirePermission("settings.view")).Post("/api/account/sign-out-others", accountHandler.SignOutOthers)
+		r.With(auth.RequirePermission("settings.view")).Post("/api/account/connect", oauthHandler.Connect)
 		r.With(auth.RequirePermission("settings.view")).Post("/api/account/disconnect", accountHandler.Disconnect)
 		r.With(auth.RequirePermission("settings.view")).Post("/api/account/delete", accountHandler.Delete)
 

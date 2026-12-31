@@ -14,6 +14,8 @@ import { Badge, Section, SettingRow } from '../ui/SettingRow';
 import { LoadError, LoadingRows } from '../ui/States';
 import { PhotoField } from './MemberDialog';
 
+type Provider = OAuthProvidersResponse['providers'][number];
+
 export function AccountTab() {
   const { logout } = useAuth();
   const timezone = useTimezone();
@@ -23,6 +25,7 @@ export function AccountTab() {
   const [open, setOpen] = useState<'profile' | 'username' | 'password' | 'disconnect' | 'devices' | null>(null);
   const close = () => { setOpen(null); refetch(); };
 
+  const [connecting, setConnecting] = useState<Provider | null>(null);
   // Single sign-on comes back here after connecting.
   const connected = params.get('connected');
   const problem = params.get('error');
@@ -54,7 +57,7 @@ export function AccountTab() {
             </SettingRow>
           ) : providers.map((provider) => (
             <SettingRow key={provider.name} title={provider.displayName} badge={<Badge status="off">Not connected</Badge>} about="Connect it to sign in without a password.">
-              <a className="hz-button" aria-label={`Connect ${provider.displayName}`} href={`${import.meta.env.VITE_API_URL || ''}/api/auth/oauth/login?provider=${encodeURIComponent(provider.name)}&connect=1`}>Connect</a>
+              <button type="button" className="hz-button" aria-label={`Connect ${provider.displayName}`} onClick={() => setConnecting(provider)}>Connect</button>
             </SettingRow>
           ))}
         </div>
@@ -71,6 +74,7 @@ export function AccountTab() {
       </Section>
       {open === 'profile' && <ProfileDialog account={account} onClose={close} />}
       {(open === 'username' || open === 'password') && <CredentialDialog what={open} account={account} onClose={close} />}
+      {connecting && <ConnectDialog account={account} provider={connecting} onClose={() => setConnecting(null)} />}
       {open === 'disconnect' && <DisconnectDialog account={account} onClose={close} />}
       {open === 'devices' && <ConfirmDialog title="Sign out your other devices?" message="Everywhere else you will have to sign in again. This device stays signed in." action="Sign out others" onConfirm={() => api.post('/api/account/sign-out-others', {})} onClose={close} />}
     </>
@@ -123,6 +127,19 @@ function CredentialDialog({ what, account, onClose }: { what: 'username' | 'pass
       {(what === 'username' || !account.username) && <label className="hz-field">Username<input className="hz-input" required autoCapitalize="none" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} /></label>}
       {what === 'password' && <label className="hz-field">New password<input type="password" className="hz-input" required minLength={10} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /><span>At least 10 characters.</span></label>}
       {what === 'password' && <label className="hz-field">Confirm password<input type="password" className="hz-input" required autoComplete="new-password" value={again} onChange={(event) => setAgain(event.target.value)} /></label>}
+    </FormDialog>
+  );
+}
+
+function ConnectDialog({ account, provider, onClose }: { account: Account; provider: Provider; onClose: () => void }) {
+  const [current, setCurrent] = useState('');
+  const save = async () => {
+    const { url } = await api.post<{ url: string }>('/api/account/connect', { provider: provider.name, currentPassword: current });
+    window.location.assign(url);
+  };
+  return (
+    <FormDialog size="small" title={`Connect ${provider.displayName}`} description={`You sign in at ${provider.displayName} next, and then come back here.`} action="Continue" save={save} onClose={onClose}>
+      {account.hasPassword && <CurrentPassword value={current} onChange={setCurrent} />}
     </FormDialog>
   );
 }
