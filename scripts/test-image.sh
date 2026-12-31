@@ -12,7 +12,7 @@ clean() {
 trap clean EXIT
 
 in_volume() { docker run --rm --user root --entrypoint sh -v "$name:/data" "$image" -c "$1"; }
-start() { docker run -d --name "$name" -p "127.0.0.1:$port:8080" -e OLLAMA_URL=http://127.0.0.1:1 -v "$name:/data" "$@" >/dev/null; }
+start() { docker run -d --name "$name" -p "127.0.0.1:$port:8080" -e DATABASE_PATH=/data/sandershome.db -e OLLAMA_URL=http://127.0.0.1:1 -v "$name:/data" "$@" >/dev/null; }
 answers() { for _ in $(seq 60); do curl -fs -m 2 "http://127.0.0.1:$port/healthz" >/dev/null && return; sleep 0.5; done; return 1; }
 
 # prepare empty|root: a new volume, or one with a database where root owns everything.
@@ -48,6 +48,8 @@ for volume in empty root; do
   prepare $volume; in_volume 'mkdir -p /data/backups && chown -hR 1000:1000 /data' # As in the README. Docker resets the owner of a volume that stays empty.
   start --user 1000:1000 "$image"; check "$volume volume, user 1000 after the chown of the README" 1000 0
 done
+
+prepare empty; start -e DATABASE_PATH= "$image"; check "no DATABASE_PATH, so the data is in /app/data" 10001 0
 
 prepare root; docker volume create "$name-copies" >/dev/null
 start -v "$name-copies:/copies" "$image"; answers

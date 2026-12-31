@@ -2,7 +2,7 @@
 # Volumes from earlier versions belong to root. Hand them over once, then run without root.
 set -e
 if [ "$(id -u)" = 0 ]; then
-  database="${DATABASE_PATH:-/data/sandershome.db}"
+  database="${DATABASE_PATH:-./data/sandershome.db}" # As the server does.
   mkdir -p "$(dirname "$database")"
   # The data folder itself may be a link. Links inside it are not followed.
   data="$(readlink -f "$(dirname "$database")")"
