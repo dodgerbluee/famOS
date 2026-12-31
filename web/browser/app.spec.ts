@@ -335,6 +335,53 @@ test('display choices reach every open screen', async ({ browser, request }) => 
   await expect(clock).toHaveText(/[AP]M/);
 });
 
+test('an open screen gets display choices when answers are slow or lost', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  let answers: 'normal' | 'held' | 'lost' = 'normal';
+  let held = 0;
+  let lost = 0;
+  let release = () => {};
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/config', async (route) => {
+    if (answers === 'lost') { lost++; await route.abort(); return; }
+    const response = await route.fetch();
+    if (answers === 'held') { held++; await released; }
+    await route.fulfill({ response });
+  });
+  let drop = () => {};
+  await page.routeWebSocket('**/ws', (socket) => {
+    socket.connectToServer();
+    drop = () => { void socket.close(); };
+  });
+  const save = async (data: Record<string, string>) => expect((await request.put('/api/settings', { data })).ok()).toBeTruthy();
+  await page.goto('/');
+  const clock = page.locator('.briefing-time');
+  const currency = () => page.evaluate(() => (JSON.parse(localStorage.getItem('horizon-display') ?? '{}') as { currencySymbol?: string }).currencySymbol);
+  await expect.poll(currency).toBe('$');
+  await expect(clock).toHaveText(/[AP]M/);
+  try {
+    // The answer to the first change is still on its way when the second one is made.
+    answers = 'held';
+    await save({ display_clock: '24' });
+    await expect.poll(() => held).toBeGreaterThan(0);
+    answers = 'lost';
+    await save({ display_currency_symbol: '€' });
+    release();
+    await expect(clock).toHaveText(/^\d\d:\d\d$/);
+    await expect.poll(() => lost).toBeGreaterThan(0);
+    answers = 'normal';
+    await expect.poll(currency, { timeout: 15_000 }).toBe('€');
+    // A change made while the connection was gone.
+    drop();
+    await save({ display_currency_symbol: '£' });
+    await expect.poll(currency, { timeout: 15_000 }).toBe('£');
+  } finally {
+    release();
+    await save({ display_clock: '', display_currency_symbol: '' });
+  }
+});
+
 test('a wall screen loads a new version by itself', async ({ browser, request }) => {
   await adminApi(request);
   const { pairingToken } = await (await request.post('/api/kiosks', { data: { name: 'Kitchen' } })).json() as { pairingToken: string };
