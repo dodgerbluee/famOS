@@ -11,6 +11,7 @@ import { FormDialog } from '../ui/FormDialog';
 import { Dialog } from '../ui/Dialog';
 import { AvatarPhotoPicker } from './AvatarPhotoPicker';
 import { MemberPermissions } from './MemberPermissions';
+import { useOwnPassword } from './ownPassword';
 
 export function PhotoField({ name, color, photo, onChange }: { name: string; color: string; photo: string; onChange: (url: string) => void }) {
   return (
@@ -53,6 +54,9 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
   });
   const set = (change: Partial<typeof form>) => setForm({ ...form, ...change });
   const today = getDateKey(new Date(), useTimezone());
+  const newPassword = !self && (signsIn || Boolean(form.username.trim())) && Boolean(form.password);
+  const newAdmin = isAdmin && !self && form.role === 'admin' && member.role !== 'admin';
+  const own = useOwnPassword(newPassword || newAdmin, newPassword ? `Confirms the new password for ${member.name}.` : `Confirms that ${member.name} becomes an admin.`);
 
   const save = async () => {
     const { username, password, role, disabled, email, ...profile } = form;
@@ -64,6 +68,7 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
       ...(!self && (signsIn || username.trim()) ? { username: username.trim(), ...(password ? { password } : {}) } : {}),
       ...(isAdmin && !self && role !== member.role ? { role } : {}),
       ...(isAdmin && !self && disabled !== (member.disabled ?? false) ? { disabled } : {}),
+      ...own.sent,
     });
     refreshFamily();
   };
@@ -72,7 +77,7 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
     <FormDialog
       title={`Edit ${member.name}`}
       save={save}
-      canSave={Boolean(form.name.trim())}
+      canSave={Boolean(form.name.trim()) && own.canSave}
       remove={self ? undefined : {
         action: 'Remove', title: `Remove ${member.name}?`, message: REMOVAL[isAdult ? 'adult' : 'kid'](member.name),
         run: async () => { await api.delete(`/api/family/${member.id}`); refreshFamily(); },
@@ -98,6 +103,7 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
           {signsIn && <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-brand" checked={!form.disabled} onChange={(event) => set({ disabled: !event.target.checked })} />Can sign in</label>}
         </fieldset>
       )}
+      {own.field}
     </FormDialog>
   );
 }

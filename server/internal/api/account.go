@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sandershome/server/internal/auth"
+	"github.com/sandershome/server/internal/db"
 	"github.com/sandershome/server/internal/logs"
 	"github.com/sandershome/server/internal/oauth"
 )
@@ -67,6 +68,10 @@ func confirms(w http.ResponseWriter, r *http.Request, logins *signInLimiter, has
 		writeError(w, http.StatusConflict, "This account has no password to confirm this with. "+advice)
 		return false
 	}
+	if password == "" {
+		writeError(w, http.StatusForbidden, "type your current password to confirm this")
+		return false
+	}
 	if tooBusy(w) {
 		return false
 	}
@@ -88,15 +93,15 @@ func confirms(w http.ResponseWriter, r *http.Request, logins *signInLimiter, has
 	return true
 }
 
-// checked is confirms for the person signed in.
-func (h *AccountHandler) checked(w http.ResponseWriter, r *http.Request, password string) bool {
+// confirmsThemselves is confirms for the person signed in.
+func confirmsThemselves(w http.ResponseWriter, r *http.Request, database *db.DB, logins *signInLimiter, password string) bool {
 	user := auth.UserFromContext(r.Context())
 	var hash string
-	if err := h.family.db.QueryRow(`SELECT COALESCE(password_hash, '') FROM family_members WHERE id = ?`, user.MemberID).Scan(&hash); err != nil {
+	if err := database.QueryRow(`SELECT COALESCE(password_hash, '') FROM family_members WHERE id = ?`, user.MemberID).Scan(&hash); err != nil {
 		writeError(w, http.StatusInternalServerError, "could not check your password")
 		return false
 	}
-	return confirms(w, r, h.logins, hash, password)
+	return confirms(w, r, logins, hash, password)
 }
 
 func (h *AccountHandler) SignOutOthers(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +122,7 @@ func (h *AccountHandler) Disconnect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if !h.checked(w, r, req.CurrentPassword) {
+	if !confirmsThemselves(w, r, h.family.db, h.logins, req.CurrentPassword) {
 		return
 	}
 	if err := oauth.LinkMember(h.family.db, auth.UserFromContext(r.Context()).MemberID, "", ""); err != nil {
@@ -189,7 +194,7 @@ func (h *AccountHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if !h.checked(w, r, req.CurrentPassword) {
+	if !confirmsThemselves(w, r, h.family.db, h.logins, req.CurrentPassword) {
 		return
 	}
 	user := auth.UserFromContext(r.Context())

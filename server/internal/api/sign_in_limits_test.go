@@ -132,7 +132,7 @@ func TestPasswordsWorkWhenSingleSignOnIsFirst(t *testing.T) {
 	database, call := household(t)
 	hash, _ := auth.HashPassword("right-one-1")
 	database.Exec(`UPDATE family_members SET username = id, password_hash = ? WHERE id IN ('mom', 'sam')`, hash)
-	expect(t, call("mom", "POST", "/api/admin/oauth-providers", `{"name":"home","displayName":"Home","providerType":"generic_oidc","clientId":"c","clientSecret":"s","issuerUrl":"`+service.URL+`"}`), 201, "add a provider")
+	expect(t, call("mom", "POST", "/api/admin/oauth-providers", `{"name":"home","displayName":"Home","providerType":"generic_oidc","clientId":"c","clientSecret":"s","currentPassword":"right-one-1","issuerUrl":"`+service.URL+`"}`), 201, "add a provider")
 	// The router of the tests has OAUTH_ALLOW_LOCAL_LOGIN off.
 	if body := call("mom", "GET", "/api/admin/sign-in", "").Body.String(); !strings.Contains(body, `"passwordFirst":false`) {
 		t.Fatalf("Admin says %s", body)

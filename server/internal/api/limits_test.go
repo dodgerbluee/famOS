@@ -11,7 +11,8 @@ import (
 
 func TestParentsNeverSeeAdminInvites(t *testing.T) {
 	database, as := household(t)
-	expect(t, as("mom", "POST", "/api/invites", `{"role":"admin"}`), 200, "admin invite")
+	givePassword(t, database, "mom", momsPassword)
+	expect(t, as("mom", "POST", "/api/invites", `{"role":"admin","currentPassword":"moms-own-1"}`), 200, "admin invite")
 	expect(t, as("mom", "POST", "/api/invites", `{"role":"kid"}`), 200, "kid invite")
 	roles := func(who string) string {
 		var list []struct{ Role string }

@@ -103,7 +103,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	familyHandler := &FamilyHandler{db: database, hub: hub, cash: svc.Cash, vikunja: svc.Vikunja, choreTemplates: svc.ChoreTemplates, logins: newSignInLimiter(cfg, database)}
 	authHandler := &AuthHandler{db: database, cfg: cfg, vikunja: svc.Vikunja,
 		logins: familyHandler.logins, applyTimezone: svc.ApplyTimezone}
-	inviteHandler := NewInviteHandler(database, cfg, svc.Vikunja)
+	inviteHandler := NewInviteHandler(database, cfg, svc.Vikunja, familyHandler.logins)
 	kioskHandler := NewKioskHandler(database, cfg)
 	cashHandler := NewSandersCashHandler(svc.Cash, hub, loc)
 	rewardsHandler := NewRewardsHandler(svc.Rewards, svc.Cash, hub)
@@ -132,7 +132,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	oauthReg.Load()
 	oauthHandler := NewOAuthHandler(database, cfg, svc.Vikunja, oauthReg)
 	oauthHandler.logins = authHandler.logins // One count per account, whichever way it is tried.
-	oauthAdminHandler := NewOAuthAdminHandler(database, oauthReg)
+	oauthAdminHandler := NewOAuthAdminHandler(database, oauthReg, familyHandler.logins)
 	accountHandler := &AccountHandler{family: familyHandler, registry: oauthReg, logins: familyHandler.logins}
 	dashboardHandler := &DashboardHandler{
 		db:       database,

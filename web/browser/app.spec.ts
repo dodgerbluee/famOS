@@ -138,7 +138,8 @@ test('an adult gives a kid a login from Settings', async ({ browser, request }) 
   await page.goto('/settings/people');
   await page.getByRole('button', { name: 'Edit Lee' }).click();
   await page.getByLabel('Username').fill('lee');
-  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByLabel(/^Password/).fill(PASSWORD);
+  await page.getByLabel('Your own password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   await (await pageFor(browser, 'lee')).goto('/');
@@ -993,4 +994,5 @@ test('Home does not call a day open when its events or chores did not load', asy
   for (let i = 0; i < 9; i++) await page.getByRole('button', { name: 'Next week' }).click();
   await expect(week.getByText('Unavailable')).toHaveCount(7);
   await expect(week.getByText('Open', { exact: true })).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'wait' });
 });

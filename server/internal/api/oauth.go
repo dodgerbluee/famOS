@@ -68,12 +68,7 @@ func (h *OAuthHandler) Connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := auth.UserFromContext(r.Context())
-	var hash string
-	if err := h.db.QueryRow(`SELECT COALESCE(password_hash, '') FROM family_members WHERE id = ?`, user.MemberID).Scan(&hash); err != nil {
-		writeError(w, http.StatusInternalServerError, "could not check your password")
-		return
-	}
-	if !confirms(w, r, h.logins, hash, req.CurrentPassword) {
+	if !confirmsThemselves(w, r, h.db, h.logins, req.CurrentPassword) {
 		return
 	}
 	if address, ok := h.begin(w, r, req.Provider, user.MemberID, user.SessionID); ok {
