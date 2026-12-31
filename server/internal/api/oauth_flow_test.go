@@ -175,6 +175,18 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 	}
 	expect(t, start("wrong"), 403, "connect with a wrong password")
 	expect(t, send(router, "POST", "/api/account/connect", `{"provider":"home","currentPassword":"pw"}`, ""), 401, "connect while signed out")
+	// Mom's account is already linked. Without a password, an open session proves nothing.
+	database.Exec(`UPDATE family_members SET password_hash = '' WHERE id = 'mom'`)
+	refused := start("")
+	expect(t, refused, 409, "connect without a password")
+	if !strings.Contains(refused.Body.String(), "Ask an admin to set one") {
+		t.Fatalf("refusal: %s", refused.Body)
+	}
+	var begun int
+	if database.QueryRow(`SELECT COUNT(*) FROM oauth_states WHERE member_id = 'mom'`).Scan(&begun); begun != 0 {
+		t.Fatal("a refused connection was begun")
+	}
+	database.Exec(`UPDATE family_members SET password_hash = ? WHERE id = 'mom'`, hash)
 	// finish connects with session, after meanwhile happened at the provider.
 	finish := func(session string, meanwhile func()) string {
 		t.Helper()

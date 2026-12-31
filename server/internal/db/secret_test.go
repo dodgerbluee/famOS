@@ -215,3 +215,111 @@ func TestClearingOldKeysIsTriedAgain(t *testing.T) {
 		t.Fatalf("%d keys can be read after the next start", left)
 	}
 }
+
+func TestClearingOldKeysNeverStopsAStart(t *testing.T) {
+	path := usedForYears(t)
+	start := func() *DB {
+		t.Helper()
+		d, err := New(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Migrate(); err != nil {
+			t.Fatalf("did not start: %v", err)
+		}
+		return d
+	}
+	mark := func(d *DB) (mark int) {
+		t.Helper()
+		if err := d.QueryRow(`PRAGMA application_id`).Scan(&mark); err != nil {
+			t.Fatal(err)
+		}
+		return mark
+	}
+
+	// Too little room: it starts anyway, and does not begin.
+	measure := freeSpace
+	t.Cleanup(func() { freeSpace = measure })
+	freeSpace = func(string) (uint64, error) { return 1 << 20, nil }
+	d := start()
+	if err := d.clearOldKeys(); err == nil || !strings.Contains(err.Error(), "1 MB is free") {
+		t.Fatalf("without room: %v", err)
+	}
+	if mark(d) != oldKeysInside || readable(t, path) == 0 {
+		t.Fatal("without room, it did not stay on the list")
+	}
+	freeSpace = measure
+
+	// As a kill in the middle leaves it: the next start leaves it out, the one after tries again.
+	if err := d.markOldKeys(clearingOldKeys); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	os.WriteFile(path+".clearing", []byte("half"), 0o600)
+	os.WriteFile(path+".clearing-journal", []byte("half"), 0o600)
+	d = start()
+	if hasContent(path+".clearing") || hasContent(path+".clearing-journal") {
+		t.Fatal("left half a copy")
+	}
+	if mark(d) != oldKeysInside || readable(t, path) == 0 {
+		t.Fatal("tried again right after it was cut short")
+	}
+	d.Close()
+	d = start()
+	defer d.Close()
+	if mark(d) != 0 {
+		t.Fatal("not done")
+	}
+	if left := readable(t, path); left != 0 {
+		t.Fatalf("%d keys can be read", left)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*clearing*")); len(left) != 0 {
+		t.Fatalf("temporary files left: %v", left)
+	}
+}
+
+func TestRoomToClearIsMeasured(t *testing.T) {
+	d, err := New(usedForYears(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.roomToClear(d.path); err != nil {
+		t.Fatal(err)
+	}
+	if free, err := freeSpace(t.TempDir()); err != nil || free == 0 {
+		t.Fatalf("free space: %d %v", free, err)
+	}
+}
+
+func TestClearingOldKeysKeepsTheFileInPlace(t *testing.T) {
+	target := usedForYears(t)
+	path := filepath.Join(t.TempDir(), "link.db")
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	d, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the link was replaced: %v %v", info, err)
+	}
+	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("rights changed: %v %v", info, err)
+	}
+	if left := readable(t, target); left != 0 {
+		t.Fatalf("%d keys can be read", left)
+	}
+	var mode string
+	var providers int
+	d.QueryRow(`PRAGMA journal_mode`).Scan(&mode)
+	d.QueryRow(`SELECT COUNT(*) FROM ai_providers`).Scan(&providers)
+	if mode != "wal" || providers != 200 {
+		t.Fatalf("journal %q, %d providers", mode, providers)
+	}
+}

@@ -56,8 +56,8 @@ export function AccountTab() {
               <button type="button" className="hz-button" aria-label={`Disconnect ${account.providerName}`} disabled={!account.hasPassword} title={account.hasPassword ? undefined : 'Set a password first'} onClick={() => setOpen('disconnect')}>Disconnect</button>
             </SettingRow>
           ) : providers.map((provider) => (
-            <SettingRow key={provider.name} title={provider.displayName} badge={<Badge status="off">Not connected</Badge>} about="Connect it to sign in without a password.">
-              <button type="button" className="hz-button" aria-label={`Connect ${provider.displayName}`} onClick={() => setConnecting(provider)}>Connect</button>
+            <SettingRow key={provider.name} title={provider.displayName} badge={<Badge status="off">Not connected</Badge>} about={account.hasPassword ? 'Connect it to sign in without a password.' : 'Ask an admin to set a password for you first, then connect it here.'}>
+              <button type="button" className="hz-button" aria-label={`Connect ${provider.displayName}`} disabled={!account.hasPassword} onClick={() => setConnecting(provider)}>Connect</button>
             </SettingRow>
           ))}
         </div>
@@ -74,7 +74,7 @@ export function AccountTab() {
       </Section>
       {open === 'profile' && <ProfileDialog account={account} onClose={close} />}
       {(open === 'username' || open === 'password') && <CredentialDialog what={open} account={account} onClose={close} />}
-      {connecting && <ConnectDialog account={account} provider={connecting} onClose={() => setConnecting(null)} />}
+      {connecting && <ConnectDialog provider={connecting} onClose={() => setConnecting(null)} />}
       {open === 'disconnect' && <DisconnectDialog account={account} onClose={close} />}
       {open === 'devices' && <ConfirmDialog title="Sign out your other devices?" message="Everywhere else you will have to sign in again. This device stays signed in." action="Sign out others" onConfirm={() => api.post('/api/account/sign-out-others', {})} onClose={close} />}
     </>
@@ -131,7 +131,7 @@ function CredentialDialog({ what, account, onClose }: { what: 'username' | 'pass
   );
 }
 
-function ConnectDialog({ account, provider, onClose }: { account: Account; provider: Provider; onClose: () => void }) {
+function ConnectDialog({ provider, onClose }: { provider: Provider; onClose: () => void }) {
   const [current, setCurrent] = useState('');
   const save = async () => {
     const { url } = await api.post<{ url: string }>('/api/account/connect', { provider: provider.name, currentPassword: current });
@@ -139,7 +139,7 @@ function ConnectDialog({ account, provider, onClose }: { account: Account; provi
   };
   return (
     <FormDialog size="small" title={`Connect ${provider.displayName}`} description={`You sign in at ${provider.displayName} next, and then come back here.`} action="Continue" save={save} onClose={onClose}>
-      {account.hasPassword && <CurrentPassword value={current} onChange={setCurrent} />}
+      <CurrentPassword value={current} onChange={setCurrent} />
     </FormDialog>
   );
 }

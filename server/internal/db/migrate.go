@@ -5,10 +5,8 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -127,6 +125,9 @@ func (d *DB) Migrate() error {
 	if err := d.clearOldKeys(); err != nil {
 		logs.Warnf("old keys may still be readable inside the database file. Horizon tries to clear them again at the next start, which needs room for a second copy of it: %v", err)
 	}
+	if err := d.Ping(); err != nil {
+		return err
+	}
 
 	ensureFamiliesForMembers(d)
 	// This can only succeed once shared names are gone, so it is not numbered.
@@ -143,10 +144,10 @@ func (d *DB) Migrate() error {
 func (d *DB) keepCopy(version int, now time.Time) error {
 	first := fmt.Sprintf("%s.before-v%d", d.path, len(migrations))
 	unfinished := first + ".unfinished"
-	if err := os.Remove(unfinished); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := removeCopy(unfinished); err != nil {
 		return err
 	}
-	defer os.Remove(unfinished)
+	defer removeCopy(unfinished)
 	if err := d.copyTo(unfinished); err != nil {
 		return err
 	}
