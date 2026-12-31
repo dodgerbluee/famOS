@@ -214,7 +214,7 @@ test('someone who only uses single sign-on can be edited and turned off', async 
   // Linking needs a real provider, so the server's answers are changed to say it happened.
   const saved: Record<string, unknown>[] = [];
   await page.route('**/api/family', async (route) => {
-    const members = await (await route.fetch()).json() as { id: string }[];
+    const members = await (await request.get('/api/family')).json() as { id: string }[];
     await route.fulfill({ json: members.map((member) => (member.id === id ? { ...member, canLogin: false, singleSignOn: true } : member)) });
   });
   await page.route(`**/api/family/${id}`, async (route) => {
