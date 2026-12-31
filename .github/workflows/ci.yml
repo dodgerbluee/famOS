@@ -72,7 +72,7 @@ jobs:
           fail-on-severity: high
 
   workflows:
-    uses: dodgerbluee/workflows/.github/workflows/lint-workflows.yml@b92073be35bae8dde40d6782dfc4570844b0f4d5 # v2
+    uses: dodgerbluee/workflows/.github/workflows/lint-workflows.yml@847f0ec7ae6e1125ea43ce82c542ea885044a2cd # v2
 
   image:
     needs: [test, compose]
@@ -82,4 +82,4 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-    uses: dodgerbluee/workflows/.github/workflows/image.yml@b92073be35bae8dde40d6782dfc4570844b0f4d5 # v2
+    uses: dodgerbluee/workflows/.github/workflows/image.yml@847f0ec7ae6e1125ea43ce82c542ea885044a2cd # v2
