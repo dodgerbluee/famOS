@@ -13,6 +13,8 @@ import (
 type CamerasHandler struct {
 	client *frigate.Client
 	hub    *Hub
+	// openURL is where people open Frigate, when that is not where Horizon asks.
+	openURL func() string
 }
 
 func NewCamerasHandler(client *frigate.Client, hub *Hub) *CamerasHandler {
@@ -20,6 +22,12 @@ func NewCamerasHandler(client *frigate.Client, hub *Hub) *CamerasHandler {
 }
 
 func (h *CamerasHandler) OpenFrigate(w http.ResponseWriter, r *http.Request) {
+	if h.openURL != nil {
+		if address := h.openURL(); address != "" {
+			http.Redirect(w, r, address, http.StatusFound)
+			return
+		}
+	}
 	baseURL := h.client.BaseURL()
 	if baseURL == "" {
 		writeError(w, http.StatusBadGateway, "Frigate is not configured")

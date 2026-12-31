@@ -48,6 +48,14 @@ func TestSavedKeysStayWithTheirServers(t *testing.T) {
 	put(`{"seerr_url":""}`, 200, "remove the address")
 	put(`{"seerr_url":"http://elsewhere:5055"}`, 400, "move in two steps")
 	put(`{"seerr_url":"http://elsewhere:5055","seerr_api_key":"new"}`, 200, "move with a new key")
+	put(`{"frigate_url":"http://cam:8971","frigate_password":"secret","frigate_proxy_secret":"secret"}`, 200, "set up cameras")
+	put(`{"frigate_url":"http://elsewhere:8971","frigate_password":"new"}`, 400, "move the cameras without their proxy secret")
+	put(`{"frigate_url":"http://elsewhere:8971","frigate_password":"new","frigate_proxy_secret":""}`, 200, "move the cameras and drop it")
+	put(`{"frigate_open_url":"javascript:alert(1)"}`, 400, "a link that is no web address")
+	put(`{"frigate_open_url":"https://cam.example.com"}`, 200, "where people open Frigate")
+	if to := as("dad", "GET", "/api/cameras/frigate/open", "").Header().Get("Location"); to != "https://cam.example.com" {
+		t.Errorf("Open Frigate goes to %q", to)
+	}
 	expect(t, as("dad", "POST", "/api/settings/mqtt/test", `{"host":"127.0.0.1","port":"1","username":"x","password":"********"}`), 400, "test another broker")
 	expect(t, as("mom", "PUT", "/api/family/sam", `{"birthday":"0001-01-01"}`), 400, "a birthday in year 1")
 }

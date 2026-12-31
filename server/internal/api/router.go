@@ -112,6 +112,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	aiHandler := NewAIHandler(svc.AI, svc.Weather, svc.Calendar, svc.Cash, loc)
 	camerasHandler := NewCamerasHandler(svc.Frigate, hub)
 	settingsHandler := &SettingsHandler{db: database, frigate: svc.Frigate, currency: svc.Currency, vikunja: svc.Vikunja, hub: hub, timezone: cfg.Timezone, applyTimezone: svc.ApplyTimezone, applyMQTT: svc.ApplyMQTT}
+	camerasHandler.openURL = func() string { return settingsHandler.getSetting("frigate_open_url") }
 	aiProvidersHandler := NewAIProvidersHandler(database, svc.AI, cfg)
 	gatusSvc := service.NewGatusService(database)
 	seerrSvc := service.NewSeerrService(database)
