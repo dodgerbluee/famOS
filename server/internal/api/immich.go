@@ -15,10 +15,11 @@ const immichKeyMask = "••••••••"
 
 type ImmichHandler struct {
 	svc *service.ImmichService
+	hub *Hub
 }
 
-func NewImmichHandler(svc *service.ImmichService) *ImmichHandler {
-	return &ImmichHandler{svc: svc}
+func NewImmichHandler(svc *service.ImmichService, hub *Hub) *ImmichHandler {
+	return &ImmichHandler{svc: svc, hub: hub}
 }
 
 // ── Screensaver feed + asset proxy ──
@@ -114,7 +115,7 @@ func (h *ImmichHandler) ReportPhoto(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ImmichHandler) ListReports(w http.ResponseWriter, r *http.Request) {
-	reports, err := h.svc.ListPendingReports()
+	reports, err := h.svc.ListPendingReports(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -123,21 +124,35 @@ func (h *ImmichHandler) ListReports(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ImmichHandler) IgnoreReport(w http.ResponseWriter, r *http.Request) {
-	h.resolveReport(w, r, "ignored")
-}
-
-func (h *ImmichHandler) RemoveReport(w http.ResponseWriter, r *http.Request) {
-	h.resolveReport(w, r, "removed")
-}
-
-func (h *ImmichHandler) resolveReport(w http.ResponseWriter, r *http.Request, resolution string) {
-	if err := h.svc.ResolveReport(chi.URLParam(r, "id"), resolution); err != nil {
+	if err := h.svc.ResolveReport(chi.URLParam(r, "id")); err != nil {
 		if errors.Is(err, service.ErrImmichReportNotFound) {
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// RemoveReport takes the reported photo out of its Immich album. The hub
+// tells every running screensaver the album changed, so it stops showing the
+// photo straight away.
+func (h *ImmichHandler) RemoveReport(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.RemoveReport(r.Context(), chi.URLParam(r, "id")); err != nil {
+		var removalErr *service.AlbumRemovalError
+		switch {
+		case errors.As(err, &removalErr):
+			writeError(w, http.StatusBadGateway, removalErr.Message)
+		case errors.Is(err, service.ErrImmichReportNotFound):
+			writeError(w, http.StatusNotFound, err.Error())
+		default:
+			writeError(w, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+	if h.hub != nil {
+		h.hub.Broadcast("immich_album_updated", nil)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }

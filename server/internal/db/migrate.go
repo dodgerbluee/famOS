@@ -34,6 +34,46 @@ var migrations = []func(*DB) error{
 		return addColumns(d, []column{{"calendar_sources", "last_error", "TEXT NOT NULL DEFAULT ''"}})
 	},
 	moveCameraVariablesToSettings,
+	dropImmichPhotoExclusions,
+}
+
+// dropImmichPhotoExclusions removes the local hidden-photo list: removals now go
+// through the Immich API, so the app no longer hides photos on its own. Reports
+// that were marked removed while a photo sat on that list reopen as pending, so
+// they can be removed from the album through Immich. A pair that already has a
+// pending report keeps it, because only one pending report may exist per source
+// and photo. Fresh databases never had the list, so this is a no-op there.
+func dropImmichPhotoExclusions(d *DB) error {
+	var present int
+	if err := d.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'immich_photo_exclusions'`).Scan(&present); err != nil {
+		return err
+	}
+	if present == 0 {
+		return nil
+	}
+	// Only the newest removed report per source and photo reopens, and never
+	// when the pair already has a pending report: the partial unique index
+	// allows one pending report per source and photo.
+	if _, err := d.Exec(`
+		WITH newest AS (
+			SELECT MAX(id) AS id FROM immich_photo_reports
+			WHERE status = 'removed'
+			GROUP BY source_id, asset_id
+		)
+		UPDATE immich_photo_reports SET status = 'pending', resolved_at = NULL
+		WHERE id IN (SELECT id FROM newest)
+		AND NOT EXISTS (
+			SELECT 1 FROM immich_photo_reports AS p
+			WHERE p.source_id = immich_photo_reports.source_id
+			  AND p.asset_id = immich_photo_reports.asset_id
+			  AND p.status = 'pending'
+		)`); err != nil {
+		return fmt.Errorf("reopen excluded photo reports: %w", err)
+	}
+	if _, err := d.Exec(`DROP TABLE immich_photo_exclusions`); err != nil {
+		return fmt.Errorf("drop immich_photo_exclusions: %w", err)
+	}
+	return nil
 }
 
 // Migrate brings the database to the current schema. An existing database is

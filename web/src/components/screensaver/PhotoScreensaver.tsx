@@ -2,7 +2,10 @@ import { useEffect, useState, useRef } from 'react';
 import { api, immichAssetUrl } from '../../api/client';
 import { useIdleScreen } from '../../hooks/useIdleScreen';
 import { useIdleReporter } from '../../contexts/IdleContext';
+import { useWebSocket } from '../../hooks/useWebSocket';
+import { useConnected } from '../../contexts/WebSocketContext';
 import { shuffleAvoidingRepeat, type ImmichAsset } from '../../lib/photoOrder';
+import { albumAfterRefresh } from '../../lib/albumRefresh';
 import {
   photoReportsPath,
   photoReportBusy,
@@ -45,6 +48,15 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
   const gestureStartRef = useRef<{ x: number; y: number } | null>(null);
   const albumFetchedAt = useRef(0);
   const idleSession = useRef<AbortSignal | null>(null);
+  const loadAlbumRef = useRef<(forced: boolean) => Promise<void>>(async () => {});
+  const displayPhotoRef = useRef<(asset: ImmichAsset, index: number) => void>(() => {});
+
+  const scheduleNext = () => {
+    if (rotateRef.current) clearTimeout(rotateRef.current);
+    rotateRef.current = setTimeout(() => {
+      void goNextRef.current();
+    }, DISPLAY_INTERVAL);
+  };
   const photoURL = front === 'a' ? srcA : srcB;
   const visible = active && Boolean(photoURL);
   const currentPhoto = photos[currentIndex];
@@ -52,6 +64,21 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
     ? `/api/immich/assets/${encodeURIComponent(currentPhoto.id)}/motion?source=${encodeURIComponent(currentPhoto.sourceId)}`
     : null;
   const playing = visible && motionEnabled && Boolean(motionURL) && !motionError;
+
+  const connected = useConnected();
+  const wasConnectedRef = useRef(connected);
+
+  // Removing a reported photo on another screen reaches every client: refresh
+  // the album right away instead of waiting for the next cache expiry.
+  useWebSocket((msg) => {
+    if (msg.type === 'immich_album_updated') void loadAlbumRef.current(true);
+  });
+
+  // Messages are not replayed across a gap, so resync when the connection returns.
+  useEffect(() => {
+    if (connected && !wasConnectedRef.current) void loadAlbumRef.current(true);
+    wasConnectedRef.current = connected;
+  }, [connected]);
 
   useEffect(() => {
     setIdle(visible);
@@ -77,6 +104,9 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
     if (!active) {
       if (rotateRef.current) clearTimeout(rotateRef.current);
       inflightRef.current = false;
+      // Wake up fresh: the album may have changed while the screen was idle.
+      albumFetchedAt.current = 0;
+      loadAlbumRef.current = async () => {};
       return;
     }
 
@@ -84,12 +114,50 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
     const session = controller.signal;
     idleSession.current = session;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    const loadAlbum = async () => {
-      if (photosRef.current.length && Date.now() - albumFetchedAt.current < ALBUM_REFRESH_MS) return;
+    const loadAlbum = async (forced: boolean) => {
+      if (!forced && photosRef.current.length && Date.now() - albumFetchedAt.current < ALBUM_REFRESH_MS) return;
       try {
         const assets = await api.get<ImmichAsset[]>('/api/immich/album');
         if (session.aborted) return;
         const shuffled = shuffleAvoidingRepeat(assets, lastShownRef.current);
+
+        if (forced && photosRef.current.length) {
+          // A photo was removed from the album. Keep the photo on screen when
+          // it is still there, move to another one when it was removed, and
+          // stop showing photos when the album is empty.
+          const { photos: nextPhotos, index } = albumAfterRefresh(photosRef.current, currentIndexRef.current, shuffled);
+          albumFetchedAt.current = Date.now();
+          if (index < 0) {
+            photosRef.current = [];
+            setPhotos([]);
+            currentIndexRef.current = 0;
+            setCurrentIndex(0);
+            lastShownRef.current = null;
+            setSrcA('');
+            setSrcB('');
+            setMotionReady(false);
+            setMotionError(false);
+            setReportState(null);
+            return;
+          }
+          const asset = nextPhotos[index];
+          const url = immichAssetUrl(asset.id, asset.sourceId, 'preview');
+          try {
+            await preloadImage(url);
+          } catch {
+            if (session.aborted) return;
+            // Keep the working photos on screen and try again shortly.
+            retry = setTimeout(() => { void loadAlbum(true); }, ALBUM_RETRY_MS);
+            return;
+          }
+          if (session.aborted) return;
+          photosRef.current = nextPhotos;
+          setPhotos(nextPhotos);
+          displayPhotoRef.current(asset, index);
+          scheduleNext();
+          return;
+        }
+
         for (const [index, asset] of shuffled.slice(0, 8).entries()) {
           const url = immichAssetUrl(asset.id, asset.sourceId, 'preview');
           try {
@@ -115,9 +183,10 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
       } catch {
         // Keep the last working photo or dashboard on screen during an outage.
       }
-      if (!session.aborted) retry = setTimeout(() => { void loadAlbum(); }, ALBUM_RETRY_MS);
+      if (!session.aborted) retry = setTimeout(() => { void loadAlbum(false); }, ALBUM_RETRY_MS);
     };
-    void loadAlbum();
+    loadAlbumRef.current = loadAlbum;
+    void loadAlbum(false);
 
     const updateClock = () => setNow(new Date());
     updateClock();
@@ -125,16 +194,10 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
     return () => {
       controller.abort();
       if (retry) clearTimeout(retry);
+      loadAlbumRef.current = async () => {};
       clearInterval(clockInterval);
     };
   }, [active]);
-
-  const scheduleNext = () => {
-    if (rotateRef.current) clearTimeout(rotateRef.current);
-    rotateRef.current = setTimeout(() => {
-      void goNextRef.current();
-    }, DISPLAY_INTERVAL);
-  };
 
   useEffect(() => {
     if (!active || photos.length === 0) return;
@@ -208,6 +271,7 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
   };
   useEffect(() => {
     goNextRef.current = () => changePhoto(1);
+    displayPhotoRef.current = showPhoto;
   });
 
   if (!visible) return null;
@@ -320,18 +384,22 @@ export function PhotoScreensaver({ timeout }: { timeout: number }) {
         </div>
 
         <div className="screensaver-actions">
-          {showInfo && currentPhoto && (
-            <div id="screensaver-photo-info" className="screensaver-info">
-              <div className="break-words font-semibold text-ink">{currentPhoto.sourceName || 'Immich Album'}</div>
-              {photoDate && !Number.isNaN(photoDate.getTime()) && (
-                <div className="mt-1 text-sm text-ink-muted">
-                  {formatDate(photoDate, timezone, { year: 'numeric', month: 'long', day: 'numeric' })} · {formatTime(photoDate, timezone)}
+          {(Boolean(showInfo && currentPhoto) || motionError || Boolean(reportMessage)) && (
+            <div className="screensaver-messages">
+              {showInfo && currentPhoto && (
+                <div id="screensaver-photo-info" className="screensaver-info">
+                  <div className="break-words font-semibold text-ink">{currentPhoto.sourceName || 'Immich Album'}</div>
+                  {photoDate && !Number.isNaN(photoDate.getTime()) && (
+                    <div className="mt-1 text-sm text-ink-muted">
+                      {formatDate(photoDate, timezone, { year: 'numeric', month: 'long', day: 'numeric' })} · {formatTime(photoDate, timezone)}
+                    </div>
+                  )}
                 </div>
               )}
+              {motionError && <p className="screensaver-info text-sm text-ink" role="status">Live Photo unavailable</p>}
+              {reportMessage && <p className="screensaver-info text-sm text-ink" role="status">{reportMessage}</p>}
             </div>
           )}
-          {motionError && !showInfo && <p className="screensaver-info text-sm text-ink" role="status">Live Photo unavailable</p>}
-          {reportMessage && !showInfo && <p className="screensaver-info text-sm text-ink" role="status">{reportMessage}</p>}
           {(chromeVisible || motionURL || motionEnabled || showInfo) && (
             <div className="screensaver-toolbar" role="group" aria-label="Photo controls">
               {(motionURL || motionEnabled) && (
