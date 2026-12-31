@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
-import { api, immichAssetUrl } from '../../api/client';
+import { ApiError, api, immichAssetUrl } from '../../api/client';
 import { askConfirm } from '../../lib/confirm';
 import {
   photoReportsPath,
+  reportAlbumLabel,
   reportIgnorePath,
   reportRemovePath,
   reportResolvedFrom,
   type PendingPhotoReport,
 } from '../../lib/photoReports';
-import { toastError } from '../../lib/toast';
+import { toast, toastError } from '../../lib/toast';
 import { formatDate, useTimezone } from '../../lib/timezone';
 
 /** Reports that people sent from the screensaver, for an adult to review. */
@@ -39,7 +40,13 @@ export function ReportedPhotos() {
       await api.post(path, {});
       setReports((list) => reportResolvedFrom(list ?? [], report.id));
     } catch (error) {
-      toastError(error, 'Could not update the report.');
+      if (error instanceof ApiError && error.status === 404) {
+        // Another screen already resolved this report, so it leaves the list.
+        setReports((list) => reportResolvedFrom(list ?? [], report.id));
+        toast('That report was already resolved.', 'info');
+      } else {
+        toastError(error, 'Could not update the report.');
+      }
     } finally {
       setBusyId(null);
     }
@@ -51,8 +58,8 @@ export function ReportedPhotos() {
   return (
     <div className="space-y-4">
       <p className="text-ink-muted text-sm">
-        Photos reported from the screensaver. Ignore one to keep it in the album; remove it to hide it
-        from this album without deleting it in Immich.
+        Photos reported from the screensaver. Ignore one to keep it in the album; remove it to take
+        it out of the album in Immich. The photo stays in the Immich library either way.
       </p>
 
       {reports.length === 0 && (
@@ -84,6 +91,9 @@ export function ReportedPhotos() {
                 <> · photo from {formatDate(new Date(report.photoCreatedAt), timezone, { year: 'numeric', month: 'long', day: 'numeric' })}</>
               )}
             </p>
+            {(report.albumNames?.length ?? 0) > 0 && (
+              <p className="text-ink-muted text-xs mt-0.5 truncate">In album: {report.albumNames?.join(', ')}</p>
+            )}
             <div className="flex gap-2 mt-2 flex-wrap">
               <button
                 type="button"
@@ -99,7 +109,7 @@ export function ReportedPhotos() {
                 onClick={() => void resolve(
                   report,
                   reportRemovePath(report.id),
-                  'Remove this photo from the album? It stays in Immich.',
+                  `Remove this photo from ${reportAlbumLabel(report)}? It stays in the Immich library.`,
                   'Remove',
                 )}
                 className="bg-negative/10 text-negative text-xs font-medium px-3 py-1.5 rounded-lg min-h-[36px] disabled:opacity-50"
