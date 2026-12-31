@@ -28,10 +28,10 @@ func setupKioskHandler(t *testing.T) (*db.DB, http.Handler) {
 	familyID := uuid.New().String()
 	memberID := uuid.New().String()
 	database.Exec(`INSERT INTO families (id, name) VALUES (?, 'Test')`, familyID)
-	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES (?, 'Greg', 'admin', '#89b4fa', ?, 'greg', 'hash')`, memberID, familyID)
+	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES (?, 'Alex', 'admin', '#89b4fa', ?, 'alex', 'hash')`, memberID, familyID)
 
 	h := NewKioskHandler(database, &config.Config{SessionSecret: "test-secret"})
-	user := &auth.UserInfo{MemberID: memberID, FamilyID: familyID, Name: "Greg", Role: "admin"}
+	user := &auth.UserInfo{MemberID: memberID, FamilyID: familyID, Name: "Alex", Role: "admin"}
 
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
@@ -195,8 +195,8 @@ func TestFamilyCreateAdultRequiresLogin(t *testing.T) {
 	familyID := uuid.New().String()
 	memberID := uuid.New().String()
 	database.Exec(`INSERT INTO families (id, name) VALUES (?, 'Test')`, familyID)
-	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id) VALUES (?, 'Greg', 'admin', '#89b4fa', ?)`, memberID, familyID)
-	user := &auth.UserInfo{MemberID: memberID, FamilyID: familyID, Name: "Greg", Role: "admin"}
+	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id) VALUES (?, 'Alex', 'admin', '#89b4fa', ?)`, memberID, familyID)
+	user := &auth.UserInfo{MemberID: memberID, FamilyID: familyID, Name: "Alex", Role: "admin"}
 
 	fh := &FamilyHandler{db: database, hub: NewHub()}
 	r := chi.NewRouter()
@@ -220,7 +220,7 @@ func TestFamilyCreateAdultRequiresLogin(t *testing.T) {
 	}
 
 	w = doJSON(t, r, "POST", "/api/family", map[string]string{
-		"name": "Nora", "role": "kid", "color": "#f38ba8",
+		"name": "Ivy", "role": "kid", "color": "#f38ba8",
 	}, false)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create kid: got %d %s", w.Code, w.Body.String())

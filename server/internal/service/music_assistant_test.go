@@ -112,7 +112,7 @@ func TestNewMusicAssistantClientValidatesOrigin(t *testing.T) {
 		{"  http://localhost:8095/  ", "http://localhost:8095"},
 		{"https://ma.example.com", "https://ma.example.com"},
 		{"https://ma.example.com:8443/", "https://ma.example.com:8443"},
-		{"http://192.168.4.21:8095", "http://192.168.4.21:8095"},
+		{"http://192.168.1.21:8095", "http://192.168.1.21:8095"},
 	}
 	for _, tc := range valid {
 		client, err := NewMusicAssistantClient(tc.in, maTestToken)

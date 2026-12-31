@@ -80,7 +80,7 @@ func TestCameraRoutesRequireAuth(t *testing.T) {
 	familyID := uuid.New().String()
 	memberID := uuid.New().String()
 	database.Exec(`INSERT INTO families (id, name) VALUES (?, 'Test')`, familyID)
-	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES (?, 'Greg', 'admin', '#89b4fa', ?, 'greg', 'hash')`, memberID, familyID)
+	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES (?, 'Alex', 'admin', '#89b4fa', ?, 'alex', 'hash')`, memberID, familyID)
 
 	// Both family sessions and paired-kiosk sessions must pass the auth gate
 	// (the handlers themselves may still fail on unconfigured Frigate).

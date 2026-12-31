@@ -301,7 +301,7 @@ func ensureFamiliesForMembers(d *DB) {
 	var emptyCount int
 	d.QueryRow(`SELECT COUNT(*) FROM family_members WHERE family_id = '' OR family_id IS NULL`).Scan(&emptyCount)
 	if emptyCount > 0 {
-		d.Exec(`INSERT OR IGNORE INTO families (id, name) VALUES ('default', 'Sanders Family')`)
+		d.Exec(`INSERT OR IGNORE INTO families (id, name) VALUES ('default', 'Family')`)
 		d.Exec(`UPDATE family_members SET family_id = 'default' WHERE family_id = '' OR family_id IS NULL`)
 	}
 

@@ -37,8 +37,8 @@ func TestPKCEChallengeS256(t *testing.T) {
 }
 
 func TestSanitizeUsername(t *testing.T) {
-	got := SanitizeUsername("Greg Sanders!")
-	if got != "Greg_Sanders" {
+	got := SanitizeUsername("Alex Rivera!")
+	if got != "Alex_Rivera" {
 		t.Fatalf("got %q", got)
 	}
 	if SanitizeUsername("ab") != "ab_" {
@@ -72,9 +72,9 @@ func TestResolveLinkedOAuthID(t *testing.T) {
 	familyID := seedFamily(t, database)
 	id := uuid.New().String()
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash, oauth_provider, oauth_provider_id)
-		VALUES (?, 'Greg', 'admin', '#89b4fa', ?, 'greg', 'hash', 'authentik', 'sub-1')`, id, familyID)
+		VALUES (?, 'Alex', 'admin', '#89b4fa', ?, 'alex', 'hash', 'authentik', 'sub-1')`, id, familyID)
 
-	member, created, err := ResolveUser(database, "authentik", NormalizedUser{ID: "sub-1", Username: "greg"}, false)
+	member, created, err := ResolveUser(database, "authentik", NormalizedUser{ID: "sub-1", Username: "alex"}, false)
 	if err != nil || created || member == nil || member.ID != id {
 		t.Fatalf("got member=%v created=%v err=%v", member, created, err)
 	}
@@ -85,9 +85,9 @@ func TestResolveUsernameWithPasswordRequiresLink(t *testing.T) {
 	familyID := seedFamily(t, database)
 	id := uuid.New().String()
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash)
-		VALUES (?, 'Greg', 'admin', '#89b4fa', ?, 'greg', 'hashed')`, id, familyID)
+		VALUES (?, 'Alex', 'admin', '#89b4fa', ?, 'alex', 'hashed')`, id, familyID)
 
-	_, _, err := ResolveUser(database, "authentik", NormalizedUser{ID: "sub-9", Username: "Greg"}, true)
+	_, _, err := ResolveUser(database, "authentik", NormalizedUser{ID: "sub-9", Username: "Alex"}, true)
 	var linkErr *LinkRequiredError
 	if !errors.As(err, &linkErr) || linkErr.MemberID != id {
 		t.Fatalf("want link required, got %v", err)
@@ -99,14 +99,14 @@ func TestResolveUsernameNeverLinksWithoutPassword(t *testing.T) {
 	familyID := seedFamily(t, database)
 	id := uuid.New().String()
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash)
-		VALUES (?, 'Greg', 'parent', '#89b4fa', ?, 'greg', '')`, id, familyID)
+		VALUES (?, 'Alex', 'parent', '#89b4fa', ?, 'alex', '')`, id, familyID)
 
-	member, created, err := ResolveUser(database, "authentik", NormalizedUser{ID: "sub-2", Username: "greg"}, false)
+	member, created, err := ResolveUser(database, "authentik", NormalizedUser{ID: "sub-2", Username: "alex"}, false)
 	if !errors.Is(err, ErrPasswordFirst) || created || member != nil {
 		t.Fatalf("got %+v created=%v err=%v", member, created, err)
 	}
 	// Not even when anyone may join.
-	if _, created, err := ResolveUser(database, "authentik", NormalizedUser{ID: "sub-2", Username: "GREG"}, true); !errors.Is(err, ErrPasswordFirst) || created {
+	if _, created, err := ResolveUser(database, "authentik", NormalizedUser{ID: "sub-2", Username: "ALEX"}, true); !errors.Is(err, ErrPasswordFirst) || created {
 		t.Fatalf("with automatic accounts: created=%v err=%v", created, err)
 	}
 	var linked string
@@ -119,9 +119,9 @@ func TestResolveSkipsKioskUsername(t *testing.T) {
 	database := testDB(t)
 	familyID := seedFamily(t, database)
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username)
-		VALUES (?, 'Kitchen', 'kiosk', '#89b4fa', ?, 'greg')`, uuid.New().String(), familyID)
+		VALUES (?, 'Kitchen', 'kiosk', '#89b4fa', ?, 'alex')`, uuid.New().String(), familyID)
 
-	_, _, err := ResolveUser(database, "authentik", NormalizedUser{ID: "sub-3", Username: "greg"}, false)
+	_, _, err := ResolveUser(database, "authentik", NormalizedUser{ID: "sub-3", Username: "alex"}, false)
 	if !errors.Is(err, ErrNoAccount) {
 		t.Fatalf("want no account (kiosk ignored), got %v", err)
 	}

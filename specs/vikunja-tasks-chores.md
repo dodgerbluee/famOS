@@ -42,7 +42,7 @@ Replace the existing chores system with Vikunja as the source of truth for all t
 
 ### Vikunja project hierarchy
 - A top-level Vikunja project named "Family" is created once and its ID stored in `app_settings` as `vikunja_family_project_id`.
-- Each family member (all roles: admin, parent, kid) gets a child project under "Family", named after the member (e.g. "Greg", "Nora").
+- Each family member (all roles: admin, parent, kid) gets a child project under "Family", named after the member (e.g. "Alex", "Ivy").
 - The Vikunja project ID is stored as a new `vikunja_project_id` column on the `family_members` table.
 - On family member deletion, the corresponding Vikunja sub-project is also deleted via the API.
 

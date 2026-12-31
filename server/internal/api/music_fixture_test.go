@@ -47,7 +47,7 @@ const (
 // that was approved, kiosks that were not, and a kid whose permissions were
 // widened by hand.
 var musicSessions = map[string]*auth.UserInfo{
-	"parent":             {MemberID: musicParentID, FamilyID: musicFamilyID, Name: "Greg", Role: "admin", SessionType: "user"},
+	"parent":             {MemberID: musicParentID, FamilyID: musicFamilyID, Name: "Alex", Role: "admin", SessionType: "user"},
 	"kid":                {MemberID: musicKidID, FamilyID: musicFamilyID, Name: "Wren", Role: "kid", SessionType: "user"},
 	"kid-with-control":   {MemberID: musicKidID, FamilyID: musicFamilyID, Name: "Wren", Role: "kid", SessionType: "user", Overrides: map[string]bool{"music.control": true}},
 	"other-family":       {MemberID: musicOtherParentID, FamilyID: musicOtherFamilyID, Name: "Nadia", Role: "admin", SessionType: "user"},
@@ -315,7 +315,7 @@ func (f *musicAssistantFixture) answer(call musicCommand) any {
 	case "music/artists/library_items":
 		return musicFavoriteFilter([]map[string]any{
 			// A fragment is stripped; credentials are dropped outright.
-			{"uri": "library://artist/7", "name": "The Sanders Choir", "favorite": true,
+			{"uri": "library://artist/7", "name": "The Rivera Choir", "favorite": true,
 				"image": "https://art.example.test/artist/7.jpg?size=large#v2"},
 			{"uri": "library://artist/8", "name": "Secret Streams", "favorite": false,
 				"image": "https://token:hunter2@art.example.test/artist/8.jpg"},
