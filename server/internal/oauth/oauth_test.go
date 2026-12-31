@@ -37,8 +37,8 @@ func TestPKCEChallengeS256(t *testing.T) {
 }
 
 func TestSanitizeUsername(t *testing.T) {
-	got := SanitizeUsername("Alex Sanders!")
-	if got != "Greg_Sanders" {
+	got := SanitizeUsername("Alex Rivera!")
+	if got != "Alex_Rivera" {
 		t.Fatalf("got %q", got)
 	}
 	if SanitizeUsername("ab") != "ab_" {

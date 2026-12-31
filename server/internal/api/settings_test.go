@@ -21,7 +21,7 @@ func TestSettingsGet_DoesNotDeadlockOnNestedQuery(t *testing.T) {
 	}
 
 	familyID := uuid.New().String()
-	database.Exec(`INSERT INTO families (id, name) VALUES (?, 'Sanders')`, familyID)
+	database.Exec(`INSERT INTO families (id, name) VALUES (?, 'Rivera')`, familyID)
 	database.Exec(`INSERT INTO app_settings (key, value) VALUES ('timezone', '"America/Chicago"')`)
 
 	h := &SettingsHandler{db: database}

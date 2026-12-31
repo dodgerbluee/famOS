@@ -16,7 +16,7 @@ func setupCurrencyTest(t *testing.T) (*CurrencyService, *db.DB) {
 		t.Fatal(err)
 	}
 
-	database.Exec(`INSERT INTO families (id, name) VALUES ('fam1', 'Sanders')`)
+	database.Exec(`INSERT INTO families (id, name) VALUES ('fam1', 'Rivera')`)
 
 	svc := NewCurrencyService(database)
 	t.Cleanup(func() { database.Close() })
@@ -27,8 +27,8 @@ func TestCurrencyName_DefaultDerivedFromFamilyName(t *testing.T) {
 	svc, _ := setupCurrencyTest(t)
 
 	name := svc.GetCurrencyName()
-	if name != "Sanders Cash" {
-		t.Errorf("expected 'Sanders Cash', got %q", name)
+	if name != "Rivera Cash" {
+		t.Errorf("expected 'Rivera Cash', got %q", name)
 	}
 }
 
