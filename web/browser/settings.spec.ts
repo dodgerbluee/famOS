@@ -43,6 +43,29 @@ test('light and dark follow the device until someone chooses', async ({ browser,
   await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible();
 });
 
+test('drawing a page never hides that the device went dark', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex', { colorScheme: 'light' });
+  // Chromium drops the event for a change that was already read.
+  await page.addInitScript(() => {
+    const { get } = Object.getOwnPropertyDescriptor(MediaQueryList.prototype, 'matches')!;
+    Object.assign(window, { themeReads: 0 });
+    Object.defineProperty(MediaQueryList.prototype, 'matches', {
+      configurable: true,
+      get(this: MediaQueryList) {
+        if (this.media.includes('prefers-color-scheme')) (window as unknown as { themeReads: number }).themeReads++;
+        return get!.call(this);
+      },
+    });
+  });
+  await page.goto('/settings/appearance');
+  await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible();
+  // One before the first paint, one when the app starts.
+  expect(await page.evaluate(() => (window as unknown as { themeReads: number }).themeReads)).toBeLessThanOrEqual(2);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
 test('a wall screen stays dark and stays signed in', async ({ browser, request }) => {
   await adminApi(request);
   const { pairingToken } = await (await request.post('/api/kiosks', { data: { name: 'Hall' } })).json() as { pairingToken: string };
