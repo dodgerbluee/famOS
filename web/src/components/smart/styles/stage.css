@@ -14,7 +14,7 @@
     gap: 8px;
   }
   .smart-page {
-    padding: 10px 1.5%;
+    padding: 10px var(--page-gutter);
   }
   .smart-model .smart-pin small {
     display: none;

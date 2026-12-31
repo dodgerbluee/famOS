@@ -74,7 +74,7 @@ export function Tasks() {
   );
 
   return (
-    <div className="mx-auto max-w-[110rem] space-y-4 px-[var(--page-gutter)] py-3">
+    <div className="space-y-4 px-[var(--page-gutter)] py-3">
       <header className="horizon-page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Tasks</h1>

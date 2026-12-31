@@ -82,7 +82,7 @@ export function ChoreManagement() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 px-[var(--page-gutter)] py-4">
+    <div className="space-y-4 px-[var(--page-gutter)] py-4">
       <header>
         <Link to="/chores" className="inline-flex min-h-8 items-center text-sm font-medium text-brand-soft">← Chores</Link>
         <h1 className="text-2xl font-bold text-ink">Manage chores</h1>
