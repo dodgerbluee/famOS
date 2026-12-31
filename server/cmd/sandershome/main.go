@@ -121,7 +121,7 @@ func applyFrigateSettings(database *db.DB, client *frigate.Client) {
 	user := getSetting(database, "frigate_username")
 	pass := getSetting(database, "frigate_password")
 
-	client.Configure(url, user, pass)
+	client.Configure(url, user, pass, getSetting(database, "frigate_proxy_secret"))
 	if url != "" {
 		log.Printf("Frigate configured: %s (auth: %v)", url, user != "")
 	}

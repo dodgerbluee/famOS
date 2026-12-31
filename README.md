@@ -62,7 +62,7 @@ Most settings are managed in-app via **Settings**:
 | Setting | Where to configure |
 |---|---|
 | Weather location | Settings > Integrations > Weather: search for your town |
-| Frigate camera URL + credentials | Settings > Integrations > Frigate |
+| Frigate camera URL + credentials, or the secret it shares with a sign-in proxy (`proxy.auth_secret`) | Settings > Integrations > Frigate |
 | Clock, units, first day of the week, currency symbol, timezone, Christmas scene | Settings > Display |
 | Calendars | Settings > Calendars |
 | AI briefing provider (Ollama) | Settings > Integrations > AI |

@@ -42,9 +42,9 @@ func isSecretSetting(key string) bool {
 	return false
 }
 
-// keyOf names the key that is sent to each address.
-var keyOf = map[string]string{
-	"frigate_url": "frigate_password", "mqtt_host": "mqtt_password", "seerr_url": "seerr_api_key", "vikunja_url": "vikunja_api_key",
+// keysOf names the keys that are sent to each address.
+var keysOf = map[string][]string{
+	"frigate_url": {"frigate_password", "frigate_proxy_secret"}, "mqtt_host": {"mqtt_password"}, "seerr_url": {"seerr_api_key"}, "vikunja_url": {"vikunja_api_key"},
 }
 
 func brokerAddress(host string) string {
@@ -73,7 +73,7 @@ var everydaySettings = map[string]bool{
 }
 
 var serviceSettings = map[string]bool{
-	"frigate_url": true, "frigate_username": true, "frigate_password": true,
+	"frigate_url": true, "frigate_username": true, "frigate_password": true, "frigate_proxy_secret": true, "frigate_open_url": true,
 	"mqtt_host": true, "mqtt_port": true, "mqtt_username": true, "mqtt_password": true,
 	"mqtt_discovery_prefix": true, "mqtt_base_topic": true, "mqtt_client_id": true,
 	"motion_alert_labels": true, "motion_alert_cameras": true, "location_lat": true, "location_lon": true,
@@ -104,7 +104,7 @@ func checkSetting(key, value string) error {
 		if value != "" && value != "photos" && value != "clock" {
 			return errors.New("the screensaver shows photos or a clock")
 		}
-	case "frigate_url", "gatus_url", "seerr_url", "vikunja_url":
+	case "frigate_url", "frigate_open_url", "gatus_url", "seerr_url", "vikunja_url":
 		if parsed, err := url.Parse(strings.TrimSpace(value)); value != "" && (err != nil || parsed.Host == "" || parsed.Scheme != "http" && parsed.Scheme != "https") {
 			return errors.New("the address must start with https:// or http://")
 		}
@@ -174,18 +174,23 @@ func (h *SettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	for address, secret := range keyOf {
+	for address, secrets := range keysOf {
 		next, changed := updates[address]
-		if key, given := updates[secret]; !changed || given && key != secretMask {
+		if !changed {
 			continue
 		}
 		before := h.getSetting(address)
 		if address == "mqtt_host" {
 			before, next = brokerAddress(before), brokerAddress(next)
 		}
-		if err := service.CheckKeptKey(h.getSetting(secret), before, next); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
+		for _, secret := range secrets {
+			if key, given := updates[secret]; given && key != secretMask {
+				continue
+			}
+			if err := service.CheckKeptKey(h.getSetting(secret), before, next); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
 		}
 	}
 
@@ -335,7 +340,7 @@ func (h *SettingsHandler) reloadFrigate() {
 	if pass == secretMask {
 		pass = ""
 	}
-	h.frigate.Configure(address, user, pass)
+	h.frigate.Configure(address, user, pass, h.getSetting("frigate_proxy_secret"))
 }
 
 func (h *SettingsHandler) getSetting(key string) string {
