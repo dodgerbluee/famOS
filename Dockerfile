@@ -1,5 +1,5 @@
 # --- Stage 1: Build frontend ---
-FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend
+FROM --platform=$BUILDPLATFORM node:26-alpine AS frontend
 WORKDIR /app/web
 ARG VERSION=dev
 ENV VITE_APP_VERSION=$VERSION
@@ -9,7 +9,7 @@ COPY web/ .
 RUN npm run build
 
 # --- Stage 2: Build Go backend ---
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS backend
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS backend
 WORKDIR /app/server
 COPY server/go.mod server/go.sum ./
 RUN go mod download
@@ -23,7 +23,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
     -o sandershome ./cmd/sandershome/
 
 # --- Stage 3: Runtime ---
-FROM alpine:3.21
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates tzdata su-exec \
     && adduser -D -H -u 10001 app && mkdir /data
 WORKDIR /app

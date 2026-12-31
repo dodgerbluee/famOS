@@ -4,7 +4,7 @@ import { api, type FamilyMember } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { refreshFamily, REMOVAL, shortestPassword } from '../../lib/family';
 import { ageOn } from '../../lib/people';
-import { getDateKey, useTimezone } from '../../lib/timezone';
+import { useToday } from '../../hooks/useNow';
 import { Avatar } from '../ui/Avatar';
 import { ColorChoice, FIRST_COLOR } from '../ui/ColorChoice';
 import { FormDialog } from '../ui/FormDialog';
@@ -53,7 +53,7 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
     email: member.email ?? '', username: member.username ?? '', password: '', role: member.role, disabled: member.disabled ?? false,
   });
   const set = (change: Partial<typeof form>) => setForm({ ...form, ...change });
-  const today = getDateKey(new Date(), useTimezone());
+  const today = useToday();
   const newPassword = !self && (signsIn || Boolean(form.username.trim())) && Boolean(form.password);
   const newAdmin = isAdmin && !self && form.role === 'admin' && member.role !== 'admin';
   const own = useOwnPassword(newPassword || newAdmin, newPassword ? `Confirms the new password for ${member.name}.` : `Confirms that ${member.name} becomes an admin.`);

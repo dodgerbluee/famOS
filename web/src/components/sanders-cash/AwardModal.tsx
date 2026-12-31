@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { api, type AccountWithMember } from '../../api/client';
 import { useCurrencyName } from '../../hooks/useCurrencyName';
 import { formatMoney, parseMoney } from '../../lib/money';
-import { getDateKey, useTimezone } from '../../lib/timezone';
+import { useToday } from '../../hooks/useNow';
 import { FormDialog } from '../ui/FormDialog';
 
 export interface RewardPreset {
@@ -29,7 +29,7 @@ interface AwardModalProps {
 
 export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'earn' }: AwardModalProps) {
   const currencyName = useCurrencyName();
-  const today = getDateKey(new Date(), useTimezone());
+  const today = useToday();
   const [selectedKid, setSelectedKid] = useState<string | null>(accounts.length === 1 ? accounts[0].memberId : null);
   const [direction, setDirection] = useState<'earn' | 'subtract'>(defaultDirection);
   const [selectedPreset, setSelectedPreset] = useState<RewardPreset | null>(null);

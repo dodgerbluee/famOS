@@ -5,6 +5,7 @@ import type { CalendarEvent } from '../../api/client';
 import { barLabel, eventSpansDate, getCalendarEventDateKey, getEventVisualState, isMultiDayEvent, lastDayKey } from '../../lib/calendar';
 import { useScrollToDay } from '../../hooks/useScrollToDay';
 import { useRef } from 'react';
+import { useNow } from '../../hooks/useNow';
 import { addDaysInTimezone, formatDate, formatTime, getDateKey, useTimezone } from '../../lib/timezone';
 
 interface WeekViewProps {
@@ -248,7 +249,8 @@ function WeekEventItem({ event, onSelect, referenceTime, timezone }: {
   referenceTime?: Date;
   timezone: string;
 }) {
-  const visualState = getEventVisualState(event, referenceTime || new Date());
+  const now = useNow(60_000, !referenceTime);
+  const visualState = getEventVisualState(event, referenceTime ?? now);
   const timeLabel = `${visualState === 'highlight' ? 'Now · ' : ''}${event.allDay ? 'All day' : formatTime(event.startAt, timezone)}`;
 
   return (

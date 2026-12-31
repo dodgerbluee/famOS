@@ -6,7 +6,8 @@ import { Select } from '../components/ui/Select';
 import { useAuth } from '../contexts/AuthContext';
 import { useCurrencyName } from '../hooks/useCurrencyName';
 import { invalidateQueriesWithPrefix, useQuery } from '../lib/query';
-import { addDaysInTimezone, formatDate, fromDateKey, getDateKey, useTimezone } from '../lib/timezone';
+import { useToday } from '../hooks/useNow';
+import { addDaysInTimezone, formatDate, fromDateKey, useTimezone } from '../lib/timezone';
 import { ChoreForm } from '../components/chores/ChoreForm';
 
 interface Assignment {
@@ -54,7 +55,7 @@ export function ChoreManagement() {
   const currencyName = useCurrencyName();
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState(false);
-  const today = getDateKey(new Date(), timezone);
+  const today = useToday();
   const requestedEnd = params.get('end') ?? '';
   const validEnd = /^\d{4}-\d{2}-\d{2}$/.test(requestedEnd) && Number.isFinite(Date.parse(requestedEnd));
   const end = validEnd && requestedEnd <= today ? requestedEnd : today;

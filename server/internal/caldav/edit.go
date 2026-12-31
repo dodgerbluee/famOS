@@ -39,7 +39,7 @@ func (c *CalDAVClient) UpdateEvent(ctx context.Context, account Account, uid str
 		return ErrEventNotFound
 	}
 	applyEdit(object.Data, event, edit, time.Now(), c.location)
-	if _, err := client.PutCalendarObject(ctx, object.Path, object.Data); err != nil {
+	if _, err := client.PutCalendarObject(ctx, object.Path, object.Data, nil); err != nil {
 		return fmt.Errorf("save event to calendar: %w", err)
 	}
 	return nil
@@ -55,7 +55,7 @@ func (c *CalDAVClient) DeleteEvent(ctx context.Context, account Account, uid str
 	if err != nil {
 		return err
 	}
-	if err := client.RemoveAll(ctx, object.Path); err != nil {
+	if err := client.RemoveAll(ctx, object.Path, nil); err != nil {
 		return fmt.Errorf("delete event from calendar: %w", err)
 	}
 	return nil
@@ -188,7 +188,7 @@ func (c *CalDAVClient) changeSeries(ctx context.Context, account Account, uid st
 	}
 	change(object.Data, event)
 	applyEdit(object.Data, event, EventEdit{}, time.Now(), c.location)
-	if _, err := client.PutCalendarObject(ctx, object.Path, object.Data); err != nil {
+	if _, err := client.PutCalendarObject(ctx, object.Path, object.Data, nil); err != nil {
 		return fmt.Errorf("save event to calendar: %w", err)
 	}
 	return nil
