@@ -30,6 +30,11 @@ html:not([data-theme='light']) .app-canvas[data-calendar="true"] {
   background: var(--bar);
 }
 
+/* The header's first letter and the arrow on the account button sit inside blank
+   space. Both move out, so the header and the page share the same edges. */
+.horizon-topbar .horizon-wordmark { margin-inline-start: -1px; }
+.horizon-account > div > button { margin-inline-end: -11px; }
+
 .horizon-page h1,
 .horizon-entry h1,
 .horizon-wordmark {

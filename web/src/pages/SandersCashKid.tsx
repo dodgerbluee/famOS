@@ -63,7 +63,7 @@ export function SandersCashKid() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-[var(--page-gutter)] py-3">
+    <div className="space-y-4 px-[var(--page-gutter)] py-3">
       {back}
       <header className="horizon-page-header flex flex-wrap items-center gap-4">
         <Avatar name={account.memberName} color={account.memberColor} photo={member?.avatarUrl} size={88} />

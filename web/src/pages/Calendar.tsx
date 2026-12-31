@@ -141,7 +141,7 @@ export function Calendar() {
   const visibleSources = activeSources.filter(source => !hiddenSources.includes(source.id));
 
   return (
-    <div ref={containerRef} className="relative flex h-full min-h-0 flex-col overflow-hidden px-2 pt-1 sm:px-3">
+    <div ref={containerRef} className="relative flex h-full min-h-0 flex-col overflow-hidden px-[var(--page-gutter)] pt-1">
       <div className={`relative mb-1.5 flex shrink-0 gap-1.5 ${stackedToolbar ? 'flex-col' : 'items-center justify-between'}`}>
         <div className="flex min-w-0 items-center gap-3">
           <h1 className={`min-w-0 text-lg leading-tight font-bold tracking-tight text-ink sm:text-2xl ${viewMode === 'month' ? 'calendar-month-heading shrink-0' : ''}`}>
@@ -161,7 +161,7 @@ export function Calendar() {
                 key={mode}
                 onClick={() => setManualView(mode)}
                 aria-pressed={viewMode === mode}
-                className={`min-h-11 rounded-lg px-3 text-sm font-semibold capitalize transition-all ${
+                className={`min-h-11 rounded-lg px-2.5 text-sm font-semibold capitalize sm:px-3 transition-all ${
                   viewMode === mode
                     ? 'bg-brand-strong text-white shadow-md shadow-brand/20'
                     : 'text-ink-muted hover:text-ink'
