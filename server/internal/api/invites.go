@@ -18,10 +18,11 @@ type InviteHandler struct {
 	db      *db.DB
 	cfg     *config.Config
 	vikunja *service.VikunjaService
+	logins  *signInLimiter
 }
 
-func NewInviteHandler(database *db.DB, cfg *config.Config, vikunja *service.VikunjaService) *InviteHandler {
-	return &InviteHandler{db: database, cfg: cfg, vikunja: vikunja}
+func NewInviteHandler(database *db.DB, cfg *config.Config, vikunja *service.VikunjaService, logins *signInLimiter) *InviteHandler {
+	return &InviteHandler{db: database, cfg: cfg, vikunja: vikunja, logins: logins}
 }
 
 func (h *InviteHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -33,6 +34,8 @@ func (h *InviteHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		Role string `json:"role"`
+		// CurrentPassword is that of whoever sends it, for an invite that makes an admin.
+		CurrentPassword string `json:"currentPassword"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
@@ -44,6 +47,9 @@ func (h *InviteHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Role == "admin" && user.Role != "admin" {
 		writeError(w, http.StatusForbidden, "only an admin can invite an admin")
+		return
+	}
+	if req.Role == "admin" && !confirmsThemselves(w, r, h.db, h.logins, req.CurrentPassword) {
 		return
 	}
 

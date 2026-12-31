@@ -113,6 +113,8 @@ An admin can make exceptions for one person, such as letting a kid see the camer
 
 An admin sets a new one under **Admin > Users**. Someone who only uses single sign-on has no password. They need one to change their username, email or password, to connect or disconnect single sign-on, or to delete their account, and an admin sets the first one for them in the same place. An admin who has none asks another admin.
 
+Setting someone else's password, adding, making or inviting an admin, and adding a sign-in provider, turning one on or changing where it leads, asks for your own current password first. So a phone that was left signed in cannot be used to make a lasting way in, and whoever has no password cannot do these until they get one.
+
 If the only admin forgot theirs or never had one, run this on the server. The username is under **Settings > Account**. It prints a new password and signs them out everywhere:
 
 ```bash

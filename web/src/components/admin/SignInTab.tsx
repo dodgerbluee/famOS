@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, type OAuthProviderConfig } from '../../api/client';
 import { invalidateQueriesWithPrefix, useQuery } from '../../lib/query';
+import { useOwnPassword } from '../settings/ownPassword';
 import { TestMessage, type TestResult } from '../settings/integrations/SettingsDialog';
 import { CopyLink } from '../ui/CopyLink';
 import { FormDialog } from '../ui/FormDialog';
@@ -68,6 +69,10 @@ function ProviderDialog({ provider, onClose }: { provider: OAuthProviderConfig |
     autoRegister: provider?.autoRegister ?? false, enabled: provider?.enabled ?? true,
   });
   const set = (change: Partial<typeof form>) => setForm({ ...form, ...change });
+  // Whoever runs a provider decides who signs in with it, admins included.
+  const own = useOwnPassword(!provider || form.providerType !== provider.providerType || form.clientId.trim() !== provider.clientId || Boolean(form.clientSecret)
+    || form.issuerUrl.trim() !== provider.issuerUrl || (form.autoRegister && !provider.autoRegister) || (form.enabled && !provider.enabled),
+  'Confirms who may sign people in to this app.');
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<TestResult | null>(null);
   const test = async () => {
@@ -77,13 +82,14 @@ function ProviderDialog({ provider, onClose }: { provider: OAuthProviderConfig |
     setTesting(false);
   };
   const save = () => (provider
-    ? api.put(`${PATH}/${provider.id}`, { ...form, clientSecret: form.clientSecret || undefined })
-    : api.post(PATH, { ...form, name: form.name.trim() }));
+    ? api.put(`${PATH}/${provider.id}`, { ...form, clientSecret: form.clientSecret || undefined, ...own.sent })
+    : api.post(PATH, { ...form, name: form.name.trim(), ...own.sent }));
   return (
     <FormDialog
       title={provider ? `Edit ${provider.displayName}` : 'Add a sign-in provider'}
       action={provider ? 'Save' : 'Add provider'}
       save={save}
+      canSave={own.canSave}
       remove={provider ? { action: 'Delete', title: `Delete ${provider.displayName}?`, message: 'Nobody can sign in with it any more. People who have no password then need an admin to set one.', run: () => api.delete(`${PATH}/${provider.id}`) } : undefined}
       extra={<button type="button" className="hz-button me-auto" disabled={testing || !form.issuerUrl.trim()} onClick={() => void test()}>{testing ? 'Testing…' : 'Test address'}</button>}
       onClose={onClose}
@@ -106,6 +112,7 @@ function ProviderDialog({ provider, onClose }: { provider: OAuthProviderConfig |
       <label className="hz-field">Scopes<input className="hz-input" autoComplete="off" value={form.scopes} onChange={(event) => set({ scopes: event.target.value })} /><span>Separate them with commas.</span></label>
       <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-brand" checked={form.autoRegister} onChange={(event) => set({ autoRegister: event.target.checked })} />Anyone who signs in with it joins the family</label>
       <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-brand" checked={form.enabled} onChange={(event) => set({ enabled: event.target.checked })} />Show it at sign-in</label>
+      {own.field}
       <TestMessage result={result} />
     </FormDialog>
   );

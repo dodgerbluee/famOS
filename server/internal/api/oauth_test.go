@@ -30,7 +30,7 @@ func setupOAuthAPI(t *testing.T, cfg *config.Config) (*db.DB, http.Handler, *oau
 	reg := oauth.NewRegistry(database, cfg)
 	reg.Load()
 	h := NewOAuthHandler(database, cfg, nil, reg)
-	admin := NewOAuthAdminHandler(database, reg)
+	admin := NewOAuthAdminHandler(database, reg, h.logins)
 	user := &auth.UserInfo{MemberID: "m1", FamilyID: "f1", Role: "admin"}
 
 	r := chi.NewRouter()
@@ -101,17 +101,20 @@ func TestOAuthProvidersFromEnv(t *testing.T) {
 }
 
 func TestOAuthAdminOmitsSecret(t *testing.T) {
-	_, router, _ := setupOAuthAPI(t, nil)
+	database, router, _ := setupOAuthAPI(t, nil)
+	database.Exec(`INSERT INTO families (id, name) VALUES ('f1', 'Test'); INSERT INTO family_members (id, name, role, color, family_id) VALUES ('m1', 'Mom', 'admin', '#fff', 'f1')`)
+	givePassword(t, database, "m1", momsPassword)
 	w := doJSON(t, router, "POST", "/api/admin/oauth-providers", map[string]any{
-		"name":         "authentik",
-		"displayName":  "Company SSO",
-		"providerType": "authentik",
-		"clientId":     "cid",
-		"clientSecret": "super-secret",
-		"issuerUrl":    "https://auth.example.com/application/o/famos/",
-		"scopes":       "openid,profile,email",
-		"autoRegister": true,
-		"enabled":      true,
+		"currentPassword": momsPassword,
+		"name":            "authentik",
+		"displayName":     "Company SSO",
+		"providerType":    "authentik",
+		"clientId":        "cid",
+		"clientSecret":    "super-secret",
+		"issuerUrl":       "https://auth.example.com/application/o/famos/",
+		"scopes":          "openid,profile,email",
+		"autoRegister":    true,
+		"enabled":         true,
 	}, true)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create %d %s", w.Code, w.Body.String())
@@ -149,9 +152,9 @@ func TestOAuthLinkToken(t *testing.T) {
 	token, err := auth.SignOAuthLink("secret", auth.OAuthLinkClaims{
 		ProviderName:   "authentik",
 		OAuthID:        "sub",
-		OAuthUsername:  "greg",
+		OAuthUsername:  "alex",
 		TargetMemberID: "m1",
-		TargetUsername: "greg",
+		TargetUsername: "alex",
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -109,9 +109,10 @@ func TestEditingCashKeepsTheRules(t *testing.T) {
 }
 
 func TestPasswordRules(t *testing.T) {
-	_, call := household(t)
+	database, call := household(t)
+	givePassword(t, database, "mom", momsPassword)
 	set := func(who, password string) int {
-		body, _ := json.Marshal(map[string]string{"username": who, "password": password})
+		body, _ := json.Marshal(map[string]string{"username": who, "password": password, "currentPassword": momsPassword})
 		return call("mom", "PUT", "/api/family/"+who, string(body)).Code
 	}
 	for _, test := range []struct {

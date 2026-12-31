@@ -97,7 +97,8 @@ func TestRoles(t *testing.T) {
 	expect(t, call("dad", "PUT", "/api/family/dad", `{"role":"admin"}`), 403, "a parent promoting themselves")
 	expect(t, call("mom", "PUT", "/api/family/sam", `{"role":"admin"}`), 400, "a kid as admin")
 	expect(t, call("mom", "PUT", "/api/family/mom", `{"role":"parent"}`), 400, "the admin stepping down")
-	expect(t, call("mom", "PUT", "/api/family/dad", `{"role":"admin"}`), 200, "promoting a parent")
+	givePassword(t, database, "mom", momsPassword)
+	expect(t, call("mom", "PUT", "/api/family/dad", `{"role":"admin","currentPassword":"moms-own-1"}`), 200, "promoting a parent")
 	expect(t, call("dad", "GET", "/api/auth/me", ""), 401, "a device from before the new role")
 	token, err := auth.CreateSession(database, "test-secret", "dad", "user")
 	if err != nil {

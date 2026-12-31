@@ -29,7 +29,8 @@ func TestInvitesEndWithTheRightToSendThem(t *testing.T) {
 		database.QueryRow(`SELECT COUNT(*) FROM invite_links WHERE created_by = ? AND used_at IS NULL`, who).Scan(&count)
 		return count
 	}
-	expect(t, call("mom", "PUT", "/api/family/dad", `{"role":"admin"}`), 200, "promote")
+	givePassword(t, database, "mom", momsPassword)
+	expect(t, call("mom", "PUT", "/api/family/dad", `{"role":"admin","currentPassword":"moms-own-1"}`), 200, "promote")
 
 	used, demoted := invite("dad", "kid"), invite("dad", "admin")
 	kept := invite("mom", "kid")
@@ -80,7 +81,8 @@ func TestPeopleWhoOnlyUseSingleSignOnCanBeManaged(t *testing.T) {
 	expect(t, call("dad", "GET", "/api/auth/me", ""), 401, "after being turned off")
 
 	expect(t, call("mom", "PUT", "/api/family/sam", `{"username":"sam"}`), 400, "a username without a password")
-	expect(t, call("mom", "PUT", "/api/family/sam", `{"username":"sam","password":"1234"}`), 200, "both")
+	givePassword(t, database, "mom", momsPassword)
+	expect(t, call("mom", "PUT", "/api/family/sam", `{"username":"sam","password":"1234","currentPassword":"moms-own-1"}`), 200, "both")
 	database.Exec(`UPDATE family_members SET username = 'robin' WHERE id = 'robin'`)
 	expect(t, call("mom", "PUT", "/api/family/robin", `{"username":"robin","name":"Robin R"}`), 200, "a username from before stays")
 }
@@ -131,11 +133,13 @@ func TestWithoutAPasswordAnOpenSessionChangesNoSignIn(t *testing.T) {
 		expect(t, call(who, "PUT", "/api/family/"+who, `{"name":"New name","color":"#123456","avatarUrl":"","username":"`+who+`","email":"`+who+`@example.com"}`), 200, "the rest of the profile")
 	}
 
-	// The ways to a first password: an admin, who may have none either, and the server itself.
-	expect(t, call("mom", "PUT", "/api/family/dad", `{"password":"dads-word-1"}`), 200, "an admin sets one for dad")
+	// The ways to a first password: the server itself, and an admin who has one.
 	if err := auth.ResetPassword(database, "mom", "from-the-server"); err != nil {
 		t.Fatal(err)
 	}
+	mom := sessionOf(call("", "POST", "/api/auth/login", `{"username":"mom","password":"from-the-server"}`))
+	router, _ := routerFor(database)
+	expect(t, send(router, "PUT", "/api/family/dad", `{"password":"dads-word-1","currentPassword":"from-the-server"}`, mom), 200, "an admin sets one for dad")
 	for who, password := range map[string]string{"dad": "dads-word-1", "mom": "from-the-server"} {
 		in := call("", "POST", "/api/auth/login", `{"username":"`+who+`","password":"`+password+`"}`)
 		expect(t, in, 200, who+" signs in")

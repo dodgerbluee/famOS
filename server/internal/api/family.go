@@ -67,6 +67,8 @@ type CreateFamilyMemberRequest struct {
 	Color    string `json:"color"`
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
+	// CurrentPassword is that of whoever adds an admin.
+	CurrentPassword string `json:"currentPassword"`
 }
 
 func (h *FamilyHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -299,6 +301,10 @@ func (h *FamilyHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Role == "admin" && !confirmsThemselves(w, r, h.db, h.logins, req.CurrentPassword) {
+		return
+	}
+
 	id := uuid.New().String()
 	var passwordHash string
 	if req.Password != "" {
@@ -373,7 +379,8 @@ func (h *FamilyHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Role      *string `json:"role"`
 		Email     *string `json:"email"`
 		Disabled  *bool   `json:"disabled"`
-		// CurrentPassword is needed to change how you sign in yourself.
+		// CurrentPassword is that of whoever asks. It is needed to change how you sign in
+		// yourself, to set someone else's password and to make someone an admin.
 		CurrentPassword string `json:"currentPassword"`
 	}
 	if err := readJSON(r, &req); err != nil {
@@ -457,8 +464,9 @@ func (h *FamilyHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if req.Username != nil {
 		*req.Username = strings.TrimSpace(*req.Username)
 	}
-	if user.MemberID == id && (req.Password != nil || (req.Username != nil && *req.Username != username) || (req.Email != nil && *req.Email != email)) &&
-		!confirms(w, r, h.logins, passwordHash, req.CurrentPassword) {
+	ownSignIn := user.MemberID == id && ((req.Username != nil && *req.Username != username) || (req.Email != nil && *req.Email != email))
+	if (ownSignIn || req.Password != nil || (newRole == "admin" && role != "admin")) &&
+		!confirmsThemselves(w, r, h.db, h.logins, req.CurrentPassword) {
 		return
 	}
 	if req.Username != nil && *req.Username != username && *req.Username != "" {

@@ -16,10 +16,11 @@ import (
 type OAuthAdminHandler struct {
 	db       *db.DB
 	registry *oauth.Registry
+	logins   *signInLimiter
 }
 
-func NewOAuthAdminHandler(database *db.DB, registry *oauth.Registry) *OAuthAdminHandler {
-	return &OAuthAdminHandler{db: database, registry: registry}
+func NewOAuthAdminHandler(database *db.DB, registry *oauth.Registry, logins *signInLimiter) *OAuthAdminHandler {
+	return &OAuthAdminHandler{db: database, registry: registry, logins: logins}
 }
 
 type oauthProviderRow struct {
@@ -87,6 +88,9 @@ func (h *OAuthAdminHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Scopes       string `json:"scopes"`
 		AutoRegister *bool  `json:"autoRegister"`
 		Enabled      *bool  `json:"enabled"`
+		// CurrentPassword is that of the admin: whoever runs a provider decides who
+		// signs in with it, admins included.
+		CurrentPassword string `json:"currentPassword"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
@@ -123,6 +127,10 @@ func (h *OAuthAdminHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := url.ParseRequestURI(issuerURL); err != nil {
 		writeError(w, http.StatusBadRequest, "issuerUrl must be a valid URL")
+		return
+	}
+
+	if !confirmsThemselves(w, r, h.db, h.logins, req.CurrentPassword) {
 		return
 	}
 
@@ -177,6 +185,8 @@ func (h *OAuthAdminHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Scopes       *string `json:"scopes"`
 		AutoRegister *bool   `json:"autoRegister"`
 		Enabled      *bool   `json:"enabled"`
+		// CurrentPassword is needed for all but another name, other scopes and turning things off.
+		CurrentPassword string `json:"currentPassword"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
@@ -228,6 +238,11 @@ func (h *OAuthAdminHandler) Update(w http.ResponseWriter, r *http.Request) {
 	enabled := existing.Enabled
 	if req.Enabled != nil {
 		enabled = *req.Enabled
+	}
+	letsOthersIn := providerType != existing.ProviderType || clientID != existing.ClientID || clientSecret != existing.ClientSecret ||
+		issuerURL != existing.IssuerURL || (autoRegister && !existing.AutoRegister) || (enabled && !existing.Enabled)
+	if letsOthersIn && !confirmsThemselves(w, r, h.db, h.logins, req.CurrentPassword) {
+		return
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)

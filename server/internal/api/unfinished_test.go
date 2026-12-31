@@ -12,8 +12,8 @@ import (
 
 func TestWhatSomeoneBeganEndsWhenTheirAccountChanges(t *testing.T) {
 	for what, change := range map[string]string{
-		"a new password": `{"password":"another-one-2"}`,
-		"a new role":     `{"role":"admin"}`,
+		"a new password": `{"password":"another-one-2","currentPassword":"right-one-1"}`,
+		"a new role":     `{"role":"admin","currentPassword":"right-one-1"}`,
 		"turned off":     `{"disabled":true}`,
 		"turned on":      `{"disabled":false}`,
 	} {

@@ -394,7 +394,7 @@ test('two changes in a row both reach an open screen', async ({ browser, request
 
 test('connecting single sign-on asks for the current password', async ({ browser, request }) => {
   await adminApi(request);
-  const made = await request.post('/api/admin/oauth-providers', { data: { name: 'home', displayName: 'Home login', providerType: 'generic_oidc', clientId: 'c', clientSecret: 's', issuerUrl: 'http://127.0.0.1:1' } });
+  const made = await request.post('/api/admin/oauth-providers', { data: { name: 'home', displayName: 'Home login', providerType: 'generic_oidc', clientId: 'c', clientSecret: 's', issuerUrl: 'http://127.0.0.1:1', currentPassword: PASSWORD } });
   expect(made.ok()).toBeTruthy();
   const page = await pageFor(browser, 'alex');
   await page.goto('/settings/account');
@@ -437,4 +437,96 @@ test('without a password, Settings says who can set one instead of asking for it
     await page.unrouteAll({ behavior: 'wait' });
   }
   await request.delete(`/api/family/${id}`);
+});
+
+test('a new password for someone, and a new admin, ask for your own password', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await parent(request, 'Val');
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/admin/users');
+  const dialog = page.getByRole('dialog');
+  const own = dialog.getByLabel('Your own password');
+  const signIn = async (password: string) => (await (await browser.newContext()).request.post('/api/auth/login', { data: { username: 'val', password } })).status();
+
+  await page.getByRole('button', { name: 'Edit Val' }).click();
+  await expect(own).toHaveCount(0);
+  await dialog.getByLabel(/^New password/).fill('vals-second-one');
+  await expect(dialog.getByText('Confirms the new password for Val.')).toBeVisible();
+  await own.fill('not this one');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(/not your current password/);
+  await expect(dialog.getByLabel(/^New password/)).toHaveValue('vals-second-one');
+  expect(await signIn(PASSWORD)).toBe(200);
+  await own.fill(PASSWORD);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  expect(await signIn('vals-second-one')).toBe(200);
+
+  const admin = dialog.getByLabel(/^Admin: can do everything/);
+  await page.getByRole('button', { name: 'Edit Val' }).click();
+  await admin.click();
+  await expect(dialog.getByText('Confirms that Val becomes an admin.')).toBeVisible();
+  await own.fill(PASSWORD);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  expect(await (await request.get(`/api/family/${id}`)).json()).toMatchObject({ role: 'admin' });
+
+  // Taking it away again needs none.
+  await page.getByRole('button', { name: 'Edit Val' }).click();
+  await admin.click();
+  await expect(own).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.route('**/api/account', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), hasPassword: false } });
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit Val' }).click();
+  await dialog.getByLabel(/^New password/).fill('vals-third-one');
+  await expect(dialog.getByText(/You need a password of your own.*Ask another admin/)).toBeVisible();
+  await expect(own).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await page.unrouteAll({ behavior: 'wait' });
+  await request.delete(`/api/family/${id}`);
+});
+
+test('a sign-in provider asks for your own password, but not to rename it or turn it off', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/admin/sign-in');
+  const dialog = page.getByRole('dialog');
+  const own = dialog.getByLabel('Your own password');
+  await page.getByRole('button', { name: 'Add provider' }).click();
+  await dialog.getByLabel('Name on the button').fill('House login');
+  await dialog.getByLabel(/^Identifier/).fill('house');
+  await dialog.getByLabel('Issuer address').fill('http://127.0.0.1:1');
+  await dialog.getByLabel('Client ID').fill('c');
+  await dialog.getByLabel('Client secret').fill('s');
+  await own.fill('not this one');
+  await dialog.getByRole('button', { name: 'Add provider' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(/not your current password/);
+  expect(await (await request.get('/api/admin/oauth-providers')).json()).toEqual([]);
+  await own.fill(PASSWORD);
+  await dialog.getByRole('button', { name: 'Add provider' }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole('button', { name: 'Edit House login' }).click();
+  await expect(own).toHaveCount(0);
+  await dialog.getByLabel('Name on the button').fill('Home login');
+  await dialog.getByLabel('Show it at sign-in').click();
+  await expect(own).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole('button', { name: 'Edit Home login' }).click();
+  await dialog.getByLabel('Show it at sign-in').click();
+  await expect(own).toBeVisible();
+  await own.fill(PASSWORD);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  const [{ id, enabled }] = await (await request.get('/api/admin/oauth-providers')).json();
+  expect(enabled).toBe(true);
+  await request.delete(`/api/admin/oauth-providers/${id}`);
 });
