@@ -1,4 +1,4 @@
-import { isResting } from './wallRest';
+import { isResting } from './wallRest.ts';
 
 interface Question { id: number; text: string; action: string; message?: string; cancel: string; answer: (yes: boolean) => void }
 
