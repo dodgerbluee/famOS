@@ -129,7 +129,7 @@ func openStream(t *testing.T, client *frigate.Client) {
 func TestStreamProxyRelaysGo2rtcData(t *testing.T) {
 	frigateSrv := newFakeFrigate(t)
 	client := frigate.NewClient(frigateSrv.srv.URL)
-	client.Configure(frigateSrv.srv.URL, "admin", "password")
+	client.Configure(frigateSrv.srv.URL, "admin", "password", "")
 
 	openStream(t, client)
 }
@@ -140,7 +140,7 @@ func TestStreamProxyUsesNewLiveMSEPathWhenLegacyIsRestricted(t *testing.T) {
 	frigateSrv := newFakeFrigate(t)
 	frigateSrv.legacyPathStatus = http.StatusForbidden
 	client := frigate.NewClient(frigateSrv.srv.URL)
-	client.Configure(frigateSrv.srv.URL, "admin", "password")
+	client.Configure(frigateSrv.srv.URL, "admin", "password", "")
 
 	openStream(t, client)
 }
@@ -151,7 +151,7 @@ func TestStreamProxyFallsBackToLegacyGo2rtcPath(t *testing.T) {
 	frigateSrv := newFakeFrigate(t)
 	frigateSrv.newPathStatus = http.StatusNotFound
 	client := frigate.NewClient(frigateSrv.srv.URL)
-	client.Configure(frigateSrv.srv.URL, "admin", "password")
+	client.Configure(frigateSrv.srv.URL, "admin", "password", "")
 
 	openStream(t, client)
 }
@@ -162,7 +162,7 @@ func TestStreamProxyFallsBackToLegacyGo2rtcPath(t *testing.T) {
 func TestDialGo2rtcReauthenticatesOn401(t *testing.T) {
 	frigateSrv := newFakeFrigate(t)
 	client := frigate.NewClient(frigateSrv.srv.URL)
-	client.Configure(frigateSrv.srv.URL, "admin", "password")
+	client.Configure(frigateSrv.srv.URL, "admin", "password", "")
 
 	conn, resp, err := dialGo2rtc(client, frigateSrv.wsBase(), "boys")
 	if err != nil {
@@ -179,7 +179,7 @@ func TestDialGo2rtcReauthenticatesOn401(t *testing.T) {
 func TestStreamProxyOnlyDialsValidatedCameraAlias(t *testing.T) {
 	upstream := newFakeFrigate(t)
 	client := frigate.NewClient(upstream.srv.URL)
-	client.Configure(upstream.srv.URL, "user", "password")
+	client.Configure(upstream.srv.URL, "user", "password", "")
 	mux := chi.NewRouter()
 	mux.Get("/api/cameras/{name}/stream", StreamProxy(client, func(*http.Request) bool { return true }))
 	app := httptest.NewServer(mux)

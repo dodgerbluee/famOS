@@ -158,8 +158,7 @@ func dialGo2rtcContext(ctx context.Context, client *frigate.Client, wsBase, src 
 		Jar:              client.CookieJar(),
 		HandshakeTimeout: 10 * time.Second,
 	}
-	header := http.Header{}
-	header.Set("X-CSRF-TOKEN", "1")
+	header := client.StreamHeader()
 
 	var lastResp *http.Response
 	var lastErr error
