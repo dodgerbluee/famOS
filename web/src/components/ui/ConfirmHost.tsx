@@ -8,7 +8,7 @@ export function ConfirmHost() {
   return (
     <Dialog key={question.id} size="small" title={question.text} description={question.message} onClose={() => answerConfirm(false)}>
       <div className="hz-dialog-actions">
-        <button type="button" className="hz-button" onClick={() => answerConfirm(false)}>{question.cancel}</button>
+        <button type="button" data-keep className="hz-button" onClick={() => answerConfirm(false)}>{question.cancel}</button>
         <button type="button" className="hz-button hz-button--danger" onClick={() => answerConfirm(true)}>{question.action}</button>
       </div>
     </Dialog>

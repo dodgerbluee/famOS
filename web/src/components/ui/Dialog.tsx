@@ -40,6 +40,8 @@ export function Dialog({ title, description, children, onClose, size = 'regular'
     dialog?.showModal();
     // A wall screen would cover the form with its keyboard before anyone read it.
     if (keepsTyping && !wasWallScreen()) dialog?.querySelector<HTMLElement>(`.hz-dialog-body :is(${FIELD})`)?.focus();
+    // A question starts on the answer that changes nothing.
+    else dialog?.querySelector<HTMLElement>('[data-keep]')?.focus();
     return () => dialog?.close();
   }, [keepsTyping]);
   return (

@@ -13,8 +13,9 @@ interface Line { time: string; level: string; message: string; detail?: string }
 export function LogsTab() {
   const timezone = useTimezone();
   const [level, setLevel] = useState('');
+  const [paused, setPaused] = useState(false);
   const path = `/api/admin/logs${level ? `?level=${level}` : ''}`;
-  const { data: lines, error, refetch } = useQuery<Line[]>(path, () => api.get(path));
+  const { data: lines, error, refetch } = useQuery<Line[]>(path, () => api.get(path), { refetchInterval: paused ? 0 : 5000 });
   const copy = async () => {
     const text = (lines ?? []).map((line) => [line.time, line.level, line.message, line.detail].filter(Boolean).join(' ')).join('\n');
     if (await copyText(text)) toast('Copied', 'success');
@@ -23,14 +24,14 @@ export function LogsTab() {
   return (
     <Section
       title="Logs"
-      intro="The latest lines since the server started. Keys and passwords are left out."
+      intro="The latest lines since the server started, newest first. Keys and passwords are left out."
       action={<div className="flex flex-wrap gap-2">
         <Select aria-label="Show" value={level} onValueChange={setLevel} className="hz-input w-48">
           <option value="">Everything</option>
           <option value="warn">Warnings and errors</option>
           <option value="error">Errors</option>
         </Select>
-        <button type="button" className="hz-button" onClick={refetch}>Refresh</button>
+        <button type="button" className="hz-button" onClick={() => { if (paused) refetch(); setPaused(!paused); }}>{paused ? 'Resume' : 'Pause'}</button>
         <button type="button" className="hz-button" disabled={!lines?.length} onClick={() => void copy()}>Copy</button>
       </div>}
     >

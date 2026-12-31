@@ -15,6 +15,7 @@ import { LoadError, LoadingRows } from '../ui/States';
 import { PhotoField } from './MemberDialog';
 
 export function AccountTab() {
+  const { logout } = useAuth();
   const timezone = useTimezone();
   const { data: account, error, refetch } = useAccount();
   const { data: sso } = useQuery<OAuthProvidersResponse>('/api/auth/oauth/providers', () => api.get('/api/auth/oauth/providers'));
@@ -60,7 +61,9 @@ export function AccountTab() {
       </Section>
       <Section title="Devices">
         <div className="hz-rows">
-          <SettingRow title="This device" about={`Signed in until ${formatDate(new Date(account.signedInUntil), timezone, { month: 'long', day: 'numeric', year: 'numeric' })}, and longer each time you use it.`} />
+          <SettingRow title="This device" about={`Signed in until ${formatDate(new Date(account.signedInUntil), timezone, { month: 'long', day: 'numeric', year: 'numeric' })}, and longer each time you use it.`}>
+            <button type="button" className="hz-button" onClick={() => { logout().catch((err) => toastError(err, 'Could not sign out. Check the connection and try again.')); }}>Sign out</button>
+          </SettingRow>
           <SettingRow title="Other devices" about={account.otherDevices ? `Signed in on ${account.otherDevices} other ${account.otherDevices === 1 ? 'device or browser' : 'devices or browsers'}.` : 'You are not signed in anywhere else.'}>
             {account.otherDevices > 0 && <button type="button" className="hz-button" onClick={() => setOpen('devices')}>Sign out others</button>}
           </SettingRow>
@@ -102,7 +105,9 @@ function CredentialDialog({ what, account, onClose }: { what: 'username' | 'pass
   const [current, setCurrent] = useState('');
   const [username, setUsername] = useState(account.username);
   const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
   const save = async () => {
+    if (what === 'password' && password !== again) throw new Error('The two new passwords are not the same.');
     await api.put(`/api/family/${user!.memberId}`, { username: username.trim(), currentPassword: current, ...(what === 'password' ? { password } : {}) });
     refreshFamily();
     refreshUser();
@@ -114,6 +119,7 @@ function CredentialDialog({ what, account, onClose }: { what: 'username' | 'pass
       {account.hasPassword && <CurrentPassword value={current} onChange={setCurrent} />}
       {(what === 'username' || !account.username) && <label className="hz-field">Username<input className="hz-input" required autoCapitalize="none" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} /></label>}
       {what === 'password' && <label className="hz-field">New password<input type="password" className="hz-input" required minLength={10} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /><span>At least 10 characters.</span></label>}
+      {what === 'password' && <label className="hz-field">Confirm password<input type="password" className="hz-input" required autoComplete="new-password" value={again} onChange={(event) => setAgain(event.target.value)} /></label>}
     </FormDialog>
   );
 }

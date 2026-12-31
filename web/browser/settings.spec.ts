@@ -49,7 +49,6 @@ test('a wall screen stays dark and stays signed in', async ({ browser, request }
   const context = await browser.newContext({ colorScheme: 'light', viewport: { width: 1920, height: 1080 }, hasTouch: true });
   const page = await context.newPage();
   await page.goto(`/kiosk/pair/${pairingToken}`);
-  await page.getByRole('button', { name: 'Pair this device' }).click();
   await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.reload();
@@ -91,6 +90,7 @@ test('a form asks before it is thrown away, however someone leaves', async ({ br
     () => page.goBack(),
   ]) {
     await leave();
+    await expect(ask.getByRole('button', { name: 'Keep editing' })).toBeFocused();
     await ask.getByRole('button', { name: 'Keep editing' }).click();
     await expect(ask).toBeHidden();
     await expect(form.getByLabel('Name', { exact: true })).toHaveValue('Grandma');
