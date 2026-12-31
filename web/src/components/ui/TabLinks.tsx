@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 
 export interface TabLink { id: string; label: string }
 
 /** Sections of a page, each with its own address. */
-export function TabLinks({ base, label, tabs, active }: { base: string; label: string; tabs: TabLink[]; active: string }) {
+export function TabLinks({ label, tabs, active, href }: { label: string; tabs: TabLink[]; active: string; href: (id: string) => string }) {
   const ref = useRef<HTMLElement>(null);
   // On a phone the open one can be further along than the screen is wide.
   useEffect(() => {
@@ -14,7 +14,7 @@ export function TabLinks({ base, label, tabs, active }: { base: string; label: s
   }, [active]);
   return (
     <nav ref={ref} aria-label={label} className="hz-tabs">
-      {tabs.map(({ id, label: text }) => <NavLink key={id} to={`${base}/${id}`}>{text}</NavLink>)}
+      {tabs.map(({ id, label: text }) => <Link key={id} to={href(id)} aria-current={id === active ? 'page' : undefined}>{text}</Link>)}
     </nav>
   );
 }

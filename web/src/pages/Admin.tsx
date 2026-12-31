@@ -21,10 +21,12 @@ export function Admin() {
   if (user?.role !== 'admin') return <Navigate to="/" replace />;
   if (!active) return <Navigate to="/admin/users" replace />;
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-[var(--page-gutter)]">
+    <div className="space-y-4 p-[var(--page-gutter)]">
       <h1 className="pt-2 text-2xl font-bold text-ink">Admin</h1>
-      <TabLinks base="/admin" label="Admin sections" tabs={TABS} active={active.id} />
-      <div key={active.id} className="space-y-4">{active.page}</div>
+      <div className="hz-sections">
+        <TabLinks label="Admin sections" tabs={TABS} active={active.id} href={(id) => `/admin/${id}`} />
+        <div key={active.id} className="min-w-0 space-y-4">{active.page}</div>
+      </div>
     </div>
   );
 }
