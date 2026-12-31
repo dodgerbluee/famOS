@@ -3,6 +3,8 @@ package api
 import (
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/sandershome/server/internal/auth"
@@ -64,6 +66,8 @@ func (h *OAuthAdminHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"callbackUrl": publicOrigin(r) + "/api/auth/oauth/callback",
 		"active":      h.registry.PublicList(),
+		// When off, the sign-in page offers single sign-on first. A password still works.
+		"passwordFirst": h.registry.AllowLocalLogin() || !h.registry.Enabled(),
 	})
 }
 
@@ -74,7 +78,28 @@ func (h *OAuthAdminHandler) Test(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "OAuth provider not found")
 		return
 	}
-	if err := h.registry.Check(r.Context(), row.IssuerURL); err != nil {
+	h.testIssuer(w, r, row.IssuerURL)
+}
+
+// TestUnsaved does the same for an address that was only typed so far.
+func (h *OAuthAdminHandler) TestUnsaved(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IssuerURL string `json:"issuerUrl"`
+	}
+	if readJSON(r, &req) != nil {
+		writeError(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	address := strings.TrimSpace(req.IssuerURL)
+	if parsed, err := url.Parse(address); err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		writeError(w, http.StatusBadRequest, "the issuer address must start with http:// or https://")
+		return
+	}
+	h.testIssuer(w, r, address)
+}
+
+func (h *OAuthAdminHandler) testIssuer(w http.ResponseWriter, r *http.Request, address string) {
+	if err := h.registry.Check(r.Context(), address); err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}

@@ -346,7 +346,7 @@ func (h *KioskHandler) Claim(w http.ResponseWriter, r *http.Request) {
 		Token      string `json:"token"`
 		ClaimToken string `json:"claimToken"`
 	}
-	if err := readJSON(r, &req); err != nil {
+	if err := readSmallJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}

@@ -42,6 +42,7 @@ export function Login() {
     } catch (err) {
       if (!(err instanceof ApiError)) setError('Horizon is not answering. Check the connection and try again.');
       else if (err.status === 401) setError('That username and password do not match.');
+      else if (err.status === 503) setError('Horizon is busy. Try again in a moment.');
       else if (err.status === 429) setError('Too many tries. Wait 15 minutes, then try again.');
       else setError('Horizon had a problem signing you in. Try again in a moment.');
     } finally {

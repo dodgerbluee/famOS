@@ -41,13 +41,24 @@ type FamilyMember struct {
 	CreatedAt        string `json:"createdAt"`
 	CashEnabled      bool   `json:"cashEnabled"`
 	ChoresEnabled    bool   `json:"choresEnabled"`
+	// These are only for people who manage the family.
+	Email        *string `json:"email,omitempty"`
+	Disabled     *bool   `json:"disabled,omitempty"`
+	SingleSignOn *bool   `json:"singleSignOn,omitempty"`
 }
 
-const familyMemberColumns = `id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at, cash_enabled, chores_enabled`
+const familyMemberColumns = `id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at, cash_enabled, chores_enabled, email, disabled, COALESCE(oauth_provider_id, '') != ''`
 
 // fields matches familyMemberColumns.
 func (m *FamilyMember) fields() []any {
-	return []any{&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &m.CanLogin, &m.Username, &m.CreatedAt, &m.CashEnabled, &m.ChoresEnabled}
+	return []any{&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &m.CanLogin, &m.Username, &m.CreatedAt, &m.CashEnabled, &m.ChoresEnabled, &m.Email, &m.Disabled, &m.SingleSignOn}
+}
+
+// shownTo leaves out what only someone who manages the family may see.
+func (m *FamilyMember) shownTo(user *auth.UserInfo) {
+	if user == nil || !auth.HasPermission(user, "family.manage") {
+		m.Email, m.Disabled, m.SingleSignOn = nil, nil, nil
+	}
 }
 
 type CreateFamilyMemberRequest struct {
@@ -85,6 +96,7 @@ func (h *FamilyHandler) List(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "failed to scan family member")
 			return
 		}
+		m.shownTo(auth.UserFromContext(r.Context()))
 		members = append(members, m)
 	}
 
@@ -106,6 +118,7 @@ func (h *FamilyHandler) Get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "family member not found")
 		return
 	}
+	m.shownTo(auth.UserFromContext(r.Context()))
 	writeJSON(w, http.StatusOK, m)
 }
 
@@ -275,6 +288,12 @@ func (h *FamilyHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "a username and password are both needed to sign in")
 		return
 	}
+	if req.Username != "" {
+		if err := checkUsername(&req.Username); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	if usernameTaken(h.db, req.Username, "") {
 		writeError(w, http.StatusConflict, "username already in use")
 		return
@@ -290,7 +309,7 @@ func (h *FamilyHandler) Create(w http.ResponseWriter, r *http.Request) {
 		}
 		passwordHash, err = auth.HashPassword(req.Password)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to hash password")
+			writeHashError(w, err)
 			return
 		}
 	}
@@ -367,9 +386,10 @@ func (h *FamilyHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user := auth.UserFromContext(r.Context())
-	var role, username, passwordHash string
-	err := h.db.QueryRow(`SELECT role, COALESCE(username, ''), COALESCE(password_hash, '') FROM family_members WHERE id = ? AND family_id = ?`, id, user.FamilyID).
-		Scan(&role, &username, &passwordHash)
+	var role, username, passwordHash, email string
+	var singleSignOn bool
+	err := h.db.QueryRow(`SELECT role, COALESCE(username, ''), COALESCE(password_hash, ''), email, COALESCE(oauth_provider_id, '') != '' FROM family_members WHERE id = ? AND family_id = ?`, id, user.FamilyID).
+		Scan(&role, &username, &passwordHash, &email, &singleSignOn)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "family member not found")
 		return
@@ -437,9 +457,19 @@ func (h *FamilyHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if req.Username != nil {
 		*req.Username = strings.TrimSpace(*req.Username)
 	}
-	if user.MemberID == id && (req.Password != nil || (req.Username != nil && *req.Username != username)) &&
-		!confirms(w, r, h.logins, passwordHash, username, req.CurrentPassword) {
+	if user.MemberID == id && (req.Password != nil || (req.Username != nil && *req.Username != username) || (req.Email != nil && *req.Email != email)) &&
+		!confirms(w, r, h.logins, passwordHash, req.CurrentPassword) {
 		return
+	}
+	if req.Username != nil && *req.Username != username && *req.Username != "" {
+		if err := checkUsername(req.Username); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if passwordHash == "" && req.Password == nil && !singleSignOn {
+			writeError(w, http.StatusBadRequest, "a username and password are both needed to sign in")
+			return
+		}
 	}
 	if req.Username != nil {
 		username = *req.Username
@@ -460,7 +490,7 @@ func (h *FamilyHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 		hash, err := auth.HashPassword(*req.Password)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to hash password")
+			writeHashError(w, err)
 			return
 		}
 		newHash = &hash
@@ -489,6 +519,12 @@ func (h *FamilyHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if role == "admin" && (newRole != "admin" || turnedOff) {
 		if err := keepsAnAdmin(tx); err != nil {
 			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+	}
+	if turnedOff || (newRole != role && newRole != "admin") {
+		if _, err := tx.Exec(dropInvites, id); err != nil {
+			writeError(w, http.StatusInternalServerError, "could not save changes")
 			return
 		}
 	}
@@ -597,6 +633,9 @@ func keepsAnAdmin(tx *sql.Tx) error {
 	return nil
 }
 
+// dropInvites takes back the invites of someone who may no longer send them.
+const dropInvites = `DELETE FROM invite_links WHERE created_by = ?1 AND used_at IS NULL`
+
 // deleteFamilyMember removes a person while keeping what they left for others.
 // Cash they awarded stays in the kid's history, and countdowns and timers pass to
 // the adult doing the removal. Notes are private, so they go with the person.
@@ -610,6 +649,7 @@ func deleteFamilyMember(ctx context.Context, database *db.DB, id, heirID string)
 		`UPDATE sanders_cash_transactions SET awarded_by = NULL WHERE awarded_by = ?1`,
 		`UPDATE redemptions SET resolved_by = NULL WHERE resolved_by = ?1`,
 		`DELETE FROM redemptions WHERE member_id = ?1`,
+		dropInvites,
 		`UPDATE invite_links SET used_by = NULL WHERE used_by = ?1`,
 		`UPDATE invite_links SET created_by = ?2 WHERE created_by = ?1`,
 		`UPDATE family_notes SET created_by = ?2 WHERE created_by = ?1 AND shared`,

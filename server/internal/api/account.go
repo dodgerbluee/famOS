@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/sandershome/server/internal/auth"
@@ -57,21 +56,29 @@ func (h *AccountHandler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 // confirms answers the request itself unless password is the one of whoever is
-// signed in. Wrong tries count together with those at the sign-in page.
-func confirms(w http.ResponseWriter, r *http.Request, logins *signInLimiter, hash, username, password string) bool {
+// signed in. Wrong tries count for the device that they are typed on.
+func confirms(w http.ResponseWriter, r *http.Request, logins *signInLimiter, hash, password string) bool {
 	if hash == "" {
 		return true // Someone who only uses single sign-on has none to type.
 	}
-	account := strings.ToLower(username)
-	if !logins.take(r, account) {
+	if tooBusy(w) {
+		return false
+	}
+	session := auth.UserFromContext(r.Context()).SessionID
+	if !logins.takeSignedIn(session) {
 		writeTooManyTries(w)
 		return false
 	}
-	if !auth.CheckPassword(hash, password) {
+	right, err := auth.CheckPassword(hash, password)
+	if err != nil {
+		writeBusy(w)
+		return false
+	}
+	if !right {
 		writeError(w, http.StatusForbidden, "that is not your current password")
 		return false
 	}
-	logins.reset(r, account)
+	logins.perAddress.reset("session " + session)
 	return true
 }
 
@@ -83,7 +90,7 @@ func (h *AccountHandler) checked(w http.ResponseWriter, r *http.Request, passwor
 		writeError(w, http.StatusInternalServerError, "could not check your password")
 		return "", false
 	}
-	return hash, confirms(w, r, h.logins, hash, user.Username, password)
+	return hash, confirms(w, r, h.logins, hash, password)
 }
 
 func (h *AccountHandler) SignOutOthers(w http.ResponseWriter, r *http.Request) {

@@ -94,7 +94,7 @@ func TestResolveUsernameWithPasswordRequiresLink(t *testing.T) {
 	}
 }
 
-func TestResolveUsernameSilentLinkWithoutPassword(t *testing.T) {
+func TestResolveUsernameNeverLinksWithoutPassword(t *testing.T) {
 	database := testDB(t)
 	familyID := seedFamily(t, database)
 	id := uuid.New().String()
@@ -102,11 +102,16 @@ func TestResolveUsernameSilentLinkWithoutPassword(t *testing.T) {
 		VALUES (?, 'Greg', 'parent', '#89b4fa', ?, 'greg', '')`, id, familyID)
 
 	member, created, err := ResolveUser(database, "authentik", NormalizedUser{ID: "sub-2", Username: "greg"}, false)
-	if err != nil || created || member.ID != id {
+	if !errors.Is(err, ErrPasswordFirst) || created || member != nil {
 		t.Fatalf("got %+v created=%v err=%v", member, created, err)
 	}
-	if member.OAuthProvider != "authentik" || member.OAuthProviderID != "sub-2" {
-		t.Fatalf("not linked: %+v", member)
+	// Not even when anyone may join.
+	if _, created, err := ResolveUser(database, "authentik", NormalizedUser{ID: "sub-2", Username: "GREG"}, true); !errors.Is(err, ErrPasswordFirst) || created {
+		t.Fatalf("with automatic accounts: created=%v err=%v", created, err)
+	}
+	var linked string
+	if err := database.QueryRow(`SELECT COALESCE(oauth_provider, '') || COALESCE(oauth_provider_id, '') FROM family_members WHERE id = ?`, id).Scan(&linked); err != nil || linked != "" {
+		t.Fatalf("linked to %q (%v)", linked, err)
 	}
 }
 

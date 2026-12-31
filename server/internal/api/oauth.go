@@ -254,7 +254,7 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 			redirectError("No account found for this identity. Please contact your administrator to create an account.")
 		case errors.Is(err, oauth.ErrNeedsSetup):
 			redirectError("Complete household setup before using SSO.")
-		case errors.Is(err, oauth.ErrDisabled), errors.Is(err, oauth.ErrUsernameTaken), errors.Is(err, oauth.ErrLinkedOther), errors.Is(err, oauth.ErrOtherIdentity):
+		case errors.Is(err, oauth.ErrDisabled), errors.Is(err, oauth.ErrPasswordFirst), errors.Is(err, oauth.ErrUsernameTaken), errors.Is(err, oauth.ErrLinkedOther), errors.Is(err, oauth.ErrOtherIdentity):
 			redirectError(raw)
 		default:
 			redirectError("Authentication failed. Please try again or contact your administrator.")
@@ -278,7 +278,7 @@ func (h *OAuthHandler) Link(w http.ResponseWriter, r *http.Request) {
 		LinkToken string `json:"linkToken"`
 		Password  string `json:"password"`
 	}
-	if err := readJSON(r, &req); err != nil || req.LinkToken == "" || req.Password == "" {
+	if err := readSmallJSON(r, &req); err != nil || req.LinkToken == "" || req.Password == "" {
 		writeError(w, http.StatusBadRequest, "Link token and password are required")
 		return
 	}
@@ -302,12 +302,20 @@ func (h *OAuthHandler) Link(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Account cannot be linked: no password is set")
 		return
 	}
+	if tooBusy(w) {
+		return
+	}
 	account := strings.ToLower(member.Username)
 	if !h.logins.take(r, account) {
 		writeTooManyTries(w)
 		return
 	}
-	if !auth.CheckPassword(member.PasswordHash, req.Password) {
+	right, err := auth.CheckPassword(member.PasswordHash, req.Password)
+	if err != nil {
+		writeBusy(w)
+		return
+	}
+	if !right {
 		writeError(w, http.StatusUnauthorized, "Incorrect password")
 		return
 	}

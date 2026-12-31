@@ -17,9 +17,14 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // maxJSONBody leaves room for note drawings, the largest JSON the app accepts.
 const maxJSONBody = 8 << 20
 
-func readJSON(r *http.Request, v any) error {
+func readJSON(r *http.Request, v any) error { return readJSONUpTo(maxJSONBody, r, v) }
+
+// readSmallJSON is for what anyone may send before signing in.
+func readSmallJSON(r *http.Request, v any) error { return readJSONUpTo(16<<10, r, v) }
+
+func readJSONUpTo(limit int64, r *http.Request, v any) error {
 	defer r.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBody))
+	body, err := io.ReadAll(io.LimitReader(r.Body, limit))
 	// No keyboard types a NUL, and it cuts text short in some of the places it ends up.
 	if err != nil || bytes.Contains(body, []byte(`\u0000`)) || json.NewDecoder(bytes.NewReader(body)).Decode(v) != nil {
 		return errors.New("invalid request body")

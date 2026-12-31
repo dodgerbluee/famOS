@@ -182,7 +182,11 @@ func TestSigningOut(t *testing.T) {
 
 func TestPasswordsAndSecrets(t *testing.T) {
 	hash, err := HashPassword("correct horse")
-	if err != nil || !CheckPassword(hash, "correct horse") || CheckPassword(hash, "Correct horse") || CheckPassword("", "") {
+	right := func(hash, password string) bool {
+		ok, err := CheckPassword(hash, password)
+		return ok && err == nil
+	}
+	if err != nil || !right(hash, "correct horse") || right(hash, "Correct horse") || right("", "") {
 		t.Fatal("password check", err)
 	}
 	a, _ := RandomToken(16)

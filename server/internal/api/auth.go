@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/auth"
@@ -46,12 +47,12 @@ func (h *AuthHandler) Setup(w http.ResponseWriter, r *http.Request) {
 		Color      string `json:"color"`
 		Timezone   string `json:"timezone"`
 	}
-	if err := readJSON(r, &req); err != nil {
+	if err := readSmallJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
 	if err := firstError(cleanTitle(&req.FamilyName, "a family name"), cleanTitle(&req.Name, "your name"),
-		cleanTitle(&req.Username, "a username"), checkColor(&req.Color)); err != nil {
+		checkUsername(&req.Username), checkColor(&req.Color)); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -65,7 +66,7 @@ func (h *AuthHandler) Setup(w http.ResponseWriter, r *http.Request) {
 	}
 	passwordHash, err := auth.HashPassword(req.Password)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to hash password")
+		writeHashError(w, err)
 		return
 	}
 
@@ -140,12 +141,19 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if err := readJSON(r, &req); err != nil {
+	if err := readSmallJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
 
 	req.Username = strings.TrimSpace(req.Username)
+	if utf8.RuneCountInString(req.Username) > longestUsername {
+		writeError(w, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	if tooBusy(w) {
+		return
+	}
 	account := strings.ToLower(req.Username)
 	if !h.logins.take(r, account) {
 		writeTooManyTries(w)
@@ -155,7 +163,12 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if err != nil || passwordHash == "" {
 		passwordHash = unknownUserHash // Spend the same time whether or not the name exists.
 	}
-	if !auth.CheckPassword(passwordHash, req.Password) || err != nil {
+	right, busy := auth.CheckPassword(passwordHash, req.Password)
+	if busy != nil {
+		writeBusy(w)
+		return
+	}
+	if !right || err != nil {
 		logs.Warnf("sign-in failed from %s", clientIP(r, h.cfg.TrustedProxies))
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
