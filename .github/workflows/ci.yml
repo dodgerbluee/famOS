@@ -2,31 +2,39 @@ name: CI
 
 on:
   pull_request:
-  # build.yml runs these checks before it publishes an image from main or a tag.
-  workflow_call:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version: '1.25'
-
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - name: Go vet and tests
         working-directory: server
         run: |
           go vet ./...
           go test -race ./...
-
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-
       - name: Frontend lint, tests, typecheck and build
         working-directory: web
         run: |
@@ -34,23 +42,41 @@ jobs:
           npm run lint
           npm test
           npm run build
-
       - name: Click through the real app in a browser
         working-directory: web
         run: |
           npx playwright install --with-deps chromium webkit
           npm run test:browser
 
-  images:
+  compose:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose build
 
-      - name: Build the single image and start it
-        run: |
-          docker build -t horizon .
-          docker run -d --name horizon -p 8080:8080 horizon
-          curl --fail --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz
+  # Fails when a pull request adds a dependency with a known serious vulnerability.
+  # Ones that are already there show up as Dependabot alerts instead.
+  dependencies:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
 
-      - name: Build the Docker Compose images
-        run: docker compose build
+  workflows:
+    uses: dodgerbluee/workflows/.github/workflows/lint-workflows.yml@9fd013a8fbf4d35fd075529b381086f8263d09d4 # v1
+
+  image:
+    needs: [test, compose]
+    permissions:
+      contents: read
+      packages: write
+    uses: dodgerbluee/workflows/.github/workflows/image.yml@9fd013a8fbf4d35fd075529b381086f8263d09d4 # v1

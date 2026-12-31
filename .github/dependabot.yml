@@ -1,0 +1,22 @@
+version: 2
+
+# One pull request a month with every update. Security updates arrive on their own.
+multi-ecosystem-groups:
+  monthly:
+    schedule:
+      interval: monthly
+
+# Workflows are left out: Mission Control checks them against a reviewed copy.
+updates:
+  - package-ecosystem: gomod
+    directory: /server
+    patterns: ['*']
+    multi-ecosystem-group: monthly
+  - package-ecosystem: npm
+    directory: /web
+    patterns: ['*']
+    multi-ecosystem-group: monthly
+  - package-ecosystem: docker
+    directory: /
+    patterns: ['*']
+    multi-ecosystem-group: monthly
