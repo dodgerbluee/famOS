@@ -530,3 +530,17 @@ test('a sign-in provider asks for your own password, but not to rename it or tur
   expect(enabled).toBe(true);
   await request.delete(`/api/admin/oauth-providers/${id}`);
 });
+
+test('the link of an admin invite is not shown again, and it can be cancelled', async ({ browser, request }) => {
+  await adminApi(request);
+  const made = await (await request.post('/api/invites', { data: { role: 'admin', currentPassword: PASSWORD } })).json() as { token: string };
+  expect(made.token).toMatch(/^[0-9a-f]{64}$/);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/settings?section=invites');
+  await expect(page.getByText(/^Admin, from Alex, until/)).toBeVisible();
+  await expect(page.getByText('Link shown once. Make a new one if it is lost.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel invite' }).click();
+  await page.getByRole('dialog', { name: 'Cancel this admin invite?' }).getByRole('button', { name: 'Cancel invite' }).click();
+  await expect(page.getByText('No open invites.')).toBeVisible();
+});

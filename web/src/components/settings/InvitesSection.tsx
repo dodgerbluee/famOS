@@ -13,7 +13,8 @@ import { LoadError, LoadingRows } from '../ui/States';
 
 interface Invite {
   id: string;
-  token: string;
+  /** Left out for an admin: that link is shown once, when it is made. */
+  token?: string;
   role: string;
   expiresAt: string;
   createdByName: string;
@@ -27,6 +28,7 @@ export function InvitesSection() {
   const [making, setMaking] = useState(false);
   const [canceling, setCanceling] = useState<Invite | null>(null);
   if (!allowed) return null;
+  const about = (invite: Invite) => `${ROLES[invite.role] ?? invite.role}, from ${invite.createdByName}, until ${formatDate(new Date(invite.expiresAt), timezone, { month: 'long', day: 'numeric' })}`;
   const refresh = () => invalidateQueriesWithPrefix('/api/invites');
 
   return (
@@ -38,7 +40,9 @@ export function InvitesSection() {
         {invites?.map((invite) => (
           <li key={invite.id} className="flex flex-wrap items-end gap-3 py-3">
             <div className="min-w-0 flex-1 basis-64">
-              <CopyLink label={`${ROLES[invite.role] ?? invite.role}, from ${invite.createdByName}, until ${formatDate(new Date(invite.expiresAt), timezone, { month: 'long', day: 'numeric' })}`} link={`${window.location.origin}/join/${invite.token}`} />
+              {invite.token
+                ? <CopyLink label={about(invite)} link={`${window.location.origin}/join/${invite.token}`} />
+                : <><p>{about(invite)}</p><p className="text-ink-muted">Link shown once. Make a new one if it is lost.</p></>}
             </div>
             <button type="button" className="hz-button hz-button--ghost text-negative" onClick={() => setCanceling(invite)}>Cancel invite</button>
           </li>
