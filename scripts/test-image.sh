@@ -1,0 +1,57 @@
+#!/bin/bash
+# Starts an image in every setup that must keep working, with an empty volume and one
+# that root owns, and checks that it answers, as which user, and what it warns about.
+#   docker build -t horizon:test . && scripts/test-image.sh horizon:test [port]
+set -euo pipefail
+image=$1 port=${2:-18080} name=horizon-image-test-$$ failed=0
+
+clean() {
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker volume rm "$name" "$name-copies" >/dev/null 2>&1 || true
+}
+trap clean EXIT
+
+in_volume() { docker run --rm --user root --entrypoint sh -v "$name:/data" "$image" -c "$1"; }
+start() { docker run -d --name "$name" -p "127.0.0.1:$port:8080" -e OLLAMA_URL=http://127.0.0.1:1 -v "$name:/data" "$@" >/dev/null; }
+answers() { for _ in $(seq 60); do curl -fs -m 2 "http://127.0.0.1:$port/healthz" >/dev/null && return; sleep 0.5; done; return 1; }
+
+# prepare empty|root: a new volume, or one with a database where root owns everything.
+prepare() {
+  clean
+  docker volume create "$name" >/dev/null
+  [ "$1" = empty ] && return
+  start "$image"; answers; docker stop "$name" >/dev/null; docker rm "$name" >/dev/null
+  in_volume 'chown -R 0:0 /data; ln -s /etc/passwd /data/link'
+}
+
+# check NAME USER WARNINGS
+check() {
+  local user=- warnings=- result=ok
+  if answers; then
+    # shellcheck disable=SC2016
+    user=$(docker exec "$name" sh -c 'awk "/^Uid/ {print \$2}" "/proc/$(pidof sandershome | cut -d" " -f1)/status"')
+    warnings=$(docker logs "$name" 2>&1 | grep -c '^WARNING' || true)
+  fi
+  docker exec "$name" ./sandershome backup >/dev/null || result=FAILED
+  [ "$user" = "$2" ] && [ "$warnings" = "$3" ] || result=FAILED
+  [ $result = ok ] || { failed=1; docker logs "$name" 2>&1 | tail -5; }
+  echo "$result: $1 (user $user, $warnings warnings)"
+}
+
+for volume in empty root; do
+  prepare $volume; start "$image"; check "$volume volume" 10001 0
+  [ "$(docker exec "$name" stat -c %u /etc/passwd)" = 0 ] || { failed=1; echo "FAILED: followed a link"; }
+  prepare $volume; start --cap-drop ALL "$image"; check "$volume volume, cap_drop ALL" 0 1
+  prepare $volume; start --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID "$image"
+  check "$volume volume, cap_drop ALL and the cap_add of the README" 10001 0
+  prepare $volume; start --cap-drop CHOWN "$image"; check "$volume volume, chown refused" 0 2
+  prepare $volume; in_volume 'mkdir -p /data/backups && chown -hR 1000:1000 /data' # As in the README. Docker resets the owner of a volume that stays empty.
+  start --user 1000:1000 "$image"; check "$volume volume, user 1000 after the chown of the README" 1000 0
+done
+
+prepare root; docker volume create "$name-copies" >/dev/null
+start -v "$name-copies:/copies" "$image"; answers
+docker exec "$name" ./sandershome backup /copies/one.db >/dev/null
+[ -z "$(docker exec "$name" find /data ! -user app)" ] || { failed=1; echo "FAILED: a backup left files of root in /data"; }
+docker restart "$name" >/dev/null; check "backup to a folder of root" 10001 0
+exit $failed

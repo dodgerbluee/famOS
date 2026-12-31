@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -147,5 +149,25 @@ func TestBackupCommand(t *testing.T) {
 	}
 	if err := runCommand(cfg, []string{"restore"}); err == nil {
 		t.Fatal("unknown command accepted")
+	}
+}
+
+func TestWhoWritesABackup(t *testing.T) {
+	app := &syscall.Stat_t{Uid: 10001, Gid: 10001}
+	for _, c := range []struct {
+		name   string
+		folder syscall.Stat_t
+		mode   os.FileMode
+		want   bool
+	}{
+		{"its own folder", syscall.Stat_t{Uid: 10001}, 0o755, true},
+		{"a folder of root", syscall.Stat_t{}, 0o755, false},
+		{"a shared folder of root", syscall.Stat_t{}, 0o777, true},
+		{"a folder of its group", syscall.Stat_t{Gid: 10001}, 0o775, true},
+		{"a folder its group can only read", syscall.Stat_t{Gid: 10001}, 0o755, false},
+	} {
+		if got := mayWrite(app, &c.folder, c.mode); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
 	}
 }
