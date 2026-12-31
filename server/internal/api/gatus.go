@@ -2,9 +2,9 @@ package api
 
 import (
 	"errors"
-	"log"
 	"net/http"
 
+	"github.com/sandershome/server/internal/logs"
 	"github.com/sandershome/server/internal/service"
 )
 
@@ -23,7 +23,7 @@ func (h *GatusHandler) GetStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		log.Printf("service status: %v", err)
+		logs.Warnf("service status: %v", err)
 		writeError(w, http.StatusServiceUnavailable, "the status page is not answering")
 		return
 	}

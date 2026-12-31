@@ -117,7 +117,7 @@ func TestPasswordRules(t *testing.T) {
 	for _, test := range []struct {
 		who, password string
 		want          int
-	}{{"sam", "abc", 400}, {"sam", "abcd", 200}, {"dad", "abcd", 400}, {"dad", "abcd-efgh", 200}, {"dad", strings.Repeat("x", 73), 400}} {
+	}{{"sam", "abc", 400}, {"sam", "abcd", 200}, {"dad", "abcd", 400}, {"dad", "abcd-efgh", 400}, {"dad", "abcd-efgh-", 200}, {"dad", strings.Repeat("x", 201), 400}} {
 		if got := set(test.who, test.password); got != test.want {
 			t.Errorf("%s with %d characters: %d, want %d", test.who, len(test.password), got, test.want)
 		}

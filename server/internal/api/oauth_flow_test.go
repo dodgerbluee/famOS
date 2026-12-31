@@ -142,6 +142,36 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 	}
 	expect(t, link("pw"), 429, "link after many wrong passwords")
 
+	// Mom connects another sign-in from Settings, and only from there.
+	momSession, err := auth.CreateSession(database, "test-secret", "mom", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	connect := func(from string) *httptest.ResponseRecorder {
+		return send(router, "GET", "/api/auth/oauth/login?provider=home&connect", "", momSession, "Sec-Fetch-Site", from)
+	}
+	expect(t, connect("cross-site"), 403, "connect started by another site")
+	started := connect("same-origin")
+	expect(t, started, 302, "connect")
+	away, _ := url.Parse(started.Header().Get("Location"))
+	service.person, service.nonce = "mom-at-work", away.Query().Get("nonce")
+	{
+		back := httptest.NewRequest("GET", "/api/auth/oauth/callback?code=c&state="+away.Query().Get("state"), nil)
+		for _, cookie := range started.Result().Cookies() {
+			back.AddCookie(cookie)
+		}
+		back.AddCookie(&http.Cookie{Name: "session", Value: momSession})
+		done := httptest.NewRecorder()
+		router.ServeHTTP(done, back)
+		if to := done.Header().Get("Location"); !strings.Contains(to, "/settings/account?connected=Home") {
+			t.Fatalf("after connecting: %s", to)
+		}
+	}
+	var connected string
+	if database.QueryRow(`SELECT oauth_provider_id FROM family_members WHERE id = 'mom'`).Scan(&connected); connected != "id-mom-at-work" {
+		t.Fatalf("connected %q", connected)
+	}
+
 	database.Exec(`UPDATE oauth_providers SET auto_register = 1`)
 	registry.Load()
 	if got, rec := signIn("aunt", nil); got.Get("error") != "" || sessionOf(rec) == "" {

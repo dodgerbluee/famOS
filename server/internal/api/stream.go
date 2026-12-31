@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"net/url"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
 	"github.com/sandershome/server/internal/frigate"
+	"github.com/sandershome/server/internal/logs"
 )
 
 func StreamProxy(client *frigate.Client, sessionIsActive func(*http.Request) bool) http.HandlerFunc {
@@ -41,7 +41,7 @@ func StreamProxy(client *frigate.Client, sessionIsActive func(*http.Request) boo
 
 		clientConn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
-			log.Printf("stream: upgrade failed: %v", err)
+			logs.Warnf("stream: upgrade failed: %v", err)
 			return
 		}
 		defer clientConn.Close()
@@ -106,7 +106,7 @@ func StreamProxy(client *frigate.Client, sessionIsActive func(*http.Request) boo
 			if resp != nil {
 				status = resp.StatusCode
 			}
-			log.Printf("stream: upstream websocket setup failed (status=%d)", status)
+			logs.Warnf("stream: upstream websocket setup failed (status=%d)", status)
 			_ = clientConn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseInternalServerErr, "camera stream unavailable"), time.Now().Add(time.Second))
 			return
 		}

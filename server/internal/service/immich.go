@@ -74,7 +74,7 @@ func (s *ImmichService) getSources() ([]ImmichSource, error) {
 	for rows.Next() {
 		var src ImmichSource
 		var enabled int
-		if err := rows.Scan(&src.ID, &src.Name, &src.URL, &src.APIKey, &src.AlbumID, &enabled); err != nil {
+		if err := rows.Scan(&src.ID, &src.Name, &src.URL, s.db.Secret(&src.APIKey), &src.AlbumID, &enabled); err != nil {
 			continue
 		}
 		src.Enabled = enabled == 1
@@ -91,7 +91,7 @@ func (s *ImmichService) GetSourceByID(id string) (*ImmichSource, error) {
 	var src ImmichSource
 	var enabled int
 	err := s.db.QueryRow(`SELECT id, name, url, api_key, album_id, enabled FROM immich_sources WHERE id = ?`, id).
-		Scan(&src.ID, &src.Name, &src.URL, &src.APIKey, &src.AlbumID, &enabled)
+		Scan(&src.ID, &src.Name, &src.URL, s.db.Secret(&src.APIKey), &src.AlbumID, &enabled)
 	if err != nil {
 		return nil, fmt.Errorf("immich source not found")
 	}
@@ -115,7 +115,7 @@ func (s *ImmichService) ListSources() ([]ImmichSource, error) {
 	for rows.Next() {
 		var src ImmichSource
 		var enabled int
-		if err := rows.Scan(&src.ID, &src.Name, &src.URL, &src.APIKey, &src.AlbumID, &enabled); err != nil {
+		if err := rows.Scan(&src.ID, &src.Name, &src.URL, s.db.Secret(&src.APIKey), &src.AlbumID, &enabled); err != nil {
 			continue
 		}
 		src.Enabled = enabled == 1
@@ -131,7 +131,7 @@ func (s *ImmichService) CreateSource(id, name, url, apiKey, albumID string, enab
 	}
 	_, err := s.db.Exec(
 		`INSERT INTO immich_sources (id, name, url, api_key, album_id, enabled) VALUES (?, ?, ?, ?, ?, ?)`,
-		id, name, cleanSetting(url), cleanSetting(apiKey), cleanSetting(albumID), en,
+		id, name, cleanSetting(url), s.db.Seal(cleanSetting(apiKey)), cleanSetting(albumID), en,
 	)
 	if err != nil {
 		return nil, err
@@ -145,7 +145,7 @@ func (s *ImmichService) CreateSource(id, name, url, apiKey, albumID string, enab
 func (s *ImmichService) UpdateSource(id, name, url, apiKey, albumID string, setEnabled, enabled bool) (*ImmichSource, error) {
 	if apiKey == "" {
 		var address, key string
-		if err := s.db.QueryRow(`SELECT url, api_key FROM immich_sources WHERE id = ?`, id).Scan(&address, &key); err != nil {
+		if err := s.db.QueryRow(`SELECT url, api_key FROM immich_sources WHERE id = ?`, id).Scan(&address, s.db.Secret(&key)); err != nil {
 			return nil, err
 		}
 		if err := CheckKeptKey(key, address, cleanSetting(url)); err != nil {
@@ -159,7 +159,7 @@ func (s *ImmichService) UpdateSource(id, name, url, apiKey, albumID string, setE
 		s.db.Exec(`UPDATE immich_sources SET url = ? WHERE id = ?`, cleanSetting(url), id)
 	}
 	if apiKey != "" {
-		s.db.Exec(`UPDATE immich_sources SET api_key = ? WHERE id = ?`, cleanSetting(apiKey), id)
+		s.db.Exec(`UPDATE immich_sources SET api_key = ? WHERE id = ?`, s.db.Seal(cleanSetting(apiKey)), id)
 	}
 	if albumID != "" {
 		s.db.Exec(`UPDATE immich_sources SET album_id = ? WHERE id = ?`, cleanSetting(albumID), id)

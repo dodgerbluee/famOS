@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sandershome/server/internal/logs"
 )
 
 const (
@@ -270,7 +271,7 @@ func (p *OllamaProvider) Complete(ctx context.Context, req CompletionRequest) (*
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
 	}
-	log.Printf("ollama.raw_response body=%q", string(respBody))
+	logs.Debugf("ollama.raw_response body=%q", string(respBody))
 
 	var ollamaResp ollamaResponse
 	if err := json.Unmarshal(respBody, &ollamaResp); err != nil {

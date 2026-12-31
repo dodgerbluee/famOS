@@ -8,14 +8,12 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
-	"log"
 	"net/http"
-	"runtime"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/db"
-	"golang.org/x/crypto/bcrypt"
+	"github.com/sandershome/server/internal/logs"
 )
 
 type contextKey string
@@ -36,6 +34,9 @@ type UserInfo struct {
 	expiresAt time.Time
 }
 
+// SignedInUntil is when the session ends if nobody uses it before then.
+func (u *UserInfo) SignedInUntil() time.Time { return u.expiresAt }
+
 func UserFromContext(ctx context.Context) *UserInfo {
 	if u, ok := ctx.Value(userContextKey).(*UserInfo); ok {
 		return u
@@ -45,24 +46,6 @@ func UserFromContext(ctx context.Context) *UserInfo {
 
 func WithUser(ctx context.Context, u *UserInfo) context.Context {
 	return context.WithValue(ctx, userContextKey, u)
-}
-
-func HashPassword(password string) (string, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return "", err
-	}
-	return string(hash), nil
-}
-
-// checks bounds how many passwords are compared at once. Each takes a processor
-// for a while, on purpose, and the rest of the house still needs the server.
-var checks = make(chan struct{}, max(2, runtime.NumCPU()/2))
-
-func CheckPassword(hash, password string) bool {
-	checks <- struct{}{}
-	defer func() { <-checks }()
-	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 }
 
 func GenerateToken(secret, memberID string) string {
@@ -138,6 +121,9 @@ func CreateSession(database *db.DB, secret, memberID, sessionType string) (strin
 	if err != nil {
 		return "", fmt.Errorf("create session: %w", err)
 	}
+	if sessionType != "kiosk" {
+		database.Exec(`UPDATE family_members SET last_sign_in_at = ? WHERE id = ?`, now.UTC().Format(time.RFC3339), memberID)
+	}
 	return token, nil
 }
 
@@ -209,7 +195,7 @@ func ValidateSession(database *db.DB, secret, token string) (*UserInfo, error) {
 
 	var name, role, familyID, color, username string
 	err = database.QueryRow(
-		`SELECT name, role, family_id, color, COALESCE(username, '') FROM family_members WHERE id = ?`,
+		`SELECT name, role, family_id, color, COALESCE(username, '') FROM family_members WHERE id = ? AND NOT disabled`,
 		memberID,
 	).Scan(&name, &role, &familyID, &color, &username)
 	if err != nil {
@@ -235,7 +221,7 @@ func ValidateSession(database *db.DB, secret, token string) (*UserInfo, error) {
 func SessionActive(database *db.DB, sessionID string) bool {
 	var expiresAt time.Time
 	err := database.QueryRow(`SELECT s.expires_at FROM sessions s
-		JOIN family_members m ON m.id = s.member_id WHERE s.id = ?`, sessionID).Scan(&expiresAt)
+		JOIN family_members m ON m.id = s.member_id WHERE s.id = ? AND NOT m.disabled`, sessionID).Scan(&expiresAt)
 	return err == nil && time.Now().Before(expiresAt)
 }
 
@@ -295,7 +281,7 @@ func NeedsSetup(database *db.DB) bool {
 	var count int
 	err := database.QueryRow(`SELECT COUNT(*) FROM family_members WHERE role IN ('admin', 'parent', 'kid')`).Scan(&count)
 	if err != nil {
-		log.Printf("NeedsSetup: %v", err)
+		logs.Warnf("NeedsSetup: %v", err)
 		// A locked or transient error must not look like first-run setup.
 		return false
 	}
@@ -305,7 +291,7 @@ func NeedsSetup(database *db.DB) bool {
 func FindMemberByUsername(database *db.DB, username string) (id, passwordHash, role string, err error) {
 	err = database.QueryRow(
 		`SELECT id, password_hash, role FROM family_members
-			WHERE LOWER(username) = LOWER(?) AND username != '' ORDER BY username = ? DESC LIMIT 1`, username, username,
+			WHERE LOWER(username) = LOWER(?) AND username != '' AND NOT disabled ORDER BY username = ? DESC LIMIT 1`, username, username,
 	).Scan(&id, &passwordHash, &role)
 	if err == sql.ErrNoRows {
 		return "", "", "", fmt.Errorf("member not found")
@@ -319,7 +305,11 @@ func MemberMay(database *db.DB, memberID, role, permission string) bool {
 }
 
 // DeleteOtherMemberSessions signs a person out everywhere except keepSessionID.
-func DeleteOtherMemberSessions(tx *sql.Tx, memberID, keepSessionID string) error {
+func DeleteOtherMemberSessions(tx execer, memberID, keepSessionID string) error {
 	_, err := tx.Exec(`DELETE FROM sessions WHERE member_id = ? AND id != ?`, memberID, keepSessionID)
 	return err
+}
+
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
 }

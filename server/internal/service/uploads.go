@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 )
 
 // UploadsDir is where uploaded photos are kept.
@@ -64,7 +64,7 @@ func TidyUploads(ctx context.Context, database *db.DB, dir string, now time.Time
 			return err
 		}
 		_ = os.Chtimes(target, now, now)
-		log.Printf("photo %s is no longer used and will be deleted in 30 days", name)
+		logs.Infof("photo %s is no longer used and will be deleted in 30 days", name)
 	}
 	aside, err := os.ReadDir(removed)
 	if err != nil {

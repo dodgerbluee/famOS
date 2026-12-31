@@ -3,8 +3,9 @@ package service
 import (
 	"context"
 	"fmt"
-	"log"
 	"time"
+
+	"github.com/sandershome/server/internal/logs"
 )
 
 const correctableDays = 14
@@ -81,7 +82,7 @@ func (s *CheckOffService) Correct(ctx context.Context, tap CheckOff, day string,
 		result.CashChanged = err == nil && reversed != 0
 	}
 	if err != nil {
-		log.Printf("reward for corrected chore %d of %s on %s: %v", task.ID, item.owner, day, err)
+		logs.Warnf("reward for corrected chore %d of %s on %s: %v", task.ID, item.owner, day, err)
 	}
 	return result, nil
 }

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"log"
 	"net/http"
 	"strings"
 
@@ -9,6 +8,7 @@ import (
 	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/config"
 	"github.com/sandershome/server/internal/db"
+	"github.com/sandershome/server/internal/logs"
 	"github.com/sandershome/server/internal/service"
 )
 
@@ -20,7 +20,7 @@ type AuthHandler struct {
 	logins        *signInLimiter
 }
 
-// A bcrypt hash of a random value nobody can type.
+// The hash of a random value nobody can type.
 var unknownUserHash = func() string {
 	hash, _ := auth.HashPassword(uuid.New().String())
 	return hash
@@ -156,9 +156,12 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		passwordHash = unknownUserHash // Spend the same time whether or not the name exists.
 	}
 	if !auth.CheckPassword(passwordHash, req.Password) || err != nil {
-		log.Printf("sign-in failed from %s", clientIP(r, h.cfg.TrustedProxies))
+		logs.Warnf("sign-in failed from %s", clientIP(r, h.cfg.TrustedProxies))
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
+	}
+	if err := auth.UpdateHash(h.db, memberID, passwordHash, req.Password); err != nil {
+		logs.Warnf("could not store a password in the newer format: %v", err)
 	}
 	h.logins.reset(r, account)
 	h.logins.remember(w, r, account)

@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"regexp"
 	"sort"
@@ -14,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/auth"
+	"github.com/sandershome/server/internal/logs"
 )
 
 type Countdown struct {
@@ -82,7 +82,7 @@ func (h *FamilyBoardHandler) ListCountdowns(w http.ResponseWriter, r *http.Reque
 	rows, err := h.db.Query(`SELECT id, title, event_date, category, icon, calendar_event_id
 		FROM family_countdowns WHERE family_id = ? AND event_date >= ? ORDER BY event_date`, user.FamilyID, now.Format("2006-01-02"))
 	if err != nil {
-		log.Printf("list countdowns: %v", err)
+		logs.Warnf("list countdowns: %v", err)
 		writeError(w, http.StatusInternalServerError, "could not load countdowns")
 		return
 	}
