@@ -39,6 +39,9 @@ func TestSecretsAreEncrypted(t *testing.T) {
 		t.Fatalf("stored %q, token %q", stored, token)
 	}
 	d.Close()
+	if file, err := os.ReadFile(path); err != nil || strings.Contains(string(file), "hush") {
+		t.Fatalf("the file still holds a readable key (%v)", err)
+	}
 	if info, err := os.Stat(filepath.Join(filepath.Dir(path), keyFile)); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("key file: %v %v", info, err)
 	}
