@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useSettings, useSettingsDraft, saveSettings } from '../../hooks/useSettingsDraft';
+import { changeSetting, saveSettings, useSettings } from '../../hooks/useSettingsDraft';
 import { display } from '../../lib/display';
 import { parseMoney } from '../../lib/money';
 import type { RewardPreset } from '../sanders-cash/AwardModal';
@@ -8,6 +8,7 @@ import { MoneyInput } from '../ui/MoneyInput';
 import { Section, SettingRow } from '../ui/SettingRow';
 import { LoadError, LoadingRows } from '../ui/States';
 import { KidParticipation } from './KidParticipation';
+import { SettingText } from './SettingText';
 
 const USUAL: RewardPreset[] = [
   { reason: 'Great job!', amount: 500 },
@@ -30,7 +31,7 @@ const money = (cents: number) => `${display().currencySymbol}${(cents / 100).toF
 
 export function CashTab() {
   const { data: saved, error, refetch } = useSettings();
-  const [open, setOpen] = useState<'name' | number | 'new' | null>(null);
+  const [open, setOpen] = useState<number | 'new' | null>(null);
   const close = () => setOpen(null);
   const presets = readPresets(saved?.sanders_cash_presets);
 
@@ -39,9 +40,7 @@ export function CashTab() {
   return (
     <>
       <Section title="Cash">
-        <SettingRow title="Currency name" about={saved.currency_name || usualName}>
-          <button type="button" className="hz-button" aria-label="Edit currency name" onClick={() => setOpen('name')}>Edit</button>
-        </SettingRow>
+        <SettingText label="Currency name" about="Leave blank to use the family name." name="currency-name" placeholder={usualName} saved={saved.currency_name ?? ''} onSave={(name) => void changeSetting('currency_name', name)} />
       </Section>
       <KidParticipation feature="cashEnabled" />
       <Section title="Quick rewards" intro="Reasons to choose from when you give cash, with their usual amounts." action={<button type="button" className="hz-button" onClick={() => setOpen('new')}>Add quick reward</button>}>
@@ -54,18 +53,8 @@ export function CashTab() {
           ))}
         </div>
       </Section>
-      {open === 'name' && <NameDialog usual={usualName} onClose={close} />}
-      {(open === 'new' || typeof open === 'number') && <PresetDialog presets={presets} at={open === 'new' ? presets.length : open} onClose={close} />}
+      {open !== null && <PresetDialog presets={presets} at={open === 'new' ? presets.length : open} onClose={close} />}
     </>
-  );
-}
-
-function NameDialog({ usual, onClose }: { usual: string; onClose: () => void }) {
-  const draft = useSettingsDraft();
-  return (
-    <FormDialog size="small" title="Currency name" save={draft.save} canSave={draft.ready} onClose={onClose}>
-      <label className="hz-field">Name<input className="hz-input" placeholder={usual} value={draft.value('currency_name')} onChange={(event) => draft.change('currency_name', event.target.value)} /><span>Leave blank to use the family name.</span></label>
-    </FormDialog>
   );
 }
 

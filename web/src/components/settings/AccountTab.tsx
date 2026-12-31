@@ -7,6 +7,7 @@ import { refreshFamily } from '../../lib/family';
 import { useQuery } from '../../lib/query';
 import { formatDate, useTimezone } from '../../lib/timezone';
 import { toast, toastError } from '../../lib/toast';
+import { Avatar } from '../ui/Avatar';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ColorChoice } from '../ui/ColorChoice';
 import { FormDialog } from '../ui/FormDialog';
@@ -43,8 +44,8 @@ export function AccountTab() {
     <>
       <Section title="Account">
         <div className="hz-rows">
-          <SettingRow title="Profile" about={[account.name, account.email].filter(Boolean).join(' · ')}>
-            <button type="button" className="hz-button" aria-label="Edit profile" onClick={() => setOpen('profile')}>Edit</button>
+          <SettingRow media={<Avatar name={account.name} color={account.color} photo={account.avatarUrl} size={56} />} title={account.name} about={account.email || 'No email'}>
+            <button type="button" className="hz-button" onClick={() => setOpen('profile')}>Edit profile</button>
           </SettingRow>
           <SettingRow title="Username" about={account.username || 'Not set'}>
             {account.hasPassword && <button type="button" className="hz-button" aria-label="Change username" onClick={() => setOpen('username')}>Change</button>}

@@ -7,12 +7,12 @@ export function Badge({ status, children }: { status: Status; children?: ReactNo
 }
 
 /** A titled part of Settings or Admin. */
-export function Section({ title, intro, action, children }: { title: string; intro?: ReactNode; action?: ReactNode; children: ReactNode }) {
+export function Section({ title, badge, intro, action, children }: { title: string; badge?: ReactNode; intro?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="hz-section">
       <header>
         <div className="min-w-0 flex-1 basis-60">
-          <h2>{title}</h2>
+          <div className="flex flex-wrap items-center gap-2"><h2>{title}</h2>{badge}</div>
           {intro && <p>{intro}</p>}
         </div>
         {action}
@@ -23,9 +23,10 @@ export function Section({ title, intro, action, children }: { title: string; int
 }
 
 /** One setting: what it is, how it is now, and what you can do about it. */
-export function SettingRow({ title, badge, about, children }: { title: ReactNode; badge?: ReactNode; about?: ReactNode; children?: ReactNode }) {
+export function SettingRow({ media, title, badge, about, children }: { media?: ReactNode; title: ReactNode; badge?: ReactNode; about?: ReactNode; children?: ReactNode }) {
   return (
     <div className="hz-row">
+      {media}
       <div className="hz-row-copy">
         <b>{title}{badge}</b>
         {about && <p>{about}</p>}

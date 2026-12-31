@@ -347,7 +347,7 @@ export function Music() {
           <button type="button" onClick={() => { library.refetch(); speakers.refetch(); }}
             className={`rounded-control bg-panel-raised px-4 text-sm ${MUSIC_TOUCH_TARGET_CLASS}`}
           >Try again</button>
-          {errorPanel === 'not-configured' && canSetUp && <Link to="/settings/integrations" className="text-sm font-semibold text-brand-soft underline">Set up music in Settings › Integrations</Link>}
+          {errorPanel === 'not-configured' && canSetUp && <Link to="/integrations/music" className="text-sm font-semibold text-brand-soft underline">Set up music in Settings › Integrations</Link>}
         </section>
       ) : (
         <>

@@ -4,7 +4,7 @@ import { invalidateQueriesWithPrefix, useQuery } from '../../../lib/query';
 import { toastError } from '../../../lib/toast';
 import { SettingRow, Badge, type Status } from '../../ui/SettingRow';
 import { LoadError, LoadingRows } from '../../ui/States';
-import { TestMessage, type TestResult } from './SettingsDialog';
+import { TestMessage, type TestResult } from './SettingsForm';
 
 /** Accounts of a service that can be connected more than once. */
 export function SourceList<T extends { id: string; name: string }>({ path, what, empty, status, about, test, actions, form }: {

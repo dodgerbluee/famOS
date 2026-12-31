@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { adminApi, kid, PASSWORD, pageFor } from './household.ts';
 
 const menu = (page: Page) => page.getByRole('button', { name: /^Account menu for/ });
@@ -16,7 +16,7 @@ test('the account menu has everything in order, with the version', async ({ brow
   await page.goto('/');
   await menu(page).click();
   const items = page.locator('header').locator('button, a');
-  await expect(items).toContainText(['Dark mode', 'Settings', 'Admin', 'Sign out', /Horizon\s*Version (dev|\d+\.\d+\.\d+)/]);
+  await expect(items).toContainText(['Dark mode', 'Settings', 'Integrations', 'Admin', 'Sign out', /Horizon\s*Version (dev|\d+\.\d+\.\d+)/]);
   await expect(page.getByRole('link', { name: /Version / })).toHaveAttribute('href', 'https://github.com/dodgerbluee/famOS/releases');
   await expect(page.getByRole('link', { name: 'Horizon on GitHub' })).toHaveAttribute('href', 'https://github.com/dodgerbluee/famOS');
   await page.keyboard.press('Escape');
@@ -27,7 +27,7 @@ test('the account menu has everything in order, with the version', async ({ brow
   await theirs.goto('/');
   await menu(theirs).click();
   await expect(theirs.getByRole('button', { name: 'Sign out' })).toBeVisible();
-  for (const name of ['Settings', 'Admin']) await expect(theirs.getByRole('link', { name })).toHaveCount(0);
+  for (const name of ['Settings', 'Integrations', 'Admin']) await expect(theirs.getByRole('link', { name })).toHaveCount(0);
 });
 
 test('light and dark follow the device until someone chooses', async ({ browser, request }) => {
@@ -78,7 +78,7 @@ test('a wall screen stays dark and stays signed in', async ({ browser, request }
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
   await menu(page).click();
-  for (const name of ['Settings', 'Admin']) await expect(page.getByRole('link', { name })).toHaveCount(0);
+  for (const name of ['Settings', 'Integrations', 'Admin']) await expect(page.getByRole('link', { name })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   // The releases page would leave Horizon, with no way back on a wall.
   await expect(page.getByText(/^Version (dev|\d)/)).toBeVisible();
@@ -91,6 +91,7 @@ test('old addresses still open the right place, and a reload stays there', async
   for (const [from, to] of [
     ['/settings', '/settings/family'], ['/settings?section=display', '/settings/family'], ['/settings?section=family', '/settings/people'],
     ['/settings?section=kiosks', '/settings/kiosks'], ['/settings?section=sso', '/admin/sign-in'], ['/batch', '/admin/jobs'],
+    ['/settings/integrations?service=gatus', '/integrations/gatus'], ['/settings?section=integrations&service=mqtt', '/integrations/mqtt'], ['/integrations', '/integrations/weather'],
   ]) {
     await page.goto(from);
     await expect(page).toHaveURL(to);
@@ -205,19 +206,28 @@ test('a saved key is never sent back, and stays when its field is left empty', a
   await adminApi(request);
   await request.put('/api/settings', { data: { seerr_url: 'http://127.0.0.1:1', seerr_api_key: 'hidden-key' } });
   const page = await pageFor(browser, 'alex');
-  await page.goto('/settings/integrations?service=overseerr');
-  await page.getByRole('button', { name: 'Edit Overseerr or Jellyseerr' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('API key', { exact: true })).toHaveValue('');
-  await expect(dialog).toContainText('Saved. Leave blank to keep it.');
-  await dialog.getByLabel('Address').fill('http://127.0.0.1:1/');
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await page.goto('/integrations/overseerr');
+  const main = page.getByRole('main');
+  await expect(main.getByLabel('API key', { exact: true })).toHaveValue('');
+  await expect(main).toContainText('Saved. Leave blank to keep it.');
+  const save = main.getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeDisabled();
+  await main.getByLabel('Address').fill('http://127.0.0.1:1/');
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(main.getByLabel('Address')).toHaveValue('http://127.0.0.1:1/');
   expect((await (await request.get('/api/settings')).json()).seerr_api_key).toBe('********');
-  await page.getByRole('button', { name: 'Edit Overseerr or Jellyseerr' }).click();
-  await dialog.getByRole('button', { name: 'Disconnect' }).click();
+  await main.getByLabel('API key', { exact: true }).fill('another-key');
+  await page.getByRole('link', { name: 'Gatus' }).click();
+  await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(main.getByLabel('API key', { exact: true })).toHaveValue('another-key');
+  await save.click();
+  await expect(main.getByLabel('API key', { exact: true })).toHaveValue('');
+  await main.getByRole('button', { name: 'Test connection' }).click();
+  await expect(main.locator('.hz-section .hz-badge')).toContainText('Error');
+  await main.getByRole('button', { name: 'Disconnect' }).click();
   await page.getByRole('dialog', { name: 'Disconnect Overseerr?' }).getByRole('button', { name: 'Disconnect' }).click();
-  await expect(page.locator('.hz-row', { hasText: 'Connection' })).toContainText('Off');
+  await expect(main.locator('.hz-section .hz-badge')).toContainText('Off');
   expect((await (await request.get('/api/settings')).json()).seerr_api_key).toBeFalsy();
 });
 
@@ -546,21 +556,59 @@ test('the link of an admin invite is not shown again, and it can be cancelled', 
   await expect(page.getByText('No open invites.')).toBeVisible();
 });
 
-test('Settings has its sections and integrations beside the page on a wide screen, and above it on a phone', async ({ browser, request }) => {
+test('Settings and Integrations each have one menu, beside the page on a wide screen and above it on a phone', async ({ browser, request }) => {
   await adminApi(request);
   const page = await pageFor(browser, 'alex');
-  await page.goto('/settings/integrations?service=gatus');
-  const sections = page.getByRole('navigation', { name: 'Settings sections' });
-  const services = page.getByRole('navigation', { name: 'Integrations', exact: true });
-  const content = page.getByRole('heading', { name: 'Gatus' });
-  const left = async (item: typeof content) => (await item.boundingBox())!;
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await expect(content).toBeVisible();
-  expect((await left(sections)).x + (await left(sections)).width).toBeLessThan((await left(services)).x);
-  expect((await left(services)).x + (await left(services)).width).toBeLessThan((await left(content)).x);
-  await services.getByRole('link', { name: 'MQTT' }).click();
-  await expect(page).toHaveURL(/service=mqtt/);
+  const box = async (item: Locator) => (await item.boundingBox())!;
+  for (const [path, name, heading] of [['/settings/cash', 'Settings sections', 'Quick rewards'], ['/integrations/gatus', 'Integrations', 'Gatus']] as const) {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(path);
+    const menu = page.getByRole('navigation', { name, exact: true });
+    const content = page.getByRole('heading', { name: heading });
+    await expect(content).toBeVisible();
+    await expect(page.getByRole('main').getByRole('navigation')).toHaveCount(1);
+    expect((await box(menu)).x + (await box(menu)).width).toBeLessThan((await box(content)).x);
+    await page.setViewportSize({ width: 390, height: 800 });
+    expect((await box(menu)).y + (await box(menu)).height).toBeLessThan((await box(content)).y);
+  }
+  await page.getByRole('link', { name: 'MQTT' }).click();
+  await expect(page).toHaveURL('/integrations/mqtt');
   await expect(page.getByRole('heading', { name: 'MQTT' })).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 800 });
-  expect((await left(sections)).y + (await left(sections)).height).toBeLessThan((await left(services)).y);
+});
+
+test('a setting is saved as soon as it changes, without a dialog', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  const saved = async (key: string) => (await (await request.get('/api/settings')).json() as Record<string, string>)[key];
+  await page.goto('/settings/family');
+  const name = page.getByLabel('Family name');
+  const before = await name.inputValue();
+  await name.fill('The Testers');
+  await page.keyboard.press('Tab');
+  await expect.poll(() => saved('family_name')).toBe('The Testers');
+  await name.fill('');
+  await page.keyboard.press('Enter');
+  await expect(name).toHaveValue('The Testers');
+  await page.getByRole('group', { name: 'Screensaver' }).getByRole('button', { name: 'Large clock' }).click();
+  await expect.poll(() => saved('screensaver_style')).toBe('clock');
+  // A choice draws the whole page again, and what is being typed stays.
+  let answer = () => {};
+  const asked = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/api/config', async (route) => { await asked; await route.continue(); });
+  const clock = page.getByRole('group', { name: 'Clock' });
+  await clock.getByRole('button', { name: '13:30' }).click();
+  await name.fill('The Test');
+  answer();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('horizon-display'))).toContain('"clock":"24"');
+  await expect(name).toBeFocused();
+  await page.keyboard.type('ers too');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => saved('family_name')).toBe('The Testers too');
+  await clock.getByRole('button', { name: '1:30 PM' }).click();
+  await expect.poll(() => saved('display_clock')).toBe('12');
+  await page.route('**/api/settings', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: { error: 'No room' } }) : route.continue()));
+  await page.getByRole('group', { name: 'Screensaver' }).getByRole('button', { name: 'Photos' }).click();
+  await expect(page.getByRole('group', { name: 'Screensaver' }).getByRole('button', { name: 'Large clock' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await request.put('/api/settings', { data: { family_name: before, screensaver_style: '' } });
 });

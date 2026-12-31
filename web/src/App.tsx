@@ -39,6 +39,7 @@ const Cameras = lazyPage(() => import('./pages/Cameras').then((m) => ({ default:
 const SandersCash = lazyPage(() => import('./pages/SandersCash').then((m) => ({ default: m.SandersCash })));
 const SandersCashKid = lazyPage(() => import('./pages/SandersCashKid').then((m) => ({ default: m.SandersCashKid })));
 const RewardStore = lazyPage(() => import('./pages/RewardStore').then((m) => ({ default: m.RewardStore })));
+const Integrations = lazyPage(() => import('./pages/Integrations').then((m) => ({ default: m.Integrations })));
 const Settings = lazyPage(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 const Homelab = lazyPage(() => import('./pages/Homelab').then((m) => ({ default: m.Homelab })));
 const Weather = lazyPage(() => import('./pages/Weather').then((m) => ({ default: m.Weather })));
@@ -218,7 +219,7 @@ export default function App() {
 /** The history of jobs moved into Admin. A parent finds the briefing next to its AI provider. */
 function OldJobsPage() {
   const { user } = useAuth();
-  return <Navigate to={user?.role === 'admin' ? '/admin/jobs' : '/settings/integrations'} replace />;
+  return <Navigate to={user?.role === 'admin' ? '/admin/jobs' : '/integrations/ai'} replace />;
 }
 
 function Pages() {
@@ -257,6 +258,7 @@ function Pages() {
                 <Route path="/music" element={<Allowed to="music.view"><Music /></Allowed>} />
                 <Route path="/batch" element={<Allowed to="settings.view"><OldJobsPage /></Allowed>} />
                 <Route path="/settings/:tab?" element={<Allowed to="settings.view"><Settings /></Allowed>} />
+                <Route path="/integrations/:service?" element={<Allowed to="settings.edit"><Integrations /></Allowed>} />
                 <Route path="/admin/:tab?" element={<Admin />} />
                 <Route path="*" element={<NotFound />} />
               </Route>

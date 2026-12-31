@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api/client';
-import { invalidateQueriesWithPrefix, useQuery } from '../lib/query';
+import { invalidateQueriesWithPrefix, setQueryData, updateQueryData, useQuery } from '../lib/query';
+import { toast, toastError } from '../lib/toast';
 
 type Values = Record<string, string>;
 
@@ -17,6 +18,20 @@ export async function saveSettings(values: Values) {
   invalidateQueriesWithPrefix('/api/config');
 }
 
+/** Saves one choice as soon as it is made, and says so. False when it did not work. */
+export async function changeSetting(key: string, value: string) {
+  updateQueryData<Values>('/api/settings', (saved) => ({ ...saved, [key]: value }));
+  try {
+    await saveSettings({ [key]: value });
+    toast('Saved', 'success');
+    return true;
+  } catch (err) {
+    invalidateQueriesWithPrefix('/api/settings');
+    toastError(err, 'Could not save this change.');
+    return false;
+  }
+}
+
 /** Settings being edited. Only what was changed here is saved, so another screen's changes stay. */
 export function useSettingsDraft(defaults: Values = {}) {
   const { data: saved, error, refetch } = useSettings();
@@ -30,8 +45,13 @@ export function useSettingsDraft(defaults: Values = {}) {
     dirty: changed.length > 0,
     /** Throws when it did not work. */
     save: async () => {
-      if (changed.length) await saveSettings(Object.fromEntries(changed.map((key) => [key, draft[key].trim()])));
+      if (!changed.length) return;
+      await saveSettings(Object.fromEntries(changed.map((key) => [key, draft[key].trim()])));
+      // Read before the form lets go of what was typed, so it does not show the old values for a moment.
+      await api.get<Values>('/api/settings').then((now) => setQueryData('/api/settings', now)).catch(() => {});
+      setDraft({});
     },
+    reset: () => setDraft({}),
     saved: (key: string) => saved?.[key] ?? '',
     value: (key: string) => draft[key] ?? (saved?.[key] || defaults[key] || ''),
     change: (key: string, value: string) => setDraft((current) => ({ ...current, [key]: value })),
