@@ -3,6 +3,7 @@ import { memo } from 'react';
 import type { CalendarEvent } from '../../api/client';
 import { describeWhen, getEventVisualState, isMultiDayEvent } from '../../lib/calendar';
 import { colorWithAlpha, formatCalendarLabel } from '../../lib/calendarDisplay';
+import { useNow } from '../../hooks/useNow';
 import { useTimezone } from '../../lib/timezone';
 
 interface EventCardProps {
@@ -14,7 +15,8 @@ interface EventCardProps {
 
 export const EventCard = memo(function EventCard({ event, compact, onSelect, referenceTime }: EventCardProps) {
   const timezone = useTimezone();
-  const visualState = getEventVisualState(event, referenceTime ?? new Date());
+  const now = useNow(60_000, !referenceTime);
+  const visualState = getEventVisualState(event, referenceTime ?? now);
   const when = describeWhen(event, timezone, { month: 'short', day: 'numeric' });
   const timeLabel = `${visualState === 'highlight' ? 'Now · ' : ''}${isMultiDayEvent(event, timezone) ? when.days : when.hours}`;
 

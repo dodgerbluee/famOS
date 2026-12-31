@@ -8,7 +8,7 @@ import { CountdownViewToggle, type CountdownView } from '../components/countdown
 import { compareCountdownDates } from '../lib/countdowns';
 import { useAuth } from '../contexts/AuthContext';
 import { invalidateQuery, setQueryData, useQuery } from '../lib/query';
-import { getDateKey, useTimezone } from '../lib/timezone';
+import { useToday } from '../hooks/useNow';
 
 const filters = [
   { value: 'all', label: 'All' },
@@ -46,7 +46,6 @@ function savedCountdownView(): CountdownView {
 
 export function Countdowns() {
   const { hasPermission } = useAuth();
-  const timezone = useTimezone();
   const { data, error } = useQuery<CountdownPayload>('/api/countdowns', () => api.get('/api/countdowns'), { staleTime: 10_000, refetchInterval: 300_000 });
   const { data: dashboard } = useQuery<DashboardPayload>('/api/dashboard', () => api.get('/api/dashboard'), { staleTime: 30_000 });
   const [view, setView] = useState<CountdownView>(savedCountdownView);
@@ -60,7 +59,7 @@ export function Countdowns() {
   const canManage = hasPermission('countdowns.manage');
   const countdowns = data?.countdowns ?? EMPTY_COUNTDOWNS;
 
-  const today = getDateKey(new Date(), timezone);
+  const today = useToday();
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
     return countdowns.filter((countdown) =>
