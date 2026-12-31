@@ -33,7 +33,7 @@ updates:
         patterns: ['*']
         update-types: [minor, patch]
   - package-ecosystem: docker
-    directory: /
+    directories: ['/', /server, /web]
     schedule:
       interval: monthly
     cooldown:
