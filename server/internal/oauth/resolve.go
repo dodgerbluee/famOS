@@ -70,6 +70,20 @@ func LinkMember(database *db.DB, memberID, provider, providerID string) error {
 	return err
 }
 
+// LinkUnchangedMember links only while nobody changed the password, role or enabled
+// state of the account since accessChanges was read.
+func LinkUnchangedMember(database *db.DB, memberID, provider, providerID string, accessChanges int64) (bool, error) {
+	result, err := database.Exec(
+		`UPDATE family_members SET oauth_provider = ?, oauth_provider_id = ? WHERE id = ? AND access_changes = ? AND NOT disabled`,
+		provider, providerID, memberID, accessChanges,
+	)
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	return count == 1, err
+}
+
 func CreateOAuthMember(database *db.DB, familyID string, user NormalizedUser, provider, providerID string) (*Member, error) {
 	id := uuid.New().String()
 	name := user.DisplayName

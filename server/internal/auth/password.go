@@ -133,8 +133,13 @@ func ResetPassword(database *db.DB, username, password string) error {
 	if err != nil {
 		return err
 	}
+	tx, err := database.Begin()
+	if err != nil {
+		return fmt.Errorf("could not save the new password: %w", err)
+	}
+	defer tx.Rollback()
 	var id string
-	err = database.QueryRow(`UPDATE family_members SET password_hash = ?, disabled = FALSE
+	err = tx.QueryRow(`UPDATE family_members SET password_hash = ?, disabled = FALSE
 		WHERE LOWER(username) = LOWER(?) AND username != '' AND role != 'kiosk' RETURNING id`, hash, username).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("nobody has the username %q", username)
@@ -142,5 +147,8 @@ func ResetPassword(database *db.DB, username, password string) error {
 	if err != nil {
 		return fmt.Errorf("could not save the new password: %w", err)
 	}
-	return DeleteOtherMemberSessions(database, id, "")
+	if err := errors.Join(EndUnfinished(tx, id), DeleteOtherMemberSessions(tx, id, "")); err != nil {
+		return fmt.Errorf("could not save the new password: %w", err)
+	}
+	return tx.Commit()
 }

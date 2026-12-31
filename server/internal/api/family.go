@@ -522,8 +522,8 @@ func (h *FamilyHandler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if turnedOff || (newRole != role && newRole != "admin") {
-		if _, err := tx.Exec(dropInvites, id); err != nil {
+	if newHash != nil || req.Disabled != nil || newRole != role {
+		if err := auth.EndUnfinished(tx, id); err != nil {
 			writeError(w, http.StatusInternalServerError, "could not save changes")
 			return
 		}
@@ -538,6 +538,10 @@ func (h *FamilyHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusInternalServerError, "could not save changes")
 		return
+	}
+
+	if newHash != nil && user.MemberID == id && username != "" {
+		h.logins.remember(w, r, strings.ToLower(username))
 	}
 
 	var memberName string
@@ -633,9 +637,6 @@ func keepsAnAdmin(tx *sql.Tx) error {
 	return nil
 }
 
-// dropInvites takes back the invites of someone who may no longer send them.
-const dropInvites = `DELETE FROM invite_links WHERE created_by = ?1 AND used_at IS NULL`
-
 // deleteFamilyMember removes a person while keeping what they left for others.
 // Cash they awarded stays in the kid's history, and countdowns and timers pass to
 // the adult doing the removal. Notes are private, so they go with the person.
@@ -645,11 +646,13 @@ func deleteFamilyMember(ctx context.Context, database *db.DB, id, heirID string)
 		return err
 	}
 	defer tx.Rollback()
+	if err := auth.EndUnfinished(tx, id); err != nil {
+		return err
+	}
 	for _, statement := range []string{
 		`UPDATE sanders_cash_transactions SET awarded_by = NULL WHERE awarded_by = ?1`,
 		`UPDATE redemptions SET resolved_by = NULL WHERE resolved_by = ?1`,
 		`DELETE FROM redemptions WHERE member_id = ?1`,
-		dropInvites,
 		`UPDATE invite_links SET used_by = NULL WHERE used_by = ?1`,
 		`UPDATE invite_links SET created_by = ?2 WHERE created_by = ?1`,
 		`UPDATE family_notes SET created_by = ?2 WHERE created_by = ?1 AND shared`,

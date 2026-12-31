@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/config"
+	"github.com/sandershome/server/internal/db"
 )
 
 // attemptLimiter slows password and PIN guessing. It counts failures only, so
@@ -113,24 +114,35 @@ type signInLimiter struct {
 	perAccount *attemptLimiter
 	trusted    *sourceSet
 	secret     string
+	db         *db.DB
 	proxies    []netip.Prefix
 }
 
 const deviceCookie = "known_device"
 
-func newSignInLimiter(cfg *config.Config) *signInLimiter {
-	return &signInLimiter{perAddress: newAttemptLimiter(8, 15*time.Minute), perAccount: newAttemptLimiter(25, 15*time.Minute), trusted: &sourceSet{seed: maphash.MakeSeed()}, secret: cfg.SessionSecret, proxies: cfg.TrustedProxies}
+func newSignInLimiter(cfg *config.Config, database *db.DB) *signInLimiter {
+	return &signInLimiter{perAddress: newAttemptLimiter(8, 15*time.Minute), perAccount: newAttemptLimiter(25, 15*time.Minute), trusted: &sourceSet{seed: maphash.MakeSeed()}, secret: cfg.SessionSecret, db: database, proxies: cfg.TrustedProxies}
 }
 
-// source is where a try came from, and whether that browser is known.
-func (l *signInLimiter) source(r *http.Request, account string) (string, bool) {
+// source is where a try came from, and whether that browser or address is known.
+// Nothing is, once the password, the role or the enabled state changed since.
+func (l *signInLimiter) source(r *http.Request, account string) (source, mark string, known bool) {
+	since := l.since(account)
 	for _, cookie := range r.CookiesNamed(deviceCookie) {
 		id, signature, _ := strings.Cut(cookie.Value, ".")
-		if hmac.Equal([]byte(signature), []byte(l.sign(id, account))) {
-			return "device " + id + "|" + account, true
+		if hmac.Equal([]byte(signature), []byte(l.sign(id, account, since))) {
+			source = "device " + id + "|" + account
+			return source, source + since, true
 		}
 	}
-	return network(clientIP(r, l.proxies)) + "|" + account, false
+	source = network(clientIP(r, l.proxies)) + "|" + account
+	return source, source + since, l.trusted.has(source + since)
+}
+
+func (l *signInLimiter) since(account string) string {
+	var changes int64
+	_ = l.db.QueryRow(`SELECT access_changes FROM family_members WHERE LOWER(username) = LOWER(?) AND username != ''`, account).Scan(&changes)
+	return fmt.Sprintf("\n%d", changes)
 }
 
 // network is what one visitor can pick addresses from: with IPv6 that is a whole /64.
@@ -146,16 +158,19 @@ func network(address string) string {
 	return prefix.String()
 }
 
-func (l *signInLimiter) sign(id, account string) string {
+func (l *signInLimiter) sign(id, account, since string) string {
 	mac := hmac.New(sha256.New, []byte("known device\n"+l.secret))
-	mac.Write([]byte(id + "\n" + account))
+	mac.Write([]byte(id + "\n" + account + since))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
+// remember is for a browser where the right password was just typed. Its address
+// counts as known from here too.
 func (l *signInLimiter) remember(w http.ResponseWriter, r *http.Request, account string) {
+	l.trusted.add(network(clientIP(r, l.proxies)) + "|" + account + l.since(account))
 	id := uuid.NewString()
 	http.SetCookie(w, &http.Cookie{
-		Name: deviceCookie, Value: id + "." + l.sign(id, account), Path: "/api/auth", HttpOnly: true,
+		Name: deviceCookie, Value: id + "." + l.sign(id, account, l.since(account)), Path: "/api/auth", HttpOnly: true,
 		Secure: auth.IsHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: 365 * 24 * 60 * 60,
 	})
 }
@@ -164,8 +179,7 @@ func (l *signInLimiter) remember(w http.ResponseWriter, r *http.Request, account
 // gets no more guesses than the same tries one by one. A right password hands
 // it back through reset.
 func (l *signInLimiter) take(r *http.Request, account string) bool {
-	source, known := l.source(r, account)
-	known = known || l.trusted.has(source)
+	source, _, known := l.source(r, account)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.perAddress.blocked(source) || (!known && l.perAccount.blocked(account)) {
@@ -179,12 +193,12 @@ func (l *signInLimiter) take(r *http.Request, account string) bool {
 }
 
 func (l *signInLimiter) reset(r *http.Request, account string) {
-	source, known := l.source(r, account)
+	source, mark, known := l.source(r, account)
 	l.perAddress.reset(source)
-	if !known && !l.trusted.has(source) {
+	if !known {
 		l.perAccount.reset(account)
 	}
-	l.trusted.add(source)
+	l.trusted.add(mark)
 }
 
 // takeSignedIn counts the password that someone who is signed in types again. It has
