@@ -6,6 +6,9 @@ export type ThemeChoice = 'light' | 'dark' | 'system';
 
 const KEY = 'horizon-theme';
 const system = window.matchMedia('(prefers-color-scheme: light)');
+// Read once, then only from the event: Chromium sends no event for a change that
+// something already saw by reading `matches`.
+let systemIsLight = system.matches;
 const listeners = new Set<() => void>();
 let picked: ThemeChoice | null = null;
 
@@ -21,7 +24,7 @@ export function themeChoice(): ThemeChoice {
 
 export function shownTheme(): 'light' | 'dark' {
   const choice = themeChoice();
-  return choice === 'system' ? (system.matches ? 'light' : 'dark') : choice;
+  return choice === 'system' ? (systemIsLight ? 'light' : 'dark') : choice;
 }
 
 export function applyTheme() {
@@ -39,7 +42,7 @@ export function chooseTheme(choice: ThemeChoice) {
   applyTheme();
 }
 
-system.addEventListener('change', applyTheme);
+system.addEventListener('change', (event) => { systemIsLight = event.matches; applyTheme(); });
 window.addEventListener('storage', (event) => { if (event.key === KEY) { picked = null; applyTheme(); } });
 
 function subscribe(listener: () => void) {
