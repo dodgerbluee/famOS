@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AIProviderSettings } from './AIProviderSettings';
 import { ImmichSourcesSettings } from './ImmichSourcesSettings';
+import { ReportedPhotos } from './ReportedPhotos';
 import { FamilySection, FrigateSection, GatusSection, MqttSection, ScreensaverSection, SeerrSection, VikunjaSection, WeatherSection } from './integrations/sections';
 import { MusicSettings } from './MusicSettings';
 
@@ -11,7 +12,7 @@ const SECTIONS: { id: string; label: string; content: ReactNode }[] = [
   { id: 'frigate', label: 'Frigate', content: <FrigateSection /> },
   { id: 'mqtt', label: 'MQTT', content: <MqttSection /> },
   { id: 'music', label: 'Music', content: <Titled title="Music Assistant"><MusicSettings /></Titled> },
-  { id: 'immich', label: 'Photos', content: <div className="space-y-6"><Titled title="Immich albums"><ImmichSourcesSettings /></Titled><ScreensaverSection /></div> },
+  { id: 'immich', label: 'Photos', content: <div className="space-y-6"><Titled title="Immich albums"><ImmichSourcesSettings /></Titled><ScreensaverSection /><Titled title="Reported photos"><ReportedPhotos /></Titled></div> },
   { id: 'vikunja', label: 'Vikunja', content: <VikunjaSection /> },
   { id: 'gatus', label: 'Gatus', content: <GatusSection /> },
   { id: 'overseerr', label: 'Overseerr', content: <SeerrSection /> },

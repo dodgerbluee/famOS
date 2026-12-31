@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/db"
 )
 
@@ -169,9 +171,24 @@ func (s *ImmichService) UpdateSource(id, name, url, apiKey, albumID string, setE
 	return s.GetSourceByID(id)
 }
 
+// DeleteSource removes a source together with its photo reports and
+// exclusions, in one transaction.
 func (s *ImmichService) DeleteSource(id string) error {
-	_, err := s.db.Exec(`DELETE FROM immich_sources WHERE id = ?`, id)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM immich_photo_reports WHERE source_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM immich_photo_exclusions WHERE source_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM immich_sources WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // InvalidateCache clears the cached album photo list so the next request
@@ -202,7 +219,7 @@ type searchResponse struct {
 func (s *ImmichService) GetAlbumPhotos(ctx context.Context) ([]ImmichAsset, error) {
 	s.albumMu.Lock()
 	if s.albumCache != nil && time.Since(s.albumCachedAt) < time.Hour {
-		photos := s.albumCache
+		photos := s.applyExclusions(s.albumCache)
 		s.albumMu.Unlock()
 		return photos, nil
 	}
@@ -245,12 +262,44 @@ func (s *ImmichService) GetAlbumPhotos(ctx context.Context) ([]ImmichAsset, erro
 		return nil, fmt.Errorf("could not reach any configured Immich album")
 	}
 
+	photos = s.applyExclusions(photos)
+
 	s.albumMu.Lock()
 	s.albumCache = photos
 	s.albumCachedAt = time.Now()
 	s.albumMu.Unlock()
 
 	return photos, nil
+}
+
+// applyExclusions hides photos an adult removed from the album. The cached
+// slice is shared by every caller, so filtering never modifies it in place:
+// the result is either the same slice or a new one without the removed photos.
+func (s *ImmichService) applyExclusions(photos []ImmichAsset) []ImmichAsset {
+	rows, err := s.db.Query(`SELECT source_id, asset_id FROM immich_photo_exclusions`)
+	if err != nil {
+		return photos
+	}
+	defer rows.Close()
+
+	excluded := make(map[string]struct{})
+	for rows.Next() {
+		var sourceID, assetID string
+		if err := rows.Scan(&sourceID, &assetID); err == nil {
+			excluded[sourceID+"|"+assetID] = struct{}{}
+		}
+	}
+	if len(excluded) == 0 {
+		return photos
+	}
+
+	kept := make([]ImmichAsset, 0, len(photos))
+	for _, photo := range photos {
+		if _, hidden := excluded[photo.SourceID+"|"+photo.ID]; !hidden {
+			kept = append(kept, photo)
+		}
+	}
+	return kept
 }
 
 type assetItem struct {
@@ -418,6 +467,130 @@ func (s *ImmichService) albumPhoto(ctx context.Context, sourceID, assetID string
 		}
 	}
 	return nil, ImmichAsset{}, ErrImmichPhotoNotFound
+}
+
+// ── Photo reports ──
+
+// ImmichPhotoReport is one "this photo should not be shown" report. The album
+// name and photo date are copied from the album data at report time, so the
+// review list still makes sense if the source is edited or removed later.
+type ImmichPhotoReport struct {
+	ID             string `json:"id"`
+	SourceID       string `json:"sourceId"`
+	AssetID        string `json:"assetId"`
+	SourceName     string `json:"sourceName"`
+	PhotoCreatedAt string `json:"photoCreatedAt"`
+	Status         string `json:"status"`
+	ReportedAt     string `json:"reportedAt"`
+	ResolvedAt     string `json:"resolvedAt,omitempty"`
+}
+
+// ReportPhoto records that the photo on screen should not be shown. Only a
+// photo in the current album may be reported, and its album name and photo
+// date come from the album data, not the caller. A photo that already has a
+// pending report keeps that single report, and created is false.
+func (s *ImmichService) ReportPhoto(ctx context.Context, sourceID, assetID string) (*ImmichPhotoReport, bool, error) {
+	src, photo, err := s.albumPhoto(ctx, sourceID, assetID)
+	if err != nil {
+		return nil, false, err
+	}
+
+	var existing ImmichPhotoReport
+	err = s.db.QueryRow(`SELECT id, source_id, asset_id, source_name, photo_created_at, status, reported_at, COALESCE(resolved_at, '')
+		FROM immich_photo_reports WHERE source_id = ? AND asset_id = ? AND status = 'pending'`,
+		sourceID, assetID).
+		Scan(&existing.ID, &existing.SourceID, &existing.AssetID, &existing.SourceName,
+			&existing.PhotoCreatedAt, &existing.Status, &existing.ReportedAt, &existing.ResolvedAt)
+	if err == nil {
+		return &existing, false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, false, err
+	}
+
+	report := ImmichPhotoReport{
+		ID:             uuid.NewString(),
+		SourceID:       sourceID,
+		AssetID:        assetID,
+		SourceName:     src.Name,
+		PhotoCreatedAt: photo.CreatedAt,
+		Status:         "pending",
+	}
+	_, err = s.db.Exec(`INSERT INTO immich_photo_reports (id, source_id, asset_id, source_name, photo_created_at)
+		VALUES (?, ?, ?, ?, ?)`,
+		report.ID, report.SourceID, report.AssetID, report.SourceName, report.PhotoCreatedAt)
+	if err != nil {
+		return nil, false, err
+	}
+	return &report, true, nil
+}
+
+// ListPendingReports returns every pending report, newest first.
+func (s *ImmichService) ListPendingReports() ([]ImmichPhotoReport, error) {
+	rows, err := s.db.Query(`SELECT id, source_id, asset_id, source_name, photo_created_at, status, reported_at, COALESCE(resolved_at, '')
+		FROM immich_photo_reports WHERE status = 'pending' ORDER BY reported_at DESC, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	reports := []ImmichPhotoReport{}
+	for rows.Next() {
+		var report ImmichPhotoReport
+		if err := rows.Scan(&report.ID, &report.SourceID, &report.AssetID, &report.SourceName,
+			&report.PhotoCreatedAt, &report.Status, &report.ReportedAt, &report.ResolvedAt); err != nil {
+			continue
+		}
+		reports = append(reports, report)
+	}
+	return reports, nil
+}
+
+// ErrImmichReportNotFound covers an unknown or already resolved report.
+var ErrImmichReportNotFound = errors.New("report not found")
+
+// ResolveReport closes one pending report. Ignoring keeps the photo in the
+// album and lets it be reported again later. Removing hides the photo from
+// this app's screensaver album without writing to Immich: the report is
+// resolved and the exclusion recorded in one transaction.
+func (s *ImmichService) ResolveReport(id, resolution string) error {
+	status := "ignored"
+	if resolution == "removed" {
+		status = "removed"
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(`UPDATE immich_photo_reports SET status = ?, resolved_at = CURRENT_TIMESTAMP
+		WHERE id = ? AND status = 'pending'`, status, id)
+	if err != nil {
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		return ErrImmichReportNotFound
+	}
+
+	if status == "removed" {
+		var sourceID, assetID string
+		err = tx.QueryRow(`SELECT source_id, asset_id FROM immich_photo_reports WHERE id = ?`, id).
+			Scan(&sourceID, &assetID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO immich_photo_exclusions (source_id, asset_id) VALUES (?, ?)`,
+			sourceID, assetID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *ImmichService) ProxyAsset(ctx context.Context, sourceID, assetID, size string) (io.ReadCloser, string, error) {

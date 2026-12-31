@@ -376,6 +376,14 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequirePermission("settings.edit")).Post("/api/immich/sources/test", immichHandler.TestConfig)
 		r.With(auth.RequirePermission("settings.edit")).Post("/api/immich/sources/{id}/test", immichHandler.TestSource)
 
+		// Screensaver photo reports: any signed-in session (kids and kiosks
+		// included) may report the photo on screen; reviewing the reports
+		// needs settings.edit, like the other Immich settings routes.
+		r.Post("/api/immich/reports", immichHandler.ReportPhoto)
+		r.With(auth.RequirePermission("settings.edit")).Get("/api/immich/reports", immichHandler.ListReports)
+		r.With(auth.RequirePermission("settings.edit")).Post("/api/immich/reports/{id}/ignore", immichHandler.IgnoreReport)
+		r.With(auth.RequirePermission("settings.edit")).Post("/api/immich/reports/{id}/remove", immichHandler.RemoveReport)
+
 		// Music Assistant integration (Settings > Integrations > Music): per-family
 		// servers and the speaker allowlist. Registered on the same /api/music
 		// prefix as the playback routes but behind settings.edit; the sub-paths
