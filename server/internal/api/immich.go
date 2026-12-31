@@ -79,6 +79,69 @@ func (h *ImmichHandler) ProxyMotion(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ── Photo reports ──
+
+// ReportPhoto records the photo on screen at this moment. Any signed-in
+// session may report; the album name and photo date come from the album data.
+func (h *ImmichHandler) ReportPhoto(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AssetID  string `json:"assetId"`
+		SourceID string `json:"sourceId"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(req.AssetID) == "" || strings.TrimSpace(req.SourceID) == "" {
+		writeError(w, http.StatusBadRequest, "assetId and sourceId are required")
+		return
+	}
+
+	report, created, err := h.svc.ReportPhoto(r.Context(), req.SourceID, req.AssetID)
+	if errors.Is(err, service.ErrImmichPhotoNotFound) {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if created {
+		writeJSON(w, http.StatusCreated, report)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+func (h *ImmichHandler) ListReports(w http.ResponseWriter, r *http.Request) {
+	reports, err := h.svc.ListPendingReports()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, reports)
+}
+
+func (h *ImmichHandler) IgnoreReport(w http.ResponseWriter, r *http.Request) {
+	h.resolveReport(w, r, "ignored")
+}
+
+func (h *ImmichHandler) RemoveReport(w http.ResponseWriter, r *http.Request) {
+	h.resolveReport(w, r, "removed")
+}
+
+func (h *ImmichHandler) resolveReport(w http.ResponseWriter, r *http.Request, resolution string) {
+	if err := h.svc.ResolveReport(chi.URLParam(r, "id"), resolution); err != nil {
+		if errors.Is(err, service.ErrImmichReportNotFound) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
 // ── Source CRUD ──
 
 func (h *ImmichHandler) ListSources(w http.ResponseWriter, r *http.Request) {
