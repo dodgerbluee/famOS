@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const port = 8123;
+// Another run on the same computer can take its own port.
+const port = Number(process.env.BROWSER_TEST_PORT) || 8123;
 const folder = './node_modules/.tmp/browser';
 
 // Runs the real server with an empty database and the built pages. No outside
