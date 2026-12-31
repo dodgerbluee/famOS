@@ -68,7 +68,7 @@ Most settings are managed in-app via **Settings**:
 | AI briefing provider (Ollama) | Settings > Integrations > AI |
 | Family members | Settings > Family Members |
 | Vikunja (optional) | Settings > Integrations. Open chores and tasks move there when you connect it |
-| Screensaver photos (Immich) | Settings > Integrations > Photos. Anyone at the screen can report a photo, and an adult reviews it there to ignore it or hide it from the album without deleting it in Immich |
+| Screensaver photos (Immich) | Settings > Integrations > Photos. Anyone at the screen can report a photo, and an adult reviews it there to ignore it or take it out of the album in Immich. The photo stays in the Immich library; removing it needs the albumAsset.delete permission on the album's API key |
 | Music, smart home | Settings > Integrations |
 | MQTT broker (motion alerts) | Settings > Integrations > MQTT |
 | SSO / OpenID Connect | Settings > SSO |
