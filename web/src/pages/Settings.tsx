@@ -45,10 +45,12 @@ export function Settings() {
     return <Navigate to={`/settings/${tabs.find(({ id }) => id === wanted)?.id ?? tabs[0].id}${service ? `?service=${encodeURIComponent(service)}` : ''}`} replace />;
   }
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-[var(--page-gutter)]">
+    <div className="space-y-4 p-[var(--page-gutter)]">
       <h1 className="pt-2 text-2xl font-bold text-ink">Settings</h1>
-      <TabLinks base="/settings" label="Settings sections" tabs={tabs} active={active.id} />
-      <div key={active.id} className="space-y-4">{active.page}</div>
+      <div className="hz-sections">
+        <TabLinks label="Settings sections" tabs={tabs} active={active.id} href={(id) => `/settings/${id}`} />
+        <div key={active.id} className="min-w-0 space-y-4">{active.page}</div>
+      </div>
     </div>
   );
 }

@@ -234,7 +234,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`every section of Set
   await adminApi(request);
   const page = await pageFor(browser, 'alex', { colorScheme });
   const found: string[] = [];
-  for (const [path, group, least] of [['/settings', 'Settings sections', 10], ['/admin', 'Admin sections', 4]] as const) {
+  for (const [path, group, least] of [['/settings', 'Settings sections', 10], ['/settings/integrations', 'Integrations', 9], ['/admin', 'Admin sections', 4]] as const) {
     await page.goto(path);
     const links = page.getByRole('navigation', { name: group }).getByRole('link');
     await expect(links.nth(least - 1)).toBeAttached();
@@ -366,7 +366,7 @@ test('forms in dialogs are accessible', async ({ browser, request }) => {
   const found: string[] = [];
   for (const [path, button] of [
     ['/calendar', /add event|new event/i], ['/chores', /add chore/i], ['/settings?section=calendars', /add calendar/i],
-    ['/settings/people', /^edit /i], ['/settings/people', /^add someone/i], ['/settings/integrations', /^(connect|edit) frigate/i], ['/settings/account', /change password/i], ['/admin/sign-in', /add provider/i], ['/tasks', /add task/i], ['/sanders-cash/store', /add reward/i], ['/countdowns', /countdown/i],
+    ['/settings/people', /^edit /i], ['/settings/people', /^add someone/i], ['/settings/integrations?service=frigate', /^(connect|edit) frigate/i], ['/settings/account', /change password/i], ['/admin/sign-in', /add provider/i], ['/tasks', /add task/i], ['/sanders-cash/store', /add reward/i], ['/countdowns', /countdown/i],
   ] as const) {
     await page.goto(path);
     await page.getByRole('main').getByRole('button', { name: button }).first().click();
@@ -649,6 +649,7 @@ test('the weather location is found by name, and saving one service leaves the o
   const page = await pageFor(browser, 'alex');
   await page.route('**/api/weather/places?q=Springfield', (route) => route.fulfill({ json: [{ name: 'Springfield, Illinois', lat: 39.8, lon: -89.64 }] }));
   await page.goto('/settings?section=integrations&service=weather');
+  await page.getByRole('button', { name: /^(Connect|Edit) Weather$/ }).click();
   await page.getByLabel('Town or postal code').fill('Springfield');
   await request.put('/api/settings', { data: { gatus_url: 'http://status.test' } });
   await page.keyboard.press('Enter');

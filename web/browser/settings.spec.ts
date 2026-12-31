@@ -16,8 +16,9 @@ test('the account menu has everything in order, with the version', async ({ brow
   await page.goto('/');
   await menu(page).click();
   const items = page.locator('header').locator('button, a');
-  await expect(items).toContainText(['Dark mode', 'Settings', 'Admin', 'Sign out', /^Version (dev|\d+\.\d+\.\d+)/]);
-  await expect(page.getByRole('link', { name: /^Version / })).toHaveAttribute('href', 'https://github.com/dodgerbluee/famOS/releases');
+  await expect(items).toContainText(['Dark mode', 'Settings', 'Admin', 'Sign out', /Horizon\s*Version (dev|\d+\.\d+\.\d+)/]);
+  await expect(page.getByRole('link', { name: /Version / })).toHaveAttribute('href', 'https://github.com/dodgerbluee/famOS/releases');
+  await expect(page.getByRole('link', { name: 'Horizon on GitHub' })).toHaveAttribute('href', 'https://github.com/dodgerbluee/famOS');
   await page.keyboard.press('Escape');
   await expect(menu(page)).toBeFocused();
 
@@ -81,7 +82,7 @@ test('a wall screen stays dark and stays signed in', async ({ browser, request }
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   // The releases page would leave Horizon, with no way back on a wall.
   await expect(page.getByText(/^Version (dev|\d)/)).toBeVisible();
-  await expect(page.getByRole('link', { name: /^Version / })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Version |GitHub/ })).toHaveCount(0);
 });
 
 test('old addresses still open the right place, and a reload stays there', async ({ browser, request }) => {
@@ -204,7 +205,7 @@ test('a saved key is never sent back, and stays when its field is left empty', a
   await adminApi(request);
   await request.put('/api/settings', { data: { seerr_url: 'http://127.0.0.1:1', seerr_api_key: 'hidden-key' } });
   const page = await pageFor(browser, 'alex');
-  await page.goto('/settings/integrations');
+  await page.goto('/settings/integrations?service=overseerr');
   await page.getByRole('button', { name: 'Edit Overseerr or Jellyseerr' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('API key', { exact: true })).toHaveValue('');
@@ -216,7 +217,7 @@ test('a saved key is never sent back, and stays when its field is left empty', a
   await page.getByRole('button', { name: 'Edit Overseerr or Jellyseerr' }).click();
   await dialog.getByRole('button', { name: 'Disconnect' }).click();
   await page.getByRole('dialog', { name: 'Disconnect Overseerr?' }).getByRole('button', { name: 'Disconnect' }).click();
-  await expect(page.locator('.hz-row', { hasText: 'Overseerr' })).toContainText('Off');
+  await expect(page.locator('.hz-row', { hasText: 'Connection' })).toContainText('Off');
   expect((await (await request.get('/api/settings')).json()).seerr_api_key).toBeFalsy();
 });
 
@@ -543,4 +544,23 @@ test('the link of an admin invite is not shown again, and it can be cancelled', 
   await page.getByRole('button', { name: 'Cancel invite' }).click();
   await page.getByRole('dialog', { name: 'Cancel this admin invite?' }).getByRole('button', { name: 'Cancel invite' }).click();
   await expect(page.getByText('No open invites.')).toBeVisible();
+});
+
+test('Settings has its sections and integrations beside the page on a wide screen, and above it on a phone', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/settings/integrations?service=gatus');
+  const sections = page.getByRole('navigation', { name: 'Settings sections' });
+  const services = page.getByRole('navigation', { name: 'Integrations', exact: true });
+  const content = page.getByRole('heading', { name: 'Gatus' });
+  const left = async (item: typeof content) => (await item.boundingBox())!;
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(content).toBeVisible();
+  expect((await left(sections)).x + (await left(sections)).width).toBeLessThan((await left(services)).x);
+  expect((await left(services)).x + (await left(services)).width).toBeLessThan((await left(content)).x);
+  await services.getByRole('link', { name: 'MQTT' }).click();
+  await expect(page).toHaveURL(/service=mqtt/);
+  await expect(page.getByRole('heading', { name: 'MQTT' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect((await left(sections)).y + (await left(sections)).height).toBeLessThan((await left(services)).y);
 });

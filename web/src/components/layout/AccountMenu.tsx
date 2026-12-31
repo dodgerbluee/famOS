@@ -91,7 +91,7 @@ export function AccountMenu() {
               <Icon><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 14 5-5-5-5m5 5H9" /></Icon>Sign out
             </button>
           )}
-          <VersionLink linked={!isKiosk} className={`flex min-h-11 items-center px-4 text-sm text-ink-muted ${isKiosk ? '' : 'hover:text-ink hover:underline'}`} />
+          <VersionLink linked={!isKiosk} />
         </div>
       )}
     </div>
