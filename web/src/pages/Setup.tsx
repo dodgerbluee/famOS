@@ -60,7 +60,7 @@ export function Setup() {
               onChange={(e) => setFamilyName(e.target.value)}
               required
               autoFocus
-              placeholder="The Sanders Family"
+              placeholder="The Riveras"
               className="hz-input"
             />
           </div>

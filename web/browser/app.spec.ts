@@ -20,14 +20,14 @@ test('signing in says what is wrong', async ({ page }) => {
   await page.goto('/login');
   await page.getByLabel('Username').fill('ALEX');
   await page.getByLabel('Password').fill('nope');
-  await page.getByRole('button', { name: 'Sign In' }).click();
+  await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('alert')).toHaveText(/do not match/);
   await page.route('**/api/auth/login', (route) => route.abort());
-  await page.getByRole('button', { name: 'Sign In' }).click();
+  await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('alert')).toHaveText(/not answering/);
   await page.unroute('**/api/auth/login');
   await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign In' }).click();
+  await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
 });
 
@@ -102,11 +102,12 @@ test('kids see only the pages meant for them, and changes apply at once', async 
   await adminApi(request);
   const id = await kid(request, 'Robin');
   const page = await pageFor(browser, 'robin');
-  for (const path of ['/settings', '/tasks', '/batch', '/chores/manage']) {
+  for (const path of ['/settings', '/settings/account', '/tasks', '/batch', '/chores/manage']) {
     await page.goto(path);
     await expect(page.getByRole('heading', { name: 'This page is not turned on for you' })).toBeVisible();
   }
-  await page.goto('/');
+  await page.goto('/admin/users');
+  await expect(page).toHaveURL('/');
   await expect(page.getByRole('link', { name: 'Homelab' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Notes' }).first()).toBeVisible();
   const change = (allowed: boolean) => request.put(`/api/family/${id}/permissions`, { data: { permission: 'notes.view', allowed } });
@@ -134,11 +135,11 @@ test('an adult gives a kid a login from Settings', async ({ browser, request }) 
   await adminApi(request);
   expect((await request.post('/api/family', { data: { name: 'Lee', role: 'kid', color: '#a6e3a1' } })).ok()).toBeTruthy();
   const page = await pageFor(browser, 'alex');
-  await page.goto('/settings');
+  await page.goto('/settings/people');
   await page.getByRole('button', { name: 'Edit Lee' }).click();
   await page.getByLabel('Username').fill('lee');
   await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Save Changes' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   await (await pageFor(browser, 'lee')).goto('/');
 });
@@ -161,7 +162,7 @@ test('a lost connection is said out loud', async ({ browser, request }) => {
   await expect(page.getByText('No connection. Showing older information.')).toBeHidden({ timeout: 45_000 });
 });
 
-const PAGES = ['/chores/activity', '/chores/manage', '/', '/calendar', '/chores', '/tasks', '/sanders-cash', '/sanders-cash/store', '/notes', '/countdowns', '/weather', '/settings', '/batch', '/homelab', '/music'];
+const PAGES = ['/chores/activity', '/chores/manage', '/', '/calendar', '/chores', '/tasks', '/sanders-cash', '/sanders-cash/store', '/notes', '/countdowns', '/weather', '/settings', '/admin', '/homelab', '/music'];
 
 /** Picks from this app's own select control. */
 async function choose(scope: Page | Locator, label: string | RegExp, option: string) {
@@ -204,11 +205,11 @@ async function homeLayoutProblems(page: Page) {
   });
 }
 
-for (const size of [{ name: 'phone', width: 390, height: 844 }, { name: 'wall screen', width: 1920, height: 1080 }]) {
-  test(`every page is accessible and fits a ${size.name}`, async ({ browser, request }) => {
+for (const colorScheme of ['light', 'dark'] as const) for (const size of [{ name: 'phone', width: 390, height: 844 }, { name: 'wall screen', width: 1920, height: 1080 }]) {
+  test(`every page is accessible and fits a ${size.name} in the ${colorScheme} theme`, async ({ browser, request }) => {
     test.setTimeout(120_000);
     await adminApi(request);
-    const page = await pageFor(browser, 'alex');
+    const page = await pageFor(browser, 'alex', { colorScheme });
     await page.setViewportSize(size);
     const crashes: string[] = [];
     page.on('pageerror', (error) => crashes.push(error.message));
@@ -227,22 +228,20 @@ for (const size of [{ name: 'phone', width: 390, height: 844 }, { name: 'wall sc
   });
 }
 
-test('every settings section is accessible', async ({ browser, request }) => {
+for (const colorScheme of ['light', 'dark'] as const) test(`every section of Settings and Admin is accessible in the ${colorScheme} theme`, async ({ browser, request }) => {
   test.setTimeout(120_000);
   await adminApi(request);
-  const page = await pageFor(browser, 'alex');
-  await page.goto('/settings');
+  const page = await pageFor(browser, 'alex', { colorScheme });
   const found: string[] = [];
-  const check = async (name: string) => {
-    await page.waitForTimeout(300);
-    found.push(...(await problems(page)).map((problem) => `${name} ${problem}`));
-  };
-  for (const [group, least] of [['Settings sections', 9], ['Integrations', 10]] as const) {
-    const buttons = page.getByRole('navigation', { name: group }).getByRole('button');
-    await expect(buttons.nth(least - 1)).toBeVisible();
-    for (const button of await buttons.all()) {
-      await button.click();
-      await check(`${group} › ${await button.innerText()}`);
+  for (const [path, group, least] of [['/settings', 'Settings sections', 10], ['/admin', 'Admin sections', 4]] as const) {
+    await page.goto(path);
+    const links = page.getByRole('navigation', { name: group }).getByRole('link');
+    await expect(links.nth(least - 1)).toBeAttached();
+    for (const link of await links.all()) {
+      await link.click();
+      await expect(link).toHaveAttribute('aria-current', 'page');
+      await page.waitForTimeout(300);
+      found.push(...(await problems(page)).map((problem) => `${page.url()} ${problem}`));
     }
   }
   expect(found).toEqual([]);
@@ -268,7 +267,7 @@ test('a new household can plan without any other service', async ({ browser, req
   const today = await form.getByLabel('Start date').inputValue();
   const later = (days: number) => new Date(Date.parse(`${today}T12:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
   await form.getByLabel('End date').fill(later(2));
-  await form.getByRole('button', { name: 'Add Event' }).click();
+  await form.getByRole('button', { name: 'Add event' }).click();
   await expect(form).toBeHidden();
 
   await page.goto('/');
@@ -320,12 +319,13 @@ test('display choices reach every open screen', async ({ browser, request }) => 
   await expect(clock).toHaveText(/[AP]M/);
   const page = await pageFor(browser, 'alex');
   await page.goto('/settings?section=display');
+  await page.getByRole('button', { name: 'Edit dates and units' }).click();
   await choose(page, /^Clock/, '13:30');
   await page.getByLabel('Currency symbol').fill('€');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(clock).toHaveText(/^\d\d:\d\d$/);
   await expect(other.locator('.fixed-horizon-cash')).toContainText('€');
-  await expect(page.getByRole('heading', { name: 'Display' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Dates and units' })).toBeVisible();
   expect((await request.put('/api/settings', { data: { display_clock: '', display_currency_symbol: '' } })).ok()).toBeTruthy();
   await expect(clock).toHaveText(/[AP]M/);
 });
@@ -365,7 +365,7 @@ test('forms in dialogs are accessible', async ({ browser, request }) => {
   const found: string[] = [];
   for (const [path, button] of [
     ['/calendar', /add event|new event/i], ['/chores', /add chore/i], ['/settings?section=calendars', /add calendar/i],
-    ['/settings', /^edit /i], ['/sanders-cash/store', /add reward/i], ['/countdowns', /countdown/i],
+    ['/settings/people', /^edit /i], ['/settings/people', /^add someone/i], ['/settings/integrations', /^connect frigate/i], ['/settings/account', /change password/i], ['/admin/sign-in', /add provider/i], ['/tasks', /add task/i], ['/sanders-cash/store', /add reward/i], ['/countdowns', /countdown/i],
   ] as const) {
     await page.goto(path);
     await page.getByRole('main').getByRole('button', { name: button }).first().click();
@@ -428,7 +428,7 @@ test('a new name reaches every open screen, and typing is not lost by accident',
   await page.getByRole('button', { name: 'Add event' }).click();
   await page.getByLabel('Title').fill('Half done');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Close without saving?' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Discard changes?' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByLabel('Title')).toHaveValue('Half done');
 });
@@ -457,7 +457,7 @@ test('one repeat can be moved or removed without the others', async ({ browser, 
   await page.getByRole('button', { name: 'Next day' }).click();
   await page.getByRole('region', { name: 'Day events' }).getByRole('button', { name: /Piano/ }).click();
   await form.getByRole('button', { name: 'Delete' }).click();
-  await form.getByRole('button', { name: 'This and later' }).click();
+  await page.getByRole('button', { name: 'This and later' }).click();
   await expect.poll(days).toEqual([`${today}T18:00`]);
 });
 
@@ -506,7 +506,7 @@ test('how often an event repeats can be changed later', async ({ browser, reques
   expect(await days()).toEqual([today]);
   await open();
   await form.getByRole('button', { name: 'Delete' }).click();
-  await form.getByRole('button', { name: 'Yes' }).click();
+  await page.getByRole('dialog', { name: /^Delete / }).getByRole('button', { name: 'Delete' }).click();
   await expect.poll(days).toEqual([]);
 });
 
@@ -594,8 +594,8 @@ test('an invite can be copied on a plain http address', async ({ browser, reques
   await adminApi(request);
   const page = await pageFor(browser, 'alex');
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
-  await page.goto('/settings');
-  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Invites' }).click();
+  await page.goto('/settings?section=invites');
+  await page.getByRole('button', { name: 'Invite someone' }).click();
   await page.getByRole('button', { name: 'Make a link' }).click();
   const link = page.getByLabel(/^Parent, from Alex/);
   await expect(link).toHaveValue(/\/join\/[0-9a-f]{64}$/);
@@ -603,6 +603,7 @@ test('an invite can be copied on a plain http address', async ({ browser, reques
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
   expect(await problems(page)).toEqual([]);
   await page.getByRole('button', { name: 'Cancel invite' }).click();
+  await page.getByRole('dialog', { name: 'Cancel this parent invite?' }).getByRole('button', { name: 'Cancel invite' }).click();
   await expect(page.getByText('No open invites.')).toBeVisible();
 });
 
@@ -654,7 +655,7 @@ test('the weather location is found by name, and saving one service leaves the o
   await expect(page.getByLabel('Latitude')).toHaveValue('39.8');
   expect(await problems(page)).toEqual([]);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await expect(page.getByRole('dialog')).toBeHidden();
   const saved = await (await request.get('/api/settings')).json() as Record<string, string>;
   expect([saved.location_lat, saved.location_lon, saved.gatus_url]).toEqual(['39.8', '-89.64', 'http://status.test']);
   await request.put('/api/settings', { data: { gatus_url: '', location_lat: '', location_lon: '' } });
@@ -884,7 +885,7 @@ test('Settings keeps saying that a calendar cannot be read', async ({ browser, r
     .find(({ id }) => id === source.id)?.lastError).toContain('could not be read');
   const page = await pageFor(browser, 'alex');
   await page.goto('/settings?section=calendars');
-  await expect(page.getByRole('button', { name: /Broken/ })).toContainText('Not up to date');
+  await expect(page.locator('.hz-row', { hasText: 'Broken' })).toContainText('Not up to date');
   await request.delete(`/api/calendar/sources/${source.id}`);
 });
 

@@ -280,7 +280,7 @@ export function Notes() {
   }
 
   async function remove() {
-    if (!notesKey || !draft.id || !(await askConfirm(`Delete “${draft.title}”?`, 'Delete'))) return;
+    if (!notesKey || !draft.id || !(await askConfirm(`Delete ${draft.title}?`, 'Delete', { message: draft.shared ? 'It goes away for the whole family. It cannot be undone.' : 'It cannot be undone.' }))) return;
     setSaving(true);
     resetMessages();
     try {

@@ -1,4 +1,5 @@
 import { askDiscard } from '../../lib/confirm';
+import { LeaveDialog } from '../../lib/leaveDialog';
 import { useUnsavedForm } from '../../lib/unsaved';
 import { useWallRest } from '../../lib/wallRest';
 import { wasWallScreen } from '../../lib/wallScreen';
@@ -20,6 +21,12 @@ export function Dialog({ title, description, children, onClose, size = 'regular'
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [changed, setChanged] = useState(false);
+  // Another form in the same dialog starts unchanged.
+  const [wasForm, setWasForm] = useState(keepsTyping);
+  if (wasForm !== keepsTyping) {
+    setWasForm(keepsTyping);
+    setChanged(false);
+  }
   useUnsavedForm(keepsTyping && changed);
   useWallRest(() => { if (!staysOnWall) onClose(); });
   const leave = async () => {
@@ -61,7 +68,7 @@ export function Dialog({ title, description, children, onClose, size = 'regular'
           </div>
           <button type="button" disabled={busy} onClick={() => void leave()} aria-label="Close dialog" className="grid size-11 shrink-0 place-items-center rounded-control text-xl text-ink-muted hover:bg-panel-hover">×</button>
         </header>
-        <div className="hz-dialog-body">{children}</div>
+        <div className="hz-dialog-body"><LeaveDialog value={() => void leave()}>{children}</LeaveDialog></div>
       </div>
     </dialog>
   );

@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { askConfirm } from '../../lib/confirm';
+import { CancelButton } from './CancelButton';
 import { Dialog } from './Dialog';
 
 /**
@@ -48,7 +49,7 @@ export function FormDialog({ title, description, size, save, action = 'Save', ca
         <div className="hz-dialog-actions">
           {extra}
           {remove && <button type="button" className="hz-button hz-button--ghost text-negative" disabled={busy} onClick={() => void askRemove()}>{remove.action}</button>}
-          <button type="button" className="hz-button" disabled={busy} onClick={onClose}>Cancel</button>
+          <CancelButton disabled={busy} />
           <button type="submit" className={`hz-button ${danger ? 'hz-button--danger' : 'hz-button--primary'}`} disabled={busy || !canSave}>{busy ? (danger ? 'Working…' : 'Saving…') : action}</button>
         </div>
       </form>

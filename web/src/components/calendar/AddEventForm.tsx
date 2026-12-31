@@ -1,4 +1,4 @@
-import { Dialog } from '../ui/Dialog';
+import { FormDialog } from '../ui/FormDialog';
 import { Select } from '../ui/Select';
 import { RepeatFields } from './RepeatFields';
 import { NEVER, repeatPayload, type Repeat } from './repeats';
@@ -47,8 +47,8 @@ function Dropdown({ label, value, options, onChange, disabled, placeholder }: {
   placeholder?: string;
 }) {
   return (
-    <Select aria-label={label} value={value} onValueChange={(value) => onChange(value)} disabled={disabled} className="w-full px-3 text-sm">
-      {!value && <option value="">{placeholder ?? 'Select…'}</option>}
+    <Select aria-label={label} value={value} onValueChange={(value) => onChange(value)} disabled={disabled} className="hz-input">
+      {!value && <option value="">{placeholder ?? 'Choose…'}</option>}
       {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </Select>
   );
@@ -78,8 +78,6 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
   const [repeat, setRepeat] = useState<Repeat>(NEVER);
   const [location, setLocation] = useState('');
   const [description, setDescription] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!sourceId || !isCaldav) return;
@@ -98,159 +96,69 @@ export function AddEventForm({ defaultDate, sources, onCreated, onCancel }: AddE
     return () => { current = false; };
   }, [sourceId, isCaldav]);
 
-  const handleSubmit = async () => {
-    if (saving || loadingCalendars) return;
+  const save = async () => {
     const problem = timesProblem(times);
-    if (problem) {
-      setError(problem);
-      return;
-    }
-    if (!title.trim()) {
-      setError('Title is required');
-      return;
-    }
-    if (!sourceId) {
-      setError('Choose a calendar');
-      return;
-    }
-    if (isCaldav && remoteCalendars.length > 0 && !selectedCalendarName) {
-      setError('Choose a calendar option');
-      return;
-    }
-    setSaving(true);
-    setError('');
-    try {
-      const ev = await api.post<CalendarEvent>('/api/calendar/events', {
-        sourceId,
-        calendarName: selectedCalendarName,
-        title: title.trim(),
-        description: description.trim(),
-        location: location.trim(),
-        repeat: repeatPayload(repeat, times.startDate),
-        repeatUntil: repeat.repeat ? repeat.until : '',
-        ...timesPayload(times),
-      }, CALENDAR_TIMEOUT);
-      rememberCalendar(sourceId);
-      onCreated(ev);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to create event');
-    } finally {
-      setSaving(false);
-    }
+    if (problem) throw new Error(problem);
+    const event = await api.post<CalendarEvent>('/api/calendar/events', {
+      sourceId,
+      calendarName: selectedCalendarName,
+      title: title.trim(),
+      description: description.trim(),
+      location: location.trim(),
+      repeat: repeatPayload(repeat, times.startDate),
+      repeatUntil: repeat.repeat ? repeat.until : '',
+      ...timesPayload(times),
+    }, CALENDAR_TIMEOUT);
+    rememberCalendar(sourceId);
+    onCreated(event);
   };
 
   const sourceOptions: DropdownOption[] = activeSources.map((s) => ({ value: s.id, label: s.name }));
   const calendarOptions: DropdownOption[] = remoteCalendars.map((c) => ({ value: c.name, label: c.name }));
 
   return (
-    <Dialog keepsTyping title="New event" onClose={() => { if (!saving) onCancel(); }}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleSubmit();
-        }}
-        className="space-y-3"
-      >
-        <div>
-          <p className="block text-sm text-ink-muted mb-1">Calendar</p>
+    <FormDialog
+      title="Add an event"
+      action="Add event"
+      canSave={Boolean(title.trim() && sourceId) && !loadingCalendars}
+      save={save}
+      onClose={onCancel}
+    >
+      <label className="hz-field">Title<input className="hz-input" required value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+      <EventTimeFields times={times} onChange={setTimes} />
+      <RepeatFields value={repeat} onChange={setRepeat} firstDay={times.startDate} />
+      <div className="hz-field"><span>Calendar</span>
+        <Dropdown
+          label="Calendar"
+          value={sourceId}
+          options={sourceOptions}
+          onChange={(id) => {
+            if (id === sourceId) return;
+            setSourceId(id);
+            setChosenCalendar('');
+            setDiscovery(undefined);
+          }}
+          placeholder="No calendars"
+          disabled={sourceOptions.length === 0}
+        />
+        {!activeSources.length && <span>Add a calendar in Settings first.</span>}
+        {selectedSource && !isCaldav && selectedSource.type !== 'local' && <span>Events added to this feed are saved in Horizon only.</span>}
+      </div>
+      {sourceId && isCaldav && (
+        <div className="hz-field"><span>Which calendar in this account</span>
           <Dropdown
-            label="Calendar"
-            value={sourceId}
-            options={sourceOptions}
-            onChange={(id) => {
-              if (id === sourceId) return;
-              setSourceId(id);
-              setChosenCalendar('');
-              setDiscovery(undefined);
-              setError('');
-            }}
-            placeholder="No active calendars"
-            disabled={sourceOptions.length === 0}
+            label="Which calendar in this account"
+            value={selectedCalendarName}
+            options={calendarOptions}
+            onChange={setChosenCalendar}
+            disabled={loadingCalendars || remoteCalendars.length === 0}
+            placeholder={loadingCalendars ? 'Loading…' : 'Choose…'}
           />
-          {selectedSource && !isCaldav && selectedSource.type !== 'local' && (
-            <p className="mt-1 text-xs text-ink-muted">Events added to this feed are saved in Horizon only.</p>
-          )}
+          {!loadingCalendars && remoteCalendars.length === 0 && <span>{discoveryError || 'No calendars found in this account.'}</span>}
         </div>
-
-        {sourceId && isCaldav && (
-          <div>
-            <p className="block text-sm text-ink-muted mb-1">Which calendar in this account</p>
-            <Dropdown
-              label="Which calendar in this account"
-              value={selectedCalendarName}
-              options={calendarOptions}
-              onChange={setChosenCalendar}
-              disabled={loadingCalendars || remoteCalendars.length === 0}
-              placeholder={loadingCalendars ? 'Loading...' : 'Select...'}
-            />
-            <p className="text-ink-muted text-xs mt-1">
-              {loadingCalendars
-                ? 'Loading remote calendars...'
-                : remoteCalendars.length > 0
-                  ? 'This is the specific calendar the event will be saved to.'
-                  : discoveryError || 'No remote calendars found for this source.'}
-            </p>
-          </div>
-        )}
-
-        <div>
-          <label htmlFor="new-event-Title" className="block text-sm text-ink-muted mb-1">Title</label>
-          <input id="new-event-Title"
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Event title"
-            autoFocus
-            className="w-full bg-panel-raised text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
-          />
-        </div>
-
-        <EventTimeFields times={times} onChange={setTimes} />
-
-        <RepeatFields value={repeat} onChange={setRepeat} firstDay={times.startDate} />
-
-        <div>
-          <label htmlFor="new-event-Location" className="block text-sm text-ink-muted mb-1">Location</label>
-          <input id="new-event-Location"
-            type="text"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            placeholder="Optional"
-            className="w-full bg-panel-raised text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand"
-          />
-        </div>
-
-        <div>
-          <label htmlFor="new-event-Description" className="block text-sm text-ink-muted mb-1">Description</label>
-          <textarea id="new-event-Description"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Optional"
-            rows={2}
-            className="w-full bg-panel-raised text-ink rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-brand resize-none"
-          />
-        </div>
-
-        {error && <p role="alert" className="text-negative text-sm">{error}</p>}
-        {!activeSources.length && <p className="text-ink-muted text-sm">Add or enable a calendar in Settings before creating events.</p>}
-
-        <div className="flex gap-2">
-          <button
-            type="submit"
-            disabled={saving || activeSources.length === 0 || !sourceId || (isCaldav && loadingCalendars) || (isCaldav && remoteCalendars.length > 0 && !selectedCalendarName)}
-            className="flex-1 bg-brand-strong text-white font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
-          >
-            {saving ? 'Creating...' : 'Add Event'}
-          </button>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="px-4 py-3 rounded-xl text-ink-muted font-medium min-h-[48px]"
-          >
-            Cancel
-          </button>
-        </div>
-      </form>
-    </Dialog>
+      )}
+      <label className="hz-field">Location<input className="hz-input" value={location} onChange={(event) => setLocation(event.target.value)} /></label>
+      <label className="hz-field">Description<textarea className="hz-input" rows={2} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+    </FormDialog>
   );
 }

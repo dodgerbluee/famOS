@@ -17,7 +17,7 @@ export default defineConfig({
   // iPhones use Safari's engine. It gets the pages a phone is used for, after the
   // full run in Chromium has set up the family.
   projects: [
-    { name: 'chromium', testMatch: 'app.spec.ts' },
+    { name: 'chromium', testMatch: ['app.spec.ts', 'settings.spec.ts'] },
     { name: 'iphone', testMatch: 'iphone.spec.ts', dependencies: ['chromium'], use: { ...devices['iPhone 14'], serviceWorkers: 'block', timezoneId: 'America/Chicago' } },
   ],
   webServer: {

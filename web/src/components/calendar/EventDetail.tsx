@@ -2,6 +2,7 @@ import { tinted } from '../../lib/tinted';
 import { useState } from 'react';
 import { api, CALENDAR_TIMEOUT, type CalendarEvent } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Dialog } from '../ui/Dialog';
 import { colorWithAlpha, formatCalendarLabel } from '../../lib/calendarDisplay';
 import { describeWhen, getCalendarEventDateKey } from '../../lib/calendar';
@@ -21,35 +22,21 @@ export function EventDetail({ event, onClose, onUpdated }: EventDetailProps) {
   const canEdit = mayEdit && event.editable !== false;
   const repeats = Boolean(event.recurrenceRule);
   const [editing, setEditing] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState('');
 
   const rule = readRepeat(event.recurrenceRule, timezone);
   const howOften = repeatLabel(rule.repeat, getCalendarEventDateKey(event, timezone), rule.days);
   const when = describeWhen(event, timezone, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   const details = [when.hours, repeats && howOften].filter(Boolean).join(' · ');
 
-  const handleDelete = async (which = '') => {
-    setDeleting(true);
-    setError('');
-    try {
-      await api.delete(`/api/calendar/events/${event.id}${which && `?repeats=${which}`}`, CALENDAR_TIMEOUT);
-      onUpdated?.();
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to delete');
-      setConfirmDelete(false);
-      setDeleting(false);
-    }
+  const remove = async (which = '') => {
+    await api.delete(`/api/calendar/events/${event.id}${which && `?repeats=${which}`}`, CALENDAR_TIMEOUT);
+    onUpdated?.();
+    onClose();
   };
 
   if (editing) {
-    return (
-      <Dialog keepsTyping title="Edit event" onClose={onClose}>
-        <EventEditor event={event} onCancel={() => setEditing(false)} onSaved={() => { onUpdated?.(); onClose(); }} />
-      </Dialog>
-    );
+    return <EventEditor event={event} onClose={() => setEditing(false)} onSaved={() => { onUpdated?.(); onClose(); }} />;
   }
   return (
     <Dialog title={event.title} onClose={onClose}>
@@ -60,15 +47,15 @@ export function EventDetail({ event, onClose, onUpdated }: EventDetailProps) {
         </div>
         {event.location && (
           <div>
-            <p className="text-ink-muted text-xs uppercase tracking-wide mb-0.5">Location</p>
-            <p className="text-ink text-sm">{event.location}</p>
+            <p className="text-ink-muted text-sm">Location</p>
+            <p className="text-ink">{event.location}</p>
           </div>
         )}
 
         {event.description && (
           <div>
-            <p className="text-ink-muted text-xs uppercase tracking-wide mb-0.5">Description</p>
-            <p className="text-ink text-sm whitespace-pre-wrap">{event.description}</p>
+            <p className="text-ink-muted text-sm">Description</p>
+            <p className="text-ink whitespace-pre-wrap">{event.description}</p>
           </div>
         )}
 
@@ -97,49 +84,43 @@ export function EventDetail({ event, onClose, onUpdated }: EventDetailProps) {
           </div>
         )}
 
-        {error && <p role="alert" className="text-sm text-negative">{error}</p>}
-        {mayEdit && !canEdit && <p className="text-sm text-ink-muted">This calendar is subscribed by link, so change the event where it was created.</p>}
-        {canEdit && <div className="flex items-center gap-3 pt-2 border-t border-panel-hover">
-          <button
-            onClick={() => setEditing(true)}
-            className="text-brand-soft text-sm font-medium min-h-[44px]"
-          >
-            Edit
-          </button>
-          {confirmDelete && repeats ? (
-            <div role="group" aria-label="What to delete" className="ml-auto flex flex-wrap items-center justify-end gap-x-4">
-              {([['one', 'Only this one'], ['following', 'This and later'], ['', 'Every one']] as const).map(([which, label]) => (
-                <button key={label} type="button" disabled={deleting} onClick={() => handleDelete(which)} className="min-h-11 text-sm font-medium text-negative disabled:opacity-50">{label}</button>
-              ))}
-              <button type="button" onClick={() => setConfirmDelete(false)} className="min-h-11 text-sm text-ink-muted">Keep</button>
-            </div>
-          ) : confirmDelete ? (
-            <div className="flex items-center gap-2 ml-auto">
-              <span className="text-ink-muted text-sm">Delete?</span>
-              <button
-                onClick={() => handleDelete()}
-                disabled={deleting}
-                className="text-negative text-sm font-medium min-h-[44px] disabled:opacity-50"
-              >
-                {deleting ? 'Deleting...' : 'Yes'}
-              </button>
-              <button
-                onClick={() => setConfirmDelete(false)}
-                className="text-ink-muted text-sm min-h-[44px]"
-              >
-                No
-              </button>
-            </div>
-          ) : (
-            <button
-              onClick={() => setConfirmDelete(true)}
-              className="text-negative text-sm ml-auto min-h-[44px]"
-            >
-              Delete
-            </button>
-          )}
-        </div>}
+        {mayEdit && !canEdit && <p className="text-ink-muted">This calendar is subscribed by link, so change the event where it was created.</p>}
+        {canEdit && (
+          <div className="hz-dialog-actions">
+            <button type="button" className="hz-button hz-button--ghost text-negative" onClick={() => setDeleting(true)}>Delete</button>
+            <button type="button" className="hz-button hz-button--primary" onClick={() => setEditing(true)}>Edit</button>
+          </div>
+        )}
       </div>
+      {deleting && (repeats
+        ? <DeleteRepeating title={event.title} remove={remove} onClose={() => setDeleting(false)} />
+        : <ConfirmDialog title={`Delete ${event.title}?`} message="It goes away for everyone. It cannot be undone." action="Delete" danger onConfirm={() => remove()} onClose={() => setDeleting(false)} />)}
+    </Dialog>
+  );
+}
+
+function DeleteRepeating({ title, remove, onClose }: { title: string; remove: (which: string) => Promise<void>; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const run = async (which: string) => {
+    setBusy(true);
+    setError('');
+    try {
+      await remove(which);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete this event.');
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog size="small" title={`Delete ${title}?`} description="This event repeats. What you delete goes away for everyone and cannot be undone." busy={busy} onClose={onClose}>
+      <div role="group" aria-label="What to delete" className="grid gap-2">
+        {([['one', 'Only this one'], ['following', 'This and later'], ['', 'Every one']] as const).map(([which, label]) => (
+          <button key={label} type="button" disabled={busy} onClick={() => void run(which)} className="hz-button hz-button--danger">{label}</button>
+        ))}
+      </div>
+      {error && <p role="alert" className="hz-form-error">{error}</p>}
+      <div className="hz-dialog-actions"><button type="button" className="hz-button" disabled={busy} onClick={onClose}>Cancel</button></div>
     </Dialog>
   );
 }
