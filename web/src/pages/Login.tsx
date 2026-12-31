@@ -10,10 +10,11 @@ export function Login() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const nextRaw = searchParams.get('next') || '/';
-  const next = nextRaw.startsWith('/') ? nextRaw : '/';
+  const next = /^\/(?![/\\])/.test(nextRaw) ? nextRaw : '/';
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [withPassword, setWithPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [providers, setProviders] = useState<OAuthProvidersResponse>({
     providers: [],
@@ -48,7 +49,8 @@ export function Login() {
     }
   };
 
-  const showPasswordForm = providers.allowLocalLogin || providers.providers.length === 0;
+  // Single sign-on can be the usual way in, but a password always works beside it.
+  const showPasswordForm = withPassword || providers.allowLocalLogin || providers.providers.length === 0;
 
   return (
     <div className="horizon-entry flex items-center justify-center p-4">
@@ -81,6 +83,8 @@ export function Login() {
             )}
           </div>
         )}
+
+        {!showPasswordForm && <button type="button" className="mx-auto block min-h-11 px-4 text-brand-soft underline" onClick={() => setWithPassword(true)}>Use a password</button>}
 
         {showPasswordForm && (
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -116,16 +120,16 @@ export function Login() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full bg-brand text-canvas font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
+              className="w-full bg-brand-strong text-white font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
             >
-              {submitting ? 'Signing in...' : 'Sign In'}
+              {submitting ? 'Signing in…' : 'Sign in'}
             </button>
           </form>
         )}
 
         <p className="text-center text-sm text-ink-muted">
           Setting up a wall tablet?{' '}
-          <Link to="/kiosk/setup" className="text-brand underline">Use as kiosk</Link>
+          <Link to="/kiosk/setup" className="inline-flex min-h-11 items-center text-brand-soft underline">Use as kiosk</Link>
         </p>
       </div>
     </div>

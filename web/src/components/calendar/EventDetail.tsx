@@ -1,3 +1,4 @@
+import { tinted } from '../../lib/tinted';
 import { useState } from 'react';
 import { api, CALENDAR_TIMEOUT, type CalendarEvent } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
@@ -77,7 +78,7 @@ export function EventDetail({ event, onClose, onUpdated }: EventDetailProps) {
               className="inline-block text-xs px-2 py-0.5 rounded-full"
               style={{
                 backgroundColor: colorWithAlpha(event.sourceColor || '#6366f1'),
-                color: event.sourceColor || '#6366f1',
+                color: tinted(event.sourceColor || '#6366f1'),
               }}
             >
               {formatCalendarLabel(event.sourceName)}
@@ -87,7 +88,7 @@ export function EventDetail({ event, onClose, onUpdated }: EventDetailProps) {
                 className="inline-block text-xs px-2 py-0.5 rounded-full"
                 style={{
                   backgroundColor: colorWithAlpha(event.sourceCalendarColor || event.sourceColor || '#6366f1'),
-                  color: event.sourceCalendarColor || event.sourceColor || '#6366f1',
+                  color: tinted(event.sourceCalendarColor || event.sourceColor || '#6366f1'),
                 }}
               >
                 {formatCalendarLabel(event.sourceCalendarName)}

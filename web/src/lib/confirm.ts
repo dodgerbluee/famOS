@@ -1,4 +1,4 @@
-interface Question { id: number; text: string; action: string; answer: (yes: boolean) => void }
+interface Question { id: number; text: string; action: string; message?: string; cancel: string; answer: (yes: boolean) => void }
 
 let question: Question | null = null;
 let nextId = 1;
@@ -10,10 +10,12 @@ function publish(next: Question | null) {
 }
 
 /** Like window.confirm, but styled, touch-sized, and it does not freeze the page. */
-export function askConfirm(text: string, action: string): Promise<boolean> {
+export function askConfirm(text: string, action: string, { message, cancel = 'Cancel' }: { message?: string; cancel?: string } = {}): Promise<boolean> {
   question?.answer(false);
-  return new Promise((answer) => publish({ id: nextId++, text, action, answer }));
+  return new Promise((answer) => publish({ id: nextId++, text, action, message, cancel, answer }));
 }
+
+export const askDiscard = () => askConfirm('Discard changes?', 'Discard changes', { message: 'What you changed here is not saved yet.', cancel: 'Keep editing' });
 
 export function answerConfirm(yes: boolean) {
   const current = question;
