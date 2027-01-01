@@ -130,6 +130,20 @@ func (h *UploadsHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	width, height, err := pictureSize(file)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if width > maxPictureSide || height > maxPictureSide {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("this photo is too large: at most %d by %d pixels", maxPictureSide, maxPictureSide))
+		return
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to process file")
+		return
+	}
+
 	person := ""
 	if user := auth.UserFromContext(r.Context()); user != nil {
 		person = user.MemberID
