@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 // household signs in one session per role and returns a request helper.

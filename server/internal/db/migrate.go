@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sandershome/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 )
 
 // migrations each run once, in order. The database remembers how many it has had

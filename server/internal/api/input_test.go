@@ -3,7 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/sandershome/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"net/http"
 	"net/http/httptest"
 	"strings"

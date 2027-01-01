@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/frigate"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/frigate"
-	"github.com/sandershome/server/internal/service"
 )
 
 type SettingsHandler struct {

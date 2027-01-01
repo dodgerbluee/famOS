@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/config"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/config"
 )
 
 const maTestToken = "ma-test-token-9b1c"

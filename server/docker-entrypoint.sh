@@ -5,7 +5,7 @@
 # Keep the lists under "What Horizon writes" in step with the server.
 set -e
 app_user=app
-run() { exec /app/sandershome "$@"; }
+run() { exec /app/famos "$@"; }
 
 as_app() { su-exec "$app_user" "$@"; }
 warn() { echo "WARNING: $*" >&2; }
@@ -34,10 +34,12 @@ can_write() {
 
 [ "$(id -u)" = 0 ] || run "$@"
 
-database="${DATABASE_PATH:-./data/sandershome.db}" # As the server does.
+database="${DATABASE_PATH:-./data/famos.db}" # As the server does.
 mkdir -p "$(dirname "$database")"
 data=$(readlink -f "$(dirname "$database")") # The data folder itself may be a link.
 name=$(basename "$database")
+# A database from before it was called famos keeps its name. The server does the same.
+if [ "$name" = famos.db ] && [ ! -e "$data/famos.db" ] && [ -f "$data/sandershome.db" ]; then name=sandershome.db; fi
 
 # Asked before anything changes owner: under cap_drop ALL, root needs to keep the files.
 if ! as_app true 2>/dev/null; then
@@ -49,7 +51,7 @@ fi
 can_write "$data" || chown -h "$app_user:$app_user" "$data" 2>/dev/null || true
 own_files "$data" "$name" "$name-wal" "$name-shm" "$name-journal" "$name.before-v*" "$name.clearing*" \
   session-secret encryption-key encryption-key.unfinished
-own_folder "$data/backups" 'daily-*.db*' 'sandershome-*.db*'
+own_folder "$data/backups" 'daily-*.db*' 'famos-*.db*' 'sandershome-*.db*'
 own_folder "$data/uploads" '????????-????-????-????-????????????.*' '.upload-*'
 own_folder "$data/uploads/removed" '????????-????-????-????-????????????.*'
 # ---------------------------
@@ -67,4 +69,4 @@ for file in "$data/$name" "$data/$name-wal" "$data/$name-shm" "$data/session-sec
     run "$@"
   fi
 done
-exec su-exec "$app_user" /app/sandershome "$@"
+exec su-exec "$app_user" /app/famos "$@"

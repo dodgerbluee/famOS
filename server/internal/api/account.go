@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
-	"github.com/sandershome/server/internal/oauth"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/oauth"
 )
 
 // AccountHandler is what adults do with their own account. A parent looks after a

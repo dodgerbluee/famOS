@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 type TaskSchedule struct {

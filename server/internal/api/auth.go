@@ -5,12 +5,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
-	"github.com/sandershome/server/internal/service"
 )
 
 type AuthHandler struct {

@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/sandershome/server/internal/db"
 )
 
 // connectedServices says which pages have something behind them, so a menu can

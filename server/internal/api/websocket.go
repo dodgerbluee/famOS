@@ -8,7 +8,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/sandershome/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 )
 
 // Gorilla checks that browser WebSocket origins match the request host.

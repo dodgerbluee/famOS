@@ -4,13 +4,14 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/sandershome/server/internal/version.number=$VERSION" -o sandershome ./cmd/sandershome/
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/dodgerbluee/famOS/server/internal/version.number=$VERSION" -o famos ./cmd/famos/
 
 FROM alpine:3.25
 RUN apk add --no-cache ca-certificates tzdata su-exec \
     && adduser -D -H -u 10001 app && mkdir /data
 WORKDIR /app
-COPY --from=builder /app/sandershome .
+COPY --from=builder /app/famos .
+RUN ln -s famos sandershome
 COPY docker-entrypoint.sh /usr/local/bin/
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \

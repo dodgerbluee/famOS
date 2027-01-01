@@ -14,11 +14,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/frigate"
-	"github.com/sandershome/server/internal/logs"
-	"github.com/sandershome/server/internal/version"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/frigate"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/version"
 )
 
 func main() {
@@ -123,7 +123,7 @@ func getMQTTConfig(database *db.DB) *frigate.MQTTConfig {
 		Port:      port,
 		Username:  getSetting(database, "mqtt_username"),
 		Password:  getSetting(database, "mqtt_password"),
-		ClientID:  cmp.Or(getSetting(database, "mqtt_client_id"), "sandershome"),
+		ClientID:  cmp.Or(getSetting(database, "mqtt_client_id"), "famos"),
 		BaseTopic: cmp.Or(getSetting(database, "mqtt_base_topic"), "frigate"),
 	}
 }

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/db"
 )
 
 func boardSession(t *testing.T, database *db.DB, familyID, role string) *http.Cookie {

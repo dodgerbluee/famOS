@@ -3,7 +3,7 @@ package auth
 import (
 	"testing"
 
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 func TestNeedsSetup_FalseWhenHouseholdMembersExistWithoutFamiliesRow(t *testing.T) {

@@ -8,11 +8,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/sandershome/server/internal/ai"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
-	"github.com/sandershome/server/internal/service"
+	"github.com/dodgerbluee/famOS/server/internal/ai"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 )
 
 type BroadcastFunc func(msgType string, payload any)

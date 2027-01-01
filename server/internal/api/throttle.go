@@ -19,10 +19,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
 )
 
 // attemptLimiter slows password and PIN guessing. It counts failures only, so

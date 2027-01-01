@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
 )
 
 func TestInvitesEndWithTheRightToSendThem(t *testing.T) {

@@ -6,13 +6,13 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/sandershome/server/internal/api"
-	"github.com/sandershome/server/internal/background"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/frigate"
-	"github.com/sandershome/server/internal/logs"
-	"github.com/sandershome/server/internal/service"
+	"github.com/dodgerbluee/famOS/server/internal/api"
+	"github.com/dodgerbluee/famOS/server/internal/background"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/frigate"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 )
 
 // app is the part of the server that depends on the household's timezone. It

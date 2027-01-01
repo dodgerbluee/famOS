@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
 )
 
 // The briefing provider call must run detached from the request context:

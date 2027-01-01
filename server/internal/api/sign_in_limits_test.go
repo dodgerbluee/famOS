@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
 )
 
 const newFamily = `{"familyName":"Test","name":"Mom","username":"mom","password":"right-one-1"}`

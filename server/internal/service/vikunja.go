@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 // VikunjaService reads and changes chores and tasks. They live in Vikunja when it

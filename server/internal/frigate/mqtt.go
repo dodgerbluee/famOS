@@ -7,7 +7,7 @@ import (
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 
-	"github.com/sandershome/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 )
 
 type MQTTEvent struct {

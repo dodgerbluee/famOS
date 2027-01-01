@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/config"
 )
 
 // fakeIssuer is a small sign-in provider. change edits what it signs.

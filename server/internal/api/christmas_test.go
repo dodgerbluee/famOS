@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
 )
 
 func TestChristmasHousehold(t *testing.T) {

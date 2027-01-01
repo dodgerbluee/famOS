@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/go-chi/chi/v5"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/service"
 )
 
 // musicTokenMask replaces a stored access key in every response, and is the

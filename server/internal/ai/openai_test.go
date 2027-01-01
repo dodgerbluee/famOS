@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
 )
 
 // fakeOpenAI serves an OpenAI-compatible API. When underV1 is true the API

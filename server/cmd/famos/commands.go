@@ -8,12 +8,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
-const usage = `usage: sandershome [command]
+const usage = `usage: famos [command]
 
   (none)                      run the server
   backup [file]               copy the database, also while the server runs
@@ -25,7 +25,7 @@ func runCommand(cfg *config.Config, args []string) error {
 	copyTo := ""
 	switch {
 	case args[0] == "backup" && len(args) <= 2:
-		path := filepath.Join(filepath.Dir(cfg.DatabasePath), "backups", time.Now().Format("sandershome-20060102-150405.db"))
+		path := filepath.Join(filepath.Dir(cfg.DatabasePath), "backups", time.Now().Format("famos-20060102-150405.db"))
 		if len(args) == 2 {
 			path = args[1]
 			copyTo = path

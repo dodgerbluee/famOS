@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/logs"
 )
 
 type Countdown struct {

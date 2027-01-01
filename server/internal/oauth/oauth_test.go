@@ -6,9 +6,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/db"
 )
 
 func testDB(t *testing.T) *db.DB {

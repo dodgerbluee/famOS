@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/dodgerbluee/famOS/server/internal/frigate"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 	"github.com/go-chi/chi/v5"
-	"github.com/sandershome/server/internal/frigate"
-	"github.com/sandershome/server/internal/logs"
 )
 
 type CamerasHandler struct {

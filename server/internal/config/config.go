@@ -1,15 +1,18 @@
 package config
 
 import (
+	"errors"
+	"io/fs"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	_ "time/tzdata" // the container images need not ship timezone data
 
-	"github.com/sandershome/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 )
 
 type Config struct {
@@ -62,7 +65,7 @@ func Load() *Config {
 
 	return &Config{
 		Port:          envInt("PORT", 8080),
-		DatabasePath:  envStr("DATABASE_PATH", "./data/sandershome.db"),
+		DatabasePath:  keepOldName(envStr("DATABASE_PATH", "./data/famos.db")),
 		SessionSecret: envStr("SESSION_SECRET", ""),
 		// This machine and Docker's own networks, where the bundled nginx runs.
 		TrustedProxies: envNetworks("TRUSTED_PROXIES", "127.0.0.0/8,::1/128,172.16.0.0/12"),
@@ -89,6 +92,28 @@ func Load() *Config {
 		OAuthAutoRegister:    envBool("OAUTH_AUTO_REGISTER", false),
 		OAuthAllowLocalLogin: envBool("OAUTH_ALLOW_LOCAL_LOGIN", true),
 	}
+}
+
+// oldDatabase is what the database was called before. One that has this name keeps it:
+// renaming a database that is in use would lose its latest changes.
+const oldDatabase = "sandershome.db"
+
+func keepOldName(path string) string {
+	if filepath.Base(path) != "famos.db" {
+		return path
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		return path
+	}
+	if old := filepath.Join(filepath.Dir(path), oldDatabase); isFile(old) {
+		return old
+	}
+	return path
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 func envStr(key, fallback string) string {

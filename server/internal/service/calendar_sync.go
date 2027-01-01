@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"time"
 
-	"github.com/sandershome/server/internal/caldav"
-	"github.com/sandershome/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/caldav"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 )
 
 type querier interface {

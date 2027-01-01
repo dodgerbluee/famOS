@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/oauth"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/oauth"
 )
 
 type OAuthAdminHandler struct {

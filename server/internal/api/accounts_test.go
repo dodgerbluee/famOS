@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"github.com/gorilla/websocket"
-	"github.com/sandershome/server/internal/auth"
 )
 
 // send makes a request without a session, or with the given one.

@@ -75,7 +75,7 @@ These can also be set as env vars (useful for Docker). In-app settings override 
 
 | Variable | Default | Description |
 |---|---|---|
-| `DATABASE_PATH` | `./data/sandershome.db` | Path to SQLite database |
+| `DATABASE_PATH` | `./data/famos.db` | Path to SQLite database (`/data/famos.db` in the image). One that is called `sandershome.db`, as in earlier versions, keeps that name and is found by itself |
 | `PORT` | `8080` | API server port |
 | `SESSION_SECRET` | made by the server | Signs session cookies. Without one, the server makes a random one on first start and keeps it in `session-secret` beside the database. Changing it signs everyone out |
 | `TRUSTED_PROXIES` | this machine and `172.16.0.0/12` | Addresses or networks, separated by commas, whose `X-Forwarded-For` is believed when counting failed sign-ins. Set it if your reverse proxy runs on another machine |
@@ -120,7 +120,7 @@ Setting someone else's password, adding, making or inviting an admin, and adding
 If the only admin forgot theirs or never had one, run this on the server. The username is under **Settings > Account**. It prints a new password and signs them out everywhere:
 
 ```bash
-docker compose exec horizon ./sandershome reset-password <username>
+docker compose exec horizon ./famos reset-password <username>
 ```
 
 ## Backup and upgrade
@@ -128,7 +128,7 @@ docker compose exec horizon ./sandershome reset-password <username>
 Horizon copies its database to `data/backups/daily-<date>.db` once a day and keeps the last 7. These copies are on the same disk, so also copy them somewhere else now and then. To make one yourself:
 
 ```bash
-docker compose exec horizon ./sandershome backup
+docker compose exec horizon ./famos backup
 ```
 
 This writes a complete copy of the database to `data/backups/`, also while Horizon is running. Don't copy the database file itself while it runs: recent changes live in a second file next to it. Uploaded photos are in `data/uploads`; copy that folder too. A photo that nothing shows any more moves to `data/uploads/removed` and is deleted 30 days later. Photos can take 5 GB in all, and one person can add 200 MB a day.
@@ -154,15 +154,15 @@ Prerequisites: Go 1.26+, Node 24+
 
 ```bash
 cd server
-go build -o sandershome ./cmd/sandershome/
-DATABASE_PATH=../data/sandershome.db \
+go build -o famos ./cmd/famos/
+DATABASE_PATH=../data/famos.db \
   PORT=8080 \
   SESSION_SECRET=dev-secret \
   FRONTEND_URL=http://localhost:5173 \
   AI_PROVIDER=ollama \
   OLLAMA_URL=http://localhost:11434 \
   OLLAMA_MODEL=llama3.1 \
-  ./sandershome
+  ./famos
 ```
 
 **2. Start the frontend dev server (separate terminal):**
@@ -193,7 +193,7 @@ Pull requests run the same checks, and an image is published only after they pas
 
 ```
 server/          Go backend (chi router, SQLite, WebSocket)
-  cmd/sandershome/   Entrypoint
+  cmd/famos/   Entrypoint
   internal/          Business logic (api, service, caldav, frigate, ai)
 web/             React frontend (Vite, TypeScript, Tailwind)
   src/components/    UI components

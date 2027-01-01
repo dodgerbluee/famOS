@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/ai"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/service"
+	"github.com/dodgerbluee/famOS/server/internal/ai"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 )
 
 func TestSchedulerDoesItsFirstRoundAndStops(t *testing.T) {

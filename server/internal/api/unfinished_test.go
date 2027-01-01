@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/config"
 )
 
 func TestWhatSomeoneBeganEndsWhenTheirAccountChanges(t *testing.T) {

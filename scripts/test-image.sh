@@ -12,7 +12,7 @@ clean() {
 trap clean EXIT
 
 in_volume() { docker run --rm --user root --entrypoint sh -v "$name:/data" "$image" -c "$1"; }
-start() { docker run -d --name "$name" -p "127.0.0.1:$port:8080" -e DATABASE_PATH=/data/sandershome.db -e OLLAMA_URL=http://127.0.0.1:1 -v "$name:/data" "$@" >/dev/null; }
+start() { docker run -d --name "$name" -p "127.0.0.1:$port:8080" -e OLLAMA_URL=http://127.0.0.1:1 -v "$name:/data" "$@" >/dev/null; }
 answers() { for _ in $(seq 60); do curl -fs -m 2 "http://127.0.0.1:$port/healthz" >/dev/null && return; sleep 0.5; done; return 1; }
 
 # prepare empty|root: a new volume, or one with a database where root owns everything.
@@ -37,10 +37,10 @@ check() {
   local user=- warnings=- result=ok
   if answers; then
     # shellcheck disable=SC2016
-    user=$(docker exec "$name" sh -c 'awk "/^Uid/ {print \$2}" "/proc/$(pidof sandershome | cut -d" " -f1)/status"')
+    user=$(docker exec "$name" sh -c 'awk "/^Uid/ {print \$2}" "/proc/$(pidof famos | cut -d" " -f1)/status"')
     warnings=$(docker logs "$name" 2>&1 | grep -c '^WARNING' || true)
   fi
-  docker exec "$name" ./sandershome backup >/dev/null || result=FAILED
+  docker exec "$name" ./famos backup >/dev/null || result=FAILED
   [ "$user" = "$2" ] && [ "$warnings" = "$3" ] || result=FAILED
   [ $result = ok ] || { failed=1; docker logs "$name" 2>&1 | tail -5; }
   echo "$result: $1 (user $user, $warnings warnings)"
@@ -69,11 +69,23 @@ check "a shared folder of user 1000" 10001 0
 [ "$(docker exec "$name" stat -c %u /data /data/mine | tr '\n' ' ')" = "1000 1000 " ] || { failed=1; echo "FAILED: took over a shared folder"; }
 docker restart "$name" >/dev/null; check "a shared folder of user 1000, again" 10001 0
 
+# A database from before it was called famos is used under its old name, also by commands
+# and when DATABASE_PATH still says so.
+for setting in "" /data/sandershome.db; do
+  prepare root; in_volume 'mv /data/famos.db /data/sandershome.db; rm -f /data/famos.db-*'
+  was=$(in_volume 'stat -c %i /data/sandershome.db')
+  if [ -n "$setting" ]; then start -e DATABASE_PATH="$setting" "$image"; else start "$image"; fi
+  check "an older database, DATABASE_PATH ${setting:-not set}" 10001 0
+  sleep 1 # The name of a copy has the second in it.
+  docker exec "$name" ./sandershome backup >/dev/null || { failed=1; echo "FAILED: the old command"; }
+  [ "$(docker exec "$name" stat -c '%i %u' /data/sandershome.db)" = "$was 10001" ] && ! docker exec "$name" test -e /data/famos.db || { failed=1; echo "FAILED: did not use the older database"; }
+done
+
 prepare empty; start -e DATABASE_PATH= "$image"; check "no DATABASE_PATH, so the data is in /app/data" 10001 0
 
 prepare root; docker volume create "$name-copies" >/dev/null
 start -v "$name-copies:/copies" "$image"; answers
-docker exec "$name" ./sandershome backup /copies/one.db >/dev/null
+docker exec "$name" ./famos backup /copies/one.db >/dev/null
 [ -z "$(docker exec "$name" sh -c 'find /data/*.db* /data/encryption-key ! -user app')" ] || { failed=1; echo "FAILED: a backup left files of root in /data"; }
 docker restart "$name" >/dev/null; check "backup to a folder of root" 10001 0
 exit $failed

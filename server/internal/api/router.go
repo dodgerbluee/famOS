@@ -8,18 +8,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/ai"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/background"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/frigate"
+	"github.com/dodgerbluee/famOS/server/internal/oauth"
+	"github.com/dodgerbluee/famOS/server/internal/service"
+	"github.com/dodgerbluee/famOS/server/internal/version"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
-	"github.com/sandershome/server/internal/ai"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/background"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/frigate"
-	"github.com/sandershome/server/internal/oauth"
-	"github.com/sandershome/server/internal/service"
-	"github.com/sandershome/server/internal/version"
 )
 
 type Services struct {

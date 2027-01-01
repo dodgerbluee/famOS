@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/db"
 )
 
 func TestActivityListPersistsDailyCompletion(t *testing.T) {

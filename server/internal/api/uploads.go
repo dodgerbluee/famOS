@@ -13,11 +13,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/logs"
-	"github.com/sandershome/server/internal/service"
 )
 
 // isHEIF reports whether buf starts with an HEIC/HEIF ftyp box.

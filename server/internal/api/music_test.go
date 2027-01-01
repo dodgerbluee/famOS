@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/service"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 )
 
 func TestMusicRoutesRefuseSessionsOutsideTheHousehold(t *testing.T) {

@@ -10,17 +10,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/background"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/background"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/service"
 )
 
-// buildTestRouter wires the real router the same way cmd/sandershome does,
+// buildTestRouter wires the real router the same way cmd/famos does,
 // against an in-memory database with no Frigate configured.
 func buildTestRouter(t *testing.T) (http.Handler, *db.DB) {
 	t.Helper()

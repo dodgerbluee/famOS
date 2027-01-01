@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 func setupVikunjaTest(t *testing.T, handler http.Handler) (*VikunjaService, *httptest.Server) {

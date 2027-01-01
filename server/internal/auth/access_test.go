@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 const secret = "test-secret"

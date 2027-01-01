@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"github.com/go-chi/chi/v5"
-	"github.com/sandershome/server/internal/auth"
 )
 
 // canActFor lets kids act for themselves and holders of adultPermission act for anyone.

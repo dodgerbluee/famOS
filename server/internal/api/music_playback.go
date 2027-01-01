@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/sandershome/server/internal/service"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 )
 
 // GetNowPlaying reports one eligible speaker. players/get answers first: an

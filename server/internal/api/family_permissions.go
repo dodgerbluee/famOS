@@ -3,9 +3,9 @@ package api
 import (
 	"net/http"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
 )
 
 // adjustablePermissions may differ from a person's role. Managing people,

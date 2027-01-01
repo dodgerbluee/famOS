@@ -1,4 +1,4 @@
-module github.com/sandershome/server
+module github.com/dodgerbluee/famOS/server
 
 go 1.26.0
 

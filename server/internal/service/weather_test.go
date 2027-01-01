@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 func setupWeatherDB(t *testing.T) *db.DB {

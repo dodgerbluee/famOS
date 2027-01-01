@@ -8,10 +8,10 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/frigate"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
-	"github.com/sandershome/server/internal/frigate"
-	"github.com/sandershome/server/internal/logs"
 )
 
 func StreamProxy(client *frigate.Client, sessionIsActive func(*http.Request) bool) http.HandlerFunc {

@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/go-chi/chi/v5"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/service"
 )
 
 type SandersCashHandler struct {

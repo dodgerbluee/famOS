@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/oauth"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/oauth"
 )
 
 // checkedProvider knows one client, and keeps every secret that it was sent.
