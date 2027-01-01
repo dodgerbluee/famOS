@@ -120,7 +120,7 @@
   flex-wrap: wrap;
 }
 .smart-filters button {
-  font-size: 12px;
+  font-size: max(12px, var(--smallest-text));
   padding: 6px 12px;
 }
 .smart-caption {
@@ -144,7 +144,7 @@
 }
 .config-row small {
   margin-top: 3px;
-  font-size: 12px;
+  font-size: max(12px, var(--smallest-text));
 }
 .config-row button.entity-title {
   background: transparent;

@@ -111,7 +111,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: max(12px, var(--smallest-text));
   font-weight: 550;
   background: transparent;
   padding: 0;
@@ -179,7 +179,7 @@
 }
 .smart-page header .front-lights .link-lights {
   color: var(--smart-amber-78);
-  font-size: 12px;
+  font-size: max(12px, var(--smallest-text));
 }
 .smart-page header .front-lights button:hover {
   background: var(--smart-white-a7);
@@ -194,7 +194,7 @@
   flex-wrap: wrap;
 }
 .smart-page .outside-rooms button {
-  font-size: 12px;
+  font-size: max(12px, var(--smallest-text));
   border-radius: 10px;
   padding: 7px;
   flex: 1;
@@ -224,7 +224,7 @@
   color: var(--smart-blue-90);
 }
 .smart-devices .hidden-devices {
-  font-size: 12px;
+  font-size: max(12px, var(--smallest-text));
   border: 0;
   color: var(--smart-blue-86);
   background: transparent;
@@ -236,7 +236,7 @@
     height: 44px;
     gap: 2px;
     flex-direction: column;
-    font-size: 10px;
+    font-size: max(10px, var(--smallest-text));
     padding: 0 5px;
     white-space: nowrap;
   }
