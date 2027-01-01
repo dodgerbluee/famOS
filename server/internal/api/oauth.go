@@ -110,7 +110,7 @@ func (h *OAuthHandler) begin(w http.ResponseWriter, r *http.Request, providerNam
 
 	callbackURL := publicOrigin(r) + "/api/auth/oauth/callback"
 	oauth.CleanExpiredStates(h.db)
-	if err := oauth.CreateState(h.db, state, verifier, nonce, callbackURL, providerName, memberID, sessionID); err != nil {
+	if err := oauth.CreateState(h.db, state, verifier, nonce, callbackURL, provider.Identity(""), memberID, sessionID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to start sign-in")
 		return "", false
 	}
@@ -180,9 +180,14 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	provider := h.registry.Get(stored.ProviderName)
-	if provider == nil {
-		redirectError("OAuth provider not available")
+	// Only the provider where it was begun can finish it, and only at the same address.
+	provider := h.registry.ByID(stored.ProviderID)
+	if provider == nil || provider.Identity("").Issuer != stored.Issuer {
+		redirectError("This way to sign in was changed or removed. Please try again.")
+		return
+	}
+	if issuer := r.URL.Query().Get("iss"); issuer != "" && oauth.SameIssuer(issuer) != stored.Issuer {
+		redirectError("The answer came from another sign-in service. Please try again.")
 		return
 	}
 
@@ -223,23 +228,25 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		done := func(query url.Values) {
 			http.Redirect(w, r, origin+"/settings/account?"+query.Encode(), http.StatusFound)
 		}
-		if user := h.signedIn(r); user == nil || user.MemberID != stored.MemberID || user.SessionID != stored.SessionID {
+		user := h.signedIn(r)
+		if user == nil || user.MemberID != stored.MemberID || user.SessionID != stored.SessionID {
 			done(url.Values{"error": {"You were signed out in the meantime. Sign in and connect it again."}})
 			return
 		}
-		if owner, err := oauth.GetMemberByIdentity(h.db, identity); err != nil {
-			done(url.Values{"error": {"Could not connect it. Try again."}})
-		} else if owner != nil && owner.ID != stored.MemberID {
+		switch err := oauth.Connect(h.db, stored.MemberID, identity, accessChanges); {
+		case errors.Is(err, oauth.ErrSomeoneElses):
 			done(url.Values{"error": {"That sign-in already belongs to someone else in Horizon."}})
-		} else if linked, err := oauth.LinkUnchangedMember(h.db, stored.MemberID, identity, accessChanges); err != nil || !linked {
+		case err != nil:
+			logs.Warnf("connect single sign-on: %v", err)
 			done(url.Values{"error": {"Could not connect it. Try again."}})
-		} else {
+		default:
+			logs.Infof("%s connected %s to their account", user.Name, provider.DisplayName())
 			done(url.Values{"connected": {provider.DisplayName()}})
 		}
 		return
 	}
 
-	member, created, err := oauth.ResolveUser(h.db, identity, normalized, provider.AutoRegister(), h.registry.Configured)
+	member, created, err := oauth.ResolveUser(h.db, identity, normalized, provider.AutoRegister())
 	if err != nil {
 		var linkErr *oauth.LinkRequiredError
 		if errors.As(err, &linkErr) {
@@ -299,7 +306,7 @@ func (h *OAuthHandler) pending(w http.ResponseWriter, r *http.Request) (link *oa
 	}
 	link, err := oauth.FindPending(h.db, token)
 	if err == nil {
-		if provider = h.registry.Get(link.ProviderName); provider == nil || provider.Identity("").Issuer != link.Issuer {
+		if provider = h.registry.ByID(link.Identity.ProviderID); provider == nil || provider.Identity("").Issuer != link.Identity.Issuer {
 			err = oauth.ErrPendingGone // An admin turned it off or changed where it leads.
 		}
 	}

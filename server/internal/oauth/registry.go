@@ -1,9 +1,11 @@
 package oauth
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -26,25 +28,22 @@ type Registry struct {
 	db  *db.DB
 	cfg *config.Config
 
-	mu        sync.RWMutex
-	providers map[string]*Provider
+	mu sync.RWMutex
+	// providers are those that are on, in the order in which they were added.
+	providers []*Provider
 }
 
 func NewRegistry(database *db.DB, cfg *config.Config) *Registry {
 	return &Registry{
-		db:        database,
-		cfg:       cfg,
-		providers: map[string]*Provider{},
+		db:  database,
+		cfg: cfg,
 	}
 }
 
 func (r *Registry) Load() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.providers = map[string]*Provider{}
-	if r.db != nil {
-		r.fillInIssuers()
-	}
+	r.providers = nil
 	r.loadFromDB()
 	r.loadFromEnv()
 	if len(r.providers) == 0 {
@@ -57,97 +56,106 @@ func (r *Registry) Reload() {
 }
 
 func (r *Registry) Get(name string) *Provider {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return r.providers[name]
+	return r.find(func(p *Provider) bool { return p.Name() == name })
 }
 
-// VouchesFor is the provider that an account is connected to, which may have another
-// name by now. It is nil when none has the address that the account is tied to.
-func (r *Registry) VouchesFor(name, issuer string) *Provider {
+// ByID finds a provider by the ID of its row, or the one from the environment.
+func (r *Registry) ByID(id string) *Provider {
+	return r.find(func(p *Provider) bool { return p.ID() == id })
+}
+
+func (r *Registry) find(is func(*Provider) bool) *Provider {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if p := r.providers[name]; p != nil && p.Identity("").Issuer == issuer {
-		return p
-	}
 	for _, p := range r.providers {
-		if issuer != "" && p.Identity("").Issuer == issuer {
+		if is(p) {
 			return p
 		}
 	}
 	return nil
 }
 
-// Configured says whether a provider with this address exists, also one that is turned
-// off. Someone connected to one that is gone, or that leads elsewhere, can connect again.
-func (r *Registry) Configured(issuer string) bool {
-	if r.VouchesFor("", issuer) != nil {
-		return true
+// NotConnected are the providers that someone with these connections can still connect.
+func (r *Registry) NotConnected(connections []Connection) []PublicProvider {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := []PublicProvider{}
+	for _, p := range r.providers {
+		if !slices.ContainsFunc(connections, func(c Connection) bool { return c.Provider == p.ID() }) {
+			out = append(out, PublicProvider{Name: p.Name(), DisplayName: p.DisplayName()})
+		}
 	}
-	var found bool
-	err := r.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM oauth_providers WHERE RTRIM(TRIM(issuer_url), '/') = ?)`, issuer).Scan(&found)
-	return err != nil || found
+	return out
 }
 
-var notInName = regexp.MustCompile(`[^a-z0-9]+`)
+var (
+	notInName = regexp.MustCompile(`[^a-z0-9]+`)
 
-// NewName makes the name that links use from the one on the button. It leaves out the
-// name of the provider from the environment, which it would hide, and those of accounts
-// whose issuer is not known: they would become accounts of this provider.
-func (r *Registry) NewName(displayName string) (string, error) {
+	ErrNameTaken       = errors.New("a provider with this name already exists")
+	ErrButtonNameTaken = errors.New("another provider already has this name on its button")
+)
+
+// NewName checks the name on the button of a new provider, and the name that links use.
+// Without one, it makes that from the button. The provider from the environment counts
+// too, because it would be hidden.
+func (r *Registry) NewName(q queryer, name, displayName string) (string, error) {
+	taken, err := r.names(q, "")
+	if err != nil {
+		return "", err
+	}
+	if taken.buttons[strings.ToLower(displayName)] {
+		return "", ErrButtonNameTaken
+	}
+	if name != "" {
+		if taken.names[strings.ToLower(name)] {
+			return "", ErrNameTaken
+		}
+		return name, nil
+	}
 	base := notInName.ReplaceAllString(strings.ToLower(displayName), "-")
 	base = strings.Trim(base[:min(len(base), 40)], "-")
 	if base == "" {
 		base = "sso"
 	}
-	taken := map[string]bool{}
-	if r.cfg != nil {
-		taken[strings.ToLower(r.cfg.OAuthProvider)] = true
+	name = base
+	for n := 2; taken.names[name]; n++ {
+		name = fmt.Sprintf("%s-%d", base, n)
 	}
-	rows, err := r.db.Query(`SELECT LOWER(name) FROM oauth_providers
-		UNION SELECT LOWER(oauth_provider) FROM family_members WHERE COALESCE(oauth_provider, '') != '' AND oauth_issuer = ''`)
+	return name, nil
+}
+
+// CheckButtonName is for another name on the button of a provider that is there already.
+func (r *Registry) CheckButtonName(q queryer, id, displayName string) error {
+	taken, err := r.names(q, id)
+	if err == nil && taken.buttons[strings.ToLower(displayName)] {
+		err = ErrButtonNameTaken
+	}
+	return err
+}
+
+type takenNames struct{ names, buttons map[string]bool }
+
+// names has those of every provider but one, in lower case.
+func (r *Registry) names(q queryer, except string) (takenNames, error) {
+	taken := takenNames{map[string]bool{}, map[string]bool{}}
+	if r.cfg != nil && r.cfg.OAuthProvider != "" {
+		taken.names[strings.ToLower(r.cfg.OAuthProvider)] = true
+		taken.buttons[strings.ToLower(strings.TrimSpace(DefaultDisplayName(r.cfg.OAuthProvider, r.cfg.OAuthDisplayName)))] = true
+	}
+	rows, err := q.Query(`SELECT name, display_name FROM oauth_providers WHERE id != ?`, except)
 	if err != nil {
-		return "", err
+		return taken, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return "", err
+		var name, button string
+		if err := rows.Scan(&name, &button); err != nil {
+			return taken, err
 		}
-		taken[name] = true
+		taken.names[strings.ToLower(name)] = true
+		taken.buttons[strings.ToLower(strings.TrimSpace(button))] = true
 	}
-	name := base
-	for n := 2; taken[name]; n++ {
-		name = fmt.Sprintf("%s-%d", base, n)
-	}
-	return name, rows.Err()
-}
-
-// fillInIssuers ties accounts from before issuers were stored to the one that their
-// provider has now.
-func (r *Registry) fillInIssuers() {
-	issuers := map[string]string{}
-	if r.cfg != nil && r.cfg.OAuthProvider != "" && r.cfg.OAuthIssuerURL != "" {
-		issuers[r.cfg.OAuthProvider] = r.cfg.OAuthIssuerURL
-	}
-	rows, err := r.db.Query(`SELECT name, issuer_url FROM oauth_providers`)
-	if err != nil {
-		logs.Warnf("read the OAuth providers: %v", err)
-		return
-	}
-	for rows.Next() {
-		var name, issuer string
-		if rows.Scan(&name, &issuer) == nil {
-			issuers[name] = issuer
-		}
-	}
-	rows.Close()
-	for name, issuer := range issuers {
-		if _, err := r.db.Exec(`UPDATE family_members SET oauth_issuer = ? WHERE oauth_provider = ? AND oauth_issuer = '' AND COALESCE(oauth_provider_id, '') != ''`, SameIssuer(issuer), name); err != nil {
-			logs.Warnf("tie accounts to OAuth provider '%s': %v", name, err)
-		}
-	}
+	return taken, rows.Err()
 }
 
 func (r *Registry) Enabled() bool {
@@ -166,6 +174,15 @@ func (r *Registry) PublicList() []PublicProvider {
 	return out
 }
 
+// FromServer is the provider from the environment while it is used, or nil.
+func (r *Registry) FromServer() *PublicProvider {
+	p := r.ByID(EnvironmentID)
+	if p == nil {
+		return nil
+	}
+	return &PublicProvider{Name: p.Name(), DisplayName: p.DisplayName()}
+}
+
 func (r *Registry) AllowLocalLogin() bool {
 	if r.cfg == nil {
 		return true
@@ -178,8 +195,8 @@ func (r *Registry) loadFromDB() {
 		return
 	}
 	rows, err := r.db.Query(`
-		SELECT name, display_name, provider_type, client_id, client_secret, issuer_url, scopes, auto_register
-		FROM oauth_providers WHERE enabled = 1`)
+		SELECT id, name, display_name, provider_type, client_id, client_secret, issuer_url, scopes, auto_register
+		FROM oauth_providers WHERE enabled = 1 ORDER BY created_at, rowid`)
 	if err != nil {
 		logs.Warnf("Could not load OAuth providers from DB, falling back to env: %v", err)
 		return
@@ -187,17 +204,17 @@ func (r *Registry) loadFromDB() {
 	defer rows.Close()
 
 	for rows.Next() {
-		var name, displayName, providerType, clientID, clientSecret, issuerURL, scopes string
+		var id, name, displayName, providerType, clientID, clientSecret, issuerURL, scopes string
 		var autoRegister bool
-		if err := rows.Scan(&name, &displayName, &providerType, &clientID, r.db.Secret(&clientSecret), &issuerURL, &scopes, &autoRegister); err != nil {
+		if err := rows.Scan(&id, &name, &displayName, &providerType, &clientID, r.db.Secret(&clientSecret), &issuerURL, &scopes, &autoRegister); err != nil {
 			continue
 		}
-		p, err := providerFromFields(name, displayName, providerType, clientID, clientSecret, issuerURL, scopes, autoRegister)
+		p, err := providerFromFields(id, name, displayName, providerType, clientID, clientSecret, issuerURL, scopes, autoRegister)
 		if err != nil {
 			logs.Warnf("OAuth provider '%s': %v, skipping", name, err)
 			continue
 		}
-		r.providers[p.Name()] = p
+		r.providers = append(r.providers, p)
 		logs.Infof("Registered OAuth provider: %s (%s)", p.Name(), p.DisplayName())
 	}
 }
@@ -210,10 +227,11 @@ func (r *Registry) loadFromEnv() {
 	if providerType == "" {
 		return
 	}
-	if _, exists := r.providers[providerType]; exists {
+	if slices.ContainsFunc(r.providers, func(p *Provider) bool { return p.Name() == providerType }) {
 		return
 	}
 	p, err := providerFromFields(
+		EnvironmentID,
 		providerType,
 		r.cfg.OAuthDisplayName,
 		providerType,
@@ -227,11 +245,11 @@ func (r *Registry) loadFromEnv() {
 		logs.Warnf("env-var OAuth: %v", err)
 		return
 	}
-	r.providers[p.Name()] = p
+	r.providers = append(r.providers, p)
 	logs.Infof("Registered OAuth provider from env: %s (%s)", p.Name(), p.DisplayName())
 }
 
-func providerFromFields(name, displayName, providerType, clientID, clientSecret, issuerURL, scopes string, autoRegister bool) (*Provider, error) {
+func providerFromFields(id, name, displayName, providerType, clientID, clientSecret, issuerURL, scopes string, autoRegister bool) (*Provider, error) {
 	name = strings.TrimSpace(name)
 	providerType = strings.ToLower(strings.TrimSpace(providerType))
 	clientID = strings.TrimSpace(clientID)
@@ -246,6 +264,7 @@ func providerFromFields(name, displayName, providerType, clientID, clientSecret,
 		return nil, fmt.Errorf("invalid issuer URL")
 	}
 	return NewProvider(ProviderConfig{
+		ID:           id,
 		Name:         name,
 		DisplayName:  displayName,
 		ProviderType: providerType,

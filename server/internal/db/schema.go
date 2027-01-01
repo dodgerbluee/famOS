@@ -1,5 +1,18 @@
 package db
 
+// pendingLinks has who signed in and still has to type the password of the account that it
+// belongs to. Like a connection, it has no provider_id for the one from the environment.
+const pendingLinks = `CREATE TABLE IF NOT EXISTS oauth_pending_links (
+	token_hash TEXT PRIMARY KEY,
+	member_id TEXT NOT NULL REFERENCES family_members(id) ON DELETE CASCADE,
+	username TEXT NOT NULL,
+	access_changes INTEGER NOT NULL,
+	provider_id TEXT REFERENCES oauth_providers(id) ON DELETE CASCADE,
+	issuer TEXT NOT NULL,
+	subject TEXT NOT NULL,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);`
+
 // schema is the current shape of a new database. Migrations bring older ones to it.
 var schema = `
 CREATE TABLE IF NOT EXISTS families (
@@ -32,8 +45,6 @@ CREATE TABLE IF NOT EXISTS family_members (
 	family_id TEXT DEFAULT '' REFERENCES families(id),
 	username TEXT DEFAULT '',
 	password_hash TEXT DEFAULT '',
-	oauth_provider TEXT DEFAULT '',
-	oauth_provider_id TEXT DEFAULT '',
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -54,22 +65,7 @@ CREATE TABLE IF NOT EXISTS oauth_states (
 	code_verifier TEXT NOT NULL,
 	nonce TEXT NOT NULL,
 	redirect_uri TEXT DEFAULT '',
-	provider_name TEXT DEFAULT '',
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-
--- Someone who signed in and still has to type the password of the account it belongs to.
-CREATE TABLE IF NOT EXISTS oauth_pending_links (
-	token_hash TEXT PRIMARY KEY,
-	member_id TEXT NOT NULL REFERENCES family_members(id) ON DELETE CASCADE,
-	username TEXT NOT NULL,
-	access_changes INTEGER NOT NULL,
-	provider_name TEXT NOT NULL,
-	issuer TEXT NOT NULL,
-	oauth_id TEXT NOT NULL,
-	-- What the account was connected to then, which no longer exists.
-	replaces TEXT NOT NULL,
-	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS oauth_providers (
@@ -87,6 +83,21 @@ CREATE TABLE IF NOT EXISTS oauth_providers (
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Who can sign in with which provider. The one from the environment has no row, so it
+-- has no provider_id here. What is not known from before this was recorded is NULL.
+CREATE TABLE IF NOT EXISTS oauth_connections (
+	id TEXT PRIMARY KEY,
+	member_id TEXT NOT NULL REFERENCES family_members(id) ON DELETE CASCADE,
+	provider_id TEXT REFERENCES oauth_providers(id) ON DELETE CASCADE,
+	issuer TEXT NOT NULL CHECK(issuer != ''),
+	subject TEXT NOT NULL CHECK(subject != ''),
+	connected_at TEXT,
+	last_used_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_oauth_connections_member ON oauth_connections (member_id, COALESCE(provider_id, ''));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_oauth_connections_identity ON oauth_connections (COALESCE(provider_id, ''), issuer, subject);
+
+` + pendingLinks + `
 CREATE TABLE IF NOT EXISTS kiosk_pairing_tokens (
 	id TEXT PRIMARY KEY,
 	token TEXT NOT NULL UNIQUE,

@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext, useEffect, useReducer, useRef, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useLayoutEffect, useReducer, useRef, type ReactNode } from 'react';
 import { api } from '../api/client';
 import { setDisplay, type Display } from './display';
 import { useQuery } from './query';
@@ -14,22 +14,24 @@ export function TimezoneProvider({ children, sessionKey }: { children: ReactNode
   const { data: config } = useQuery<{ timezone: string } & Display>('/api/config', () => api.get('/api/config'), { enabled: Boolean(sessionKey) });
   const timezone = (sessionKey && config?.timezone) || 'UTC';
   const [revision, drawAgain] = useReducer((count: number) => count + 1, 0);
-  const focused = useRef({ id: '', caret: null as number | null });
+  const focused = useRef({ id: '', selected: null as [number, number] | null });
 
-  useEffect(() => {
+  // Layout effects draw again in one go. With a gap, what someone types in it is lost.
+  useLayoutEffect(() => {
     if (!sessionKey || !config || !setDisplay(config)) return;
     const active = document.activeElement;
-    focused.current = { id: active?.id ?? '', caret: active instanceof HTMLInputElement ? active.selectionStart : null };
+    const field = active instanceof HTMLInputElement ? active : null;
+    focused.current = { id: active?.id ?? '', selected: field && field.selectionStart !== null && field.selectionEnd !== null ? [field.selectionStart, field.selectionEnd] : null };
     drawAgain();
   }, [sessionKey, config]);
 
   // Drawing everything again takes the keyboard away from the setting that was changed.
-  useEffect(() => {
-    const { id, caret } = focused.current;
+  useLayoutEffect(() => {
+    const { id, selected } = focused.current;
     const field = id ? document.getElementById(id) : null;
     field?.focus({ preventScroll: true });
-    if (caret !== null && field instanceof HTMLInputElement) field.setSelectionRange(caret, caret);
-    focused.current = { id: '', caret: null };
+    if (selected && field instanceof HTMLInputElement) field.setSelectionRange(...selected);
+    focused.current = { id: '', selected: null };
   }, [revision]);
 
   // The formatting helpers are not hooks, so a new key draws everything again.

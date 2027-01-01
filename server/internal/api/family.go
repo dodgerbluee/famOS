@@ -13,6 +13,7 @@ import (
 	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/oauth"
 	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -25,6 +26,7 @@ type FamilyHandler struct {
 	vikunja        *service.VikunjaService
 	choreTemplates *service.ChoreTemplateService
 	logins         *signInLimiter
+	registry       *oauth.Registry
 }
 
 type FamilyMember struct {
@@ -41,17 +43,18 @@ type FamilyMember struct {
 	CreatedAt        string `json:"createdAt"`
 	CashEnabled      bool   `json:"cashEnabled"`
 	ChoresEnabled    bool   `json:"choresEnabled"`
-	// These are only for people who manage the family.
+	// These are only for people who manage the family. SingleSignOn says that they are
+	// connected to a provider, which may be off.
 	Email        *string `json:"email,omitempty"`
 	Disabled     *bool   `json:"disabled,omitempty"`
 	SingleSignOn *bool   `json:"singleSignOn,omitempty"`
 }
 
-const familyMemberColumns = `id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at, cash_enabled, chores_enabled, email, disabled, COALESCE(oauth_provider_id, '') != ''`
+const familyMemberColumns = `id, name, role, avatar_url, color, sort_order, COALESCE(birthday, ''), COALESCE(vikunja_project_id, 0), CASE WHEN COALESCE(password_hash, '') != '' THEN 1 ELSE 0 END, COALESCE(username, ''), created_at, cash_enabled, chores_enabled, email, disabled`
 
 // fields matches familyMemberColumns.
 func (m *FamilyMember) fields() []any {
-	return []any{&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &m.CanLogin, &m.Username, &m.CreatedAt, &m.CashEnabled, &m.ChoresEnabled, &m.Email, &m.Disabled, &m.SingleSignOn}
+	return []any{&m.ID, &m.Name, &m.Role, &m.AvatarURL, &m.Color, &m.SortOrder, &m.Birthday, &m.VikunjaProjectID, &m.CanLogin, &m.Username, &m.CreatedAt, &m.CashEnabled, &m.ChoresEnabled, &m.Email, &m.Disabled}
 }
 
 // shownTo leaves out what only someone who manages the family may see.
@@ -76,6 +79,12 @@ func (h *FamilyHandler) List(w http.ResponseWriter, r *http.Request) {
 		go ensureTaskLists(context.WithoutCancel(r.Context()), h.db, h.vikunja, h.choreTemplates)
 	}
 
+	connections, err := h.registry.Connections(h.db, "")
+	if err != nil {
+		logs.Warnf("list single sign-on connections: %v", err)
+		writeError(w, http.StatusInternalServerError, "failed to list family members")
+		return
+	}
 	query := `SELECT ` + familyMemberColumns + ` FROM family_members WHERE role != 'kiosk'`
 	args := []any{}
 	if user := auth.UserFromContext(r.Context()); user != nil && user.FamilyID != "" {
@@ -98,6 +107,7 @@ func (h *FamilyHandler) List(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "failed to scan family member")
 			return
 		}
+		m.SingleSignOn = new(len(connections[m.ID]) > 0)
 		m.shownTo(auth.UserFromContext(r.Context()))
 		members = append(members, m)
 	}
@@ -120,6 +130,13 @@ func (h *FamilyHandler) Get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "family member not found")
 		return
 	}
+	connections, err := h.registry.Connections(h.db, id)
+	if err != nil {
+		logs.Warnf("read single sign-on connections: %v", err)
+		writeError(w, http.StatusInternalServerError, "failed to load the family member")
+		return
+	}
+	m.SingleSignOn = new(len(connections[id]) > 0)
 	m.shownTo(auth.UserFromContext(r.Context()))
 	writeJSON(w, http.StatusOK, m)
 }
@@ -394,9 +411,8 @@ func (h *FamilyHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	user := auth.UserFromContext(r.Context())
 	var role, username, passwordHash, email string
-	var singleSignOn bool
-	err := h.db.QueryRow(`SELECT role, COALESCE(username, ''), COALESCE(password_hash, ''), email, COALESCE(oauth_provider_id, '') != '' FROM family_members WHERE id = ? AND family_id = ?`, id, user.FamilyID).
-		Scan(&role, &username, &passwordHash, &email, &singleSignOn)
+	err := h.db.QueryRow(`SELECT role, COALESCE(username, ''), COALESCE(password_hash, ''), email FROM family_members WHERE id = ? AND family_id = ?`, id, user.FamilyID).
+		Scan(&role, &username, &passwordHash, &email)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "family member not found")
 		return
@@ -474,9 +490,16 @@ func (h *FamilyHandler) Update(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if passwordHash == "" && req.Password == nil && !singleSignOn {
-			writeError(w, http.StatusBadRequest, "a username and password are both needed to sign in")
-			return
+		if passwordHash == "" && req.Password == nil {
+			connections, err := h.registry.Connections(h.db, id)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "could not save changes")
+				return
+			}
+			if len(connections[id]) == 0 {
+				writeError(w, http.StatusBadRequest, "a username and password are both needed to sign in")
+				return
+			}
 		}
 	}
 	if req.Username != nil {

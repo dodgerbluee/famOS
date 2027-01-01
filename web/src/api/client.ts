@@ -482,6 +482,18 @@ export interface OAuthPublicProvider {
   displayName: string;
 }
 
+/** One provider that someone can sign in with. */
+export interface Connection {
+  /** What the server calls it when it is disconnected. */
+  provider: string;
+  providerName: string;
+  /** Off while an admin has the provider turned off. */
+  enabled: boolean;
+  /** Missing when it was connected before this was recorded. */
+  connectedAt: string | null;
+  lastUsedAt: string | null;
+}
+
 export interface OAuthProvidersResponse {
   providers: OAuthPublicProvider[];
   allowLocalLogin: boolean;
@@ -500,6 +512,10 @@ export interface OAuthProviderConfig {
   createdAt: string;
   updatedAt: string;
   hasClientSecret: boolean;
+  /** How many people are connected to it. */
+  connected: number;
+  /** How many of them have no other way to sign in. */
+  stranded: number;
 }
 
 export interface GatusStatus {

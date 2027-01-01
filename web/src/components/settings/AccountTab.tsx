@@ -1,32 +1,30 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api, type OAuthProvidersResponse } from '../../api/client';
+import { api, type Connection, type OAuthPublicProvider } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { needsPassword, useAccount, type Account } from '../../hooks/useAccount';
 import { refreshFamily } from '../../lib/family';
-import { useQuery } from '../../lib/query';
 import { formatDate, useTimezone } from '../../lib/timezone';
 import { toast, toastError } from '../../lib/toast';
 import { Avatar } from '../ui/Avatar';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ColorChoice } from '../ui/ColorChoice';
 import { FormDialog } from '../ui/FormDialog';
-import { Badge, Section, SettingRow } from '../ui/SettingRow';
+import { Section, SettingRow } from '../ui/SettingRow';
 import { LoadError, LoadingRows } from '../ui/States';
+import { ConnectionsTable } from './ConnectionsTable';
 import { PhotoField } from './MemberDialog';
-
-type Provider = OAuthProvidersResponse['providers'][number];
 
 export function AccountTab() {
   const { user, logout } = useAuth();
   const timezone = useTimezone();
   const { data: account, error, refetch } = useAccount();
-  const { data: sso } = useQuery<OAuthProvidersResponse>('/api/auth/oauth/providers', () => api.get('/api/auth/oauth/providers'));
   const [params, setParams] = useSearchParams();
-  const [open, setOpen] = useState<'profile' | 'password' | 'disconnect' | 'devices' | null>(null);
+  const [open, setOpen] = useState<'profile' | 'password' | 'devices' | null>(null);
   const close = () => { setOpen(null); refetch(); };
 
-  const [connecting, setConnecting] = useState<Provider | null>(null);
+  const [connecting, setConnecting] = useState<OAuthPublicProvider | null>(null);
+  const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
   // Single sign-on comes back here after connecting.
   const connected = params.get('connected');
   const problem = params.get('error');
@@ -38,7 +36,7 @@ export function AccountTab() {
   }, [connected, problem, setParams]);
 
   if (!account) return error ? <LoadError what="your account" onRetry={refetch} /> : <LoadingRows label="Loading your account" />;
-  const providers = sso?.providers ?? [];
+  const { connections, notConnected } = account;
   const advice = needsPassword(user?.role);
   return (
     <>
@@ -50,17 +48,24 @@ export function AccountTab() {
           <SettingRow title="Password" about={account.hasPassword ? 'Changing it signs your other devices out.' : `Not set. You sign in with single sign-on. You need one to change your username or email, or to delete your account. ${advice}`}>
             {account.hasPassword && <button type="button" className="hz-button" aria-label="Change password" onClick={() => setOpen('password')}>Change</button>}
           </SettingRow>
-          {account.provider ? (
-            <SettingRow title={account.providerName} badge={<Badge status="on">Connected</Badge>} about="You can sign in with it.">
-              {account.hasPassword && <button type="button" className="hz-button" aria-label={`Disconnect ${account.providerName}`} onClick={() => setOpen('disconnect')}>Disconnect</button>}
-            </SettingRow>
-          ) : providers.map((provider) => (
-            <SettingRow key={provider.name} title={provider.displayName} badge={<Badge status="off">Not connected</Badge>} about={account.hasPassword ? 'Connect it to sign in without a password.' : 'You need a password to connect it.'}>
-              {account.hasPassword && <button type="button" className="hz-button" aria-label={`Connect ${provider.displayName}`} onClick={() => setConnecting(provider)}>Connect</button>}
-            </SettingRow>
-          ))}
         </div>
       </Section>
+      {(connections.length > 0 || notConnected.length > 0) && (
+        <Section title="Single sign-on" intro="Sign in with these instead of your password.">
+          {connections.length > 0
+            ? <ConnectionsTable connections={connections} onDisconnect={account.hasPassword ? setDisconnecting : undefined} />
+            : <p className="py-3 text-ink-muted">You have not connected any yet.</p>}
+          {notConnected.length > 0 && (
+            <div className="hz-rows border-t border-border-subtle">
+              {notConnected.map((provider) => (
+                <SettingRow key={provider.name} title={provider.displayName} about={!account.hasPassword && 'You need a password to connect it.'}>
+                  {account.hasPassword && <button type="button" className="hz-button" aria-label={`Connect ${provider.displayName}`} onClick={() => setConnecting(provider)}>Connect</button>}
+                </SettingRow>
+              ))}
+            </div>
+          )}
+        </Section>
+      )}
       <Section title="Devices">
         <div className="hz-rows">
           <SettingRow title="This device" about={`Signed in until ${formatDate(new Date(account.signedInUntil), timezone, { month: 'long', day: 'numeric', year: 'numeric' })}, and longer each time you use it.`}>
@@ -74,7 +79,7 @@ export function AccountTab() {
       {open === 'profile' && <ProfileDialog account={account} onClose={close} />}
       {open === 'password' && <PasswordDialog account={account} onClose={close} />}
       {connecting && <ConnectDialog provider={connecting} onClose={() => setConnecting(null)} />}
-      {open === 'disconnect' && <DisconnectDialog account={account} onClose={close} />}
+      {disconnecting && <DisconnectDialog connection={disconnecting} onClose={() => { setDisconnecting(null); refetch(); }} />}
       {open === 'devices' && <ConfirmDialog title="Sign out your other devices?" message="Everywhere else you will have to sign in again. This device stays signed in." action="Sign out others" onConfirm={() => api.post('/api/account/sign-out-others', {})} onClose={close} />}
     </>
   );
@@ -136,7 +141,7 @@ function PasswordDialog({ account, onClose }: { account: Account; onClose: () =>
   );
 }
 
-function ConnectDialog({ provider, onClose }: { provider: Provider; onClose: () => void }) {
+function ConnectDialog({ provider, onClose }: { provider: OAuthPublicProvider; onClose: () => void }) {
   const [current, setCurrent] = useState('');
   const save = async () => {
     const { url } = await api.post<{ url: string }>('/api/account/connect', { provider: provider.name, currentPassword: current });
@@ -149,10 +154,10 @@ function ConnectDialog({ provider, onClose }: { provider: Provider; onClose: () 
   );
 }
 
-function DisconnectDialog({ account, onClose }: { account: Account; onClose: () => void }) {
+function DisconnectDialog({ connection, onClose }: { connection: Connection; onClose: () => void }) {
   const [current, setCurrent] = useState('');
   return (
-    <FormDialog size="small" title={`Disconnect ${account.providerName}?`} description="You will sign in with your username and password." action="Disconnect" save={() => api.post('/api/account/disconnect', { currentPassword: current })} onClose={onClose}>
+    <FormDialog size="small" title={`Disconnect ${connection.providerName}?`} description="You will sign in with your password or another provider." action="Disconnect" save={() => api.post('/api/account/disconnect', { provider: connection.provider, currentPassword: current })} onClose={onClose}>
       <CurrentPassword value={current} onChange={setCurrent} />
     </FormDialog>
   );

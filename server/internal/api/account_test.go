@@ -40,7 +40,7 @@ func TestOwnAccount(t *testing.T) {
 	if body := send(router, "GET", "/api/account/export", "", dad).Body.String(); !strings.Contains(body, "hidden plan") || strings.Contains(body, "argon2") {
 		t.Fatalf("export: %s", body)
 	}
-	expect(t, send(router, "POST", "/api/account/disconnect", `{"currentPassword":"dads-word-1"}`, dad), 200, "disconnect")
+	expect(t, send(router, "POST", "/api/account/disconnect", `{"provider":"gone","currentPassword":"dads-word-1"}`, dad), 200, "disconnect")
 	expect(t, send(router, "POST", "/api/account/delete", `{"currentPassword":"first-one-1"}`, mom), 409, "the only admin leaves")
 	expect(t, send(router, "POST", "/api/account/delete", `{"currentPassword":"wrong"}`, dad), 403, "delete with a wrong password")
 	expect(t, send(router, "POST", "/api/account/delete", `{"currentPassword":"dads-word-1"}`, dad), 200, "delete")

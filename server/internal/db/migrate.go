@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,9 +56,14 @@ var migrations = []func(*DB) error{
 	},
 	sealSecrets,
 	// The same person ID at another server is someone else, whatever the provider is called here.
-	// Accounts from before this get theirs when the providers are loaded.
+	// Accounts from before this get theirs in the next one.
 	func(d *DB) error {
-		if err := addColumns(d, []column{{"family_members", "oauth_issuer", "TEXT NOT NULL DEFAULT ''"}}); err != nil {
+		if err := addColumns(d, []column{
+			// From the first one, and gone again after the last.
+			{"family_members", "oauth_provider", "TEXT DEFAULT ''"},
+			{"family_members", "oauth_provider_id", "TEXT DEFAULT ''"},
+			{"family_members", "oauth_issuer", "TEXT NOT NULL DEFAULT ''"},
+		}); err != nil {
 			return err
 		}
 		_, err := d.Exec(`DROP INDEX IF EXISTS idx_family_members_oauth;
@@ -66,6 +72,143 @@ var migrations = []func(*DB) error{
 				WHERE oauth_provider != '' AND oauth_provider_id != ''`)
 		return err
 	},
+	connectSeveralProviders,
+}
+
+// connectSeveralProviders moves single sign-on from the accounts to a table of its own,
+// where one person can have several. Until now an account belonged to an address, so
+// every provider with that address let its person in, and still does. A connection to a
+// provider that is gone is deleted.
+func connectSeveralProviders(d *DB) error {
+	// They are missing when this runs again.
+	if err := addColumns(d, []column{
+		{"family_members", "oauth_provider", "TEXT DEFAULT ''"},
+		{"family_members", "oauth_provider_id", "TEXT DEFAULT ''"},
+		{"family_members", "oauth_issuer", "TEXT NOT NULL DEFAULT ''"},
+		{"oauth_states", "provider_name", "TEXT DEFAULT ''"},
+		{"oauth_states", "provider_id", "TEXT NOT NULL DEFAULT ''"},
+		{"oauth_states", "issuer", "TEXT NOT NULL DEFAULT ''"},
+	}); err != nil {
+		return err
+	}
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	address := func(typed string) string { return strings.TrimRight(strings.TrimSpace(typed), "/") }
+	type provider struct {
+		id           any // nil for the one from the environment
+		name, issuer string
+	}
+	var on, off []provider
+	rows, err := tx.Query(`SELECT id, name, issuer_url, enabled FROM oauth_providers ORDER BY created_at, rowid`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var id, name, issuer string
+		var enabled bool
+		if err := rows.Scan(&id, &name, &issuer, &enabled); err != nil {
+			rows.Close()
+			return err
+		}
+		if found := (provider{id, name, address(issuer)}); enabled {
+			on = append(on, found)
+		} else {
+			off = append(off, found)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	// Of two with one name, the one that lets people in comes first.
+	providers := on
+	if name := strings.ToLower(strings.TrimSpace(os.Getenv("OAUTH_PROVIDER"))); name != "" {
+		providers = append(providers, provider{nil, name, address(os.Getenv("OAUTH_ISSUER_URL"))})
+	}
+	providers = append(providers, off...)
+
+	type link struct{ member, name, issuer, subject string }
+	var links []link
+	rows, err = tx.Query(`SELECT id, COALESCE(oauth_provider, ''), oauth_issuer, oauth_provider_id FROM family_members
+		WHERE COALESCE(oauth_provider_id, '') != '' AND role != 'kiosk' ORDER BY created_at, rowid`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var l link
+		if err := rows.Scan(&l.member, &l.name, &l.issuer, &l.subject); err != nil {
+			rows.Close()
+			return err
+		}
+		links = append(links, l)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+
+	connect := func(l link, p provider) error {
+		// Two accounts could say that they are the same person. The first one signed in.
+		_, err := tx.Exec(`INSERT OR IGNORE INTO oauth_connections (id, member_id, provider_id, issuer, subject) VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?)`,
+			l.member, p.id, l.issuer, l.subject)
+		return err
+	}
+	// Those that were connected by the name of a provider come before those that share its address.
+	var later []func() error
+	dropped := 0
+	for _, l := range links {
+		named := slices.IndexFunc(providers, func(p provider) bool { return p.name == l.name })
+		if l.issuer == "" && named >= 0 {
+			l.issuer = providers[named].issuer
+		}
+		known := false
+		for _, p := range providers {
+			if l.issuer == "" || p.issuer != l.issuer {
+				continue
+			}
+			known = true
+			if p.name != l.name {
+				later = append(later, func() error { return connect(l, p) })
+			} else if err := connect(l, p); err != nil {
+				return err
+			}
+		}
+		switch {
+		case known:
+		case named >= 0 && l.issuer != "":
+			// Its address changed, and may change back.
+			if err := connect(l, providers[named]); err != nil {
+				return err
+			}
+		default:
+			dropped++
+		}
+	}
+	for _, connect := range later {
+		if err := connect(); err != nil {
+			return err
+		}
+	}
+	if dropped > 0 {
+		logs.Infof("deleted %d single sign-on connections of providers that were removed", dropped)
+	}
+
+	// A sign-in that is under way has to begin again. What waits for a password had
+	// another shape for a while, and lasts ten minutes at most.
+	if _, err := tx.Exec(`DELETE FROM oauth_states;
+		DROP TABLE IF EXISTS oauth_pending_links;
+		` + pendingLinks + `
+		DROP INDEX IF EXISTS idx_family_members_oauth;
+		DROP INDEX IF EXISTS idx_family_members_oauth_identity;
+		ALTER TABLE family_members DROP COLUMN oauth_provider;
+		ALTER TABLE family_members DROP COLUMN oauth_provider_id;
+		ALTER TABLE family_members DROP COLUMN oauth_issuer;
+		ALTER TABLE oauth_states DROP COLUMN provider_name`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // dropImmichPhotoExclusions removes the local hidden-photo list: removals now go

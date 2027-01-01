@@ -15,24 +15,30 @@ import (
 )
 
 type adminUser struct {
-	ID           string  `json:"id"`
-	Name         string  `json:"name"`
-	Role         string  `json:"role"`
-	Username     string  `json:"username"`
-	Email        string  `json:"email"`
-	Color        string  `json:"color"`
-	AvatarURL    string  `json:"avatarUrl"`
-	Disabled     bool    `json:"disabled"`
-	HasPassword  bool    `json:"hasPassword"`
-	Provider     string  `json:"provider"`
-	LastSignInAt *string `json:"lastSignInAt"`
-	CreatedAt    string  `json:"createdAt"`
+	ID           string             `json:"id"`
+	Name         string             `json:"name"`
+	Role         string             `json:"role"`
+	Username     string             `json:"username"`
+	Email        string             `json:"email"`
+	Color        string             `json:"color"`
+	AvatarURL    string             `json:"avatarUrl"`
+	Disabled     bool               `json:"disabled"`
+	HasPassword  bool               `json:"hasPassword"`
+	Connections  []oauth.Connection `json:"connections"`
+	LastSignInAt *string            `json:"lastSignInAt"`
+	CreatedAt    string             `json:"createdAt"`
 }
 
 // ListUsers has what only an admin may see about an account.
 func (h *FamilyHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
+	connections, err := h.registry.Connections(h.db, "")
+	if err != nil {
+		logs.Errorf("list users: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not load the users")
+		return
+	}
 	rows, err := h.db.QueryContext(r.Context(), `SELECT id, name, role, COALESCE(username, ''), email, color, COALESCE(avatar_url, ''), disabled,
-			COALESCE(password_hash, '') != '', COALESCE(oauth_provider, ''), last_sign_in_at, created_at
+			COALESCE(password_hash, '') != '', last_sign_in_at, created_at
 		FROM family_members WHERE role != 'kiosk' AND family_id = ? ORDER BY sort_order, name`, auth.UserFromContext(r.Context()).FamilyID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not load the users")
@@ -43,11 +49,12 @@ func (h *FamilyHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var u adminUser
 		if err := rows.Scan(&u.ID, &u.Name, &u.Role, &u.Username, &u.Email, &u.Color, &u.AvatarURL, &u.Disabled,
-			&u.HasPassword, &u.Provider, &u.LastSignInAt, &u.CreatedAt); err != nil {
+			&u.HasPassword, &u.LastSignInAt, &u.CreatedAt); err != nil {
 			logs.Errorf("list users: %v", err)
 			writeError(w, http.StatusInternalServerError, "could not load the users")
 			return
 		}
+		u.Connections = append([]oauth.Connection{}, connections[u.ID]...)
 		users = append(users, u)
 	}
 	writeJSON(w, http.StatusOK, users)
@@ -69,6 +76,8 @@ func (h *OAuthAdminHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"callbackUrl": publicOrigin(r) + "/api/auth/oauth/callback",
 		"active":      h.registry.PublicList(),
+		// The one set with OAUTH_* on the server, which has nothing to edit.
+		"fromServer": h.registry.FromServer(),
 		// When off, the sign-in page offers single sign-on first. A password still works.
 		"passwordFirst": h.registry.AllowLocalLogin() || !h.registry.Enabled(),
 	})
@@ -132,13 +141,20 @@ func checkProvider(w http.ResponseWriter, r *http.Request, providerType, address
 	writeJSON(w, http.StatusOK, provider.Check(r.Context(), publicOrigin(r)+"/api/auth/oauth/callback"))
 }
 
-// DisconnectSingleSignOn takes single sign-on off someone else's account and signs them
+// DisconnectSingleSignOn takes one provider off someone else's account and signs them
 // out. Their rights stay the same, and so do the invites and wall screen codes that
 // they made. A wall screen has an account of its own and stays signed in.
 func (h *FamilyHandler) DisconnectSingleSignOn(w http.ResponseWriter, r *http.Request) {
 	id, admin := chi.URLParam(r, "id"), auth.UserFromContext(r.Context())
 	if id == admin.MemberID {
 		writeError(w, http.StatusBadRequest, "disconnect your own in Settings > Account, which asks for your password")
+		return
+	}
+	var req struct {
+		Provider string `json:"provider"`
+	}
+	if readJSON(r, &req) != nil || req.Provider == "" {
+		writeError(w, http.StatusBadRequest, "say which provider to disconnect")
 		return
 	}
 	failed := func(err error) {
@@ -152,9 +168,9 @@ func (h *FamilyHandler) DisconnectSingleSignOn(w http.ResponseWriter, r *http.Re
 	}
 	defer tx.Rollback()
 	var name string
-	var connected, hasPassword bool
-	err = tx.QueryRow(`SELECT name, COALESCE(oauth_provider, '') != '' OR COALESCE(oauth_provider_id, '') != '', COALESCE(password_hash, '') != ''
-		FROM family_members WHERE id = ? AND family_id = ? AND role != 'kiosk'`, id, admin.FamilyID).Scan(&name, &connected, &hasPassword)
+	var hasPassword bool
+	err = tx.QueryRow(`SELECT name, COALESCE(password_hash, '') != ''
+		FROM family_members WHERE id = ? AND family_id = ? AND role != 'kiosk'`, id, admin.FamilyID).Scan(&name, &hasPassword)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		writeError(w, http.StatusNotFound, "family member not found")
@@ -162,15 +178,15 @@ func (h *FamilyHandler) DisconnectSingleSignOn(w http.ResponseWriter, r *http.Re
 	case err != nil:
 		failed(err)
 		return
-	case !connected:
-		writeError(w, http.StatusConflict, "they are not connected to single sign-on")
-		return
 	case !hasPassword:
 		writeError(w, http.StatusConflict, "Set a password first, or they can’t get in.")
 		return
 	}
-	if err := oauth.UnlinkMember(tx, id); err != nil {
+	if connected, err := oauth.Disconnect(tx, id, req.Provider); err != nil {
 		failed(err)
+		return
+	} else if !connected {
+		writeError(w, http.StatusConflict, "they are not connected to it")
 		return
 	}
 	if err := auth.EndConnecting(tx, id); err != nil {

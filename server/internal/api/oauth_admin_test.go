@@ -104,12 +104,15 @@ func TestAnAdminDisconnectsSingleSignOn(t *testing.T) {
 	database, call := household(t)
 	givePassword(t, database, "mom", momsPassword)
 	givePassword(t, database, "sam", "sams-own-1")
-	database.Exec(`UPDATE family_members SET oauth_provider = 'home', oauth_provider_id = 'id-' || id WHERE id IN ('mom', 'dad', 'sam')`)
+	for _, provider := range []string{"home", "work"} {
+		addProvider(t, database, provider, provider+" login", "https://"+provider+".example.com")
+		connectTo(t, database, provider, "https://"+provider+".example.com", "mom", "dad", "sam")
+	}
 	disconnect := func(who, whom string) *httptest.ResponseRecorder {
-		return call(who, "POST", "/api/admin/users/"+whom+"/disconnect", "")
+		return call(who, "POST", "/api/admin/users/"+whom+"/disconnect", `{"provider":"home"}`)
 	}
 	link := func(id string) (link string) {
-		database.QueryRow(`SELECT oauth_provider || ':' || oauth_provider_id FROM family_members WHERE id = ?`, id).Scan(&link)
+		database.QueryRow(`SELECT COALESCE(group_concat(provider_id), '') FROM (SELECT provider_id FROM oauth_connections WHERE member_id = ? AND subject = 'id-' || member_id ORDER BY provider_id)`, id).Scan(&link)
 		return link
 	}
 	sessions := func(id string) (count int) {
@@ -127,11 +130,13 @@ func TestAnAdminDisconnectsSingleSignOn(t *testing.T) {
 	if !strings.Contains(noPassword.Body.String(), "Set a password first, or they can’t get in") {
 		t.Fatalf("says %s", noPassword.Body)
 	}
+	givePassword(t, database, "robin", "robins-1")
 	expect(t, disconnect("mom", "robin"), 409, "not connected")
+	expect(t, call("mom", "POST", "/api/admin/users/sam/disconnect", ""), 400, "which one")
 	expect(t, disconnect("mom", "wall"), 404, "a wall screen")
 	expect(t, disconnect("mom", "nobody"), 404, "nobody")
 	for _, id := range []string{"mom", "dad", "sam"} {
-		if link(id) != "home:id-"+id || sessions(id) != 1 {
+		if link(id) != "home,work" || sessions(id) != 1 {
 			t.Fatalf("%s changed: %s, %d sessions", id, link(id), sessions(id))
 		}
 	}
@@ -142,7 +147,7 @@ func TestAnAdminDisconnectsSingleSignOn(t *testing.T) {
 	if _, err := auth.CreateSession(database, "test-secret", "dad", "user"); err != nil {
 		t.Fatal(err)
 	}
-	if err := oauth.CreateState(database, "begun", "v", "n", "", "home", "dad", "s"); err != nil {
+	if err := oauth.CreateState(database, "begun", "v", "n", "", oauth.Identity{ProviderID: "home"}, "dad", "s"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.Exec(`INSERT INTO invite_links (id, token, family_id, role, created_by, expires_at) VALUES ('i', 'i', 'fam', 'kid', 'dad', '2999-01-01');
@@ -151,7 +156,7 @@ func TestAnAdminDisconnectsSingleSignOn(t *testing.T) {
 	}
 	before, _ := auth.AccessChanges(database, "dad")
 	expect(t, disconnect("mom", "dad"), 200, "disconnect")
-	if link("dad") != ":" || sessions("dad") != 0 {
+	if link("dad") != "work" || sessions("dad") != 0 {
 		t.Fatalf("still %q with %d sessions", link("dad"), sessions("dad"))
 	}
 	expect(t, call("dad", "GET", "/api/family", ""), 401, "his open device")
@@ -167,7 +172,7 @@ func TestAnAdminDisconnectsSingleSignOn(t *testing.T) {
 	if after, _ := auth.AccessChanges(database, "dad"); after == before {
 		t.Fatal("a waiting connection or a known browser still counts")
 	}
-	if sessions("mom") != 1 || sessions("sam") != 1 || sessions("wall") != 1 || link("sam") != "home:id-sam" {
+	if sessions("mom") != 1 || sessions("sam") != 1 || sessions("wall") != 1 || link("sam") != "home,work" {
 		t.Fatal("someone else was touched")
 	}
 	expect(t, call("wall", "GET", "/api/family", ""), 200, "the wall screen stays signed in")
@@ -183,9 +188,10 @@ func TestDisconnectedSingleSignOnConnectsAgainWithThePassword(t *testing.T) {
 	if _, err := database.Exec(`INSERT INTO families (id, name) VALUES ('fam', 'Test');
 		INSERT INTO oauth_providers (id, name, display_name, provider_type, client_id, client_secret, issuer_url) VALUES ('p', 'home', 'Home', 'generic_oidc', 'client', 'secret', '` + service.URL + `');
 		INSERT INTO family_members (id, name, role, color, family_id, username) VALUES ('mom', 'Mom', 'admin', '#fff', 'fam', 'mom');
-		INSERT INTO family_members (id, name, role, color, family_id, username, oauth_provider, oauth_provider_id) VALUES ('dad', 'Dad', 'parent', '#fff', 'fam', 'dad', 'home', 'id-dad')`); err != nil {
+		INSERT INTO family_members (id, name, role, color, family_id, username) VALUES ('dad', 'Dad', 'parent', '#fff', 'fam', 'dad')`); err != nil {
 		t.Fatal(err)
 	}
+	connectTo(t, database, "p", service.URL, "dad")
 	database.Exec(`UPDATE family_members SET password_hash = ? WHERE id = 'dad'`, hash)
 	router, _ := routerFor(database)
 	mom, err := auth.CreateSession(database, "test-secret", "mom", "user")
@@ -195,7 +201,7 @@ func TestDisconnectedSingleSignOnConnectsAgainWithThePassword(t *testing.T) {
 	// The sign-in begins before Dad is disconnected, and ends after.
 	start := send(router, "GET", "/api/auth/oauth/login?provider=home", "", "")
 	away, _ := url.Parse(start.Header().Get("Location"))
-	expect(t, send(router, "POST", "/api/admin/users/dad/disconnect", "", mom), 200, "disconnect")
+	expect(t, send(router, "POST", "/api/admin/users/dad/disconnect", `{"provider":"p"}`, mom), 200, "disconnect")
 	service.person, service.nonce = "dad", away.Query().Get("nonce")
 	back := httptest.NewRequest("GET", "/api/auth/oauth/callback?code=c&state="+away.Query().Get("state"), nil)
 	for _, cookie := range start.Result().Cookies() {
@@ -225,13 +231,15 @@ func TestAProviderGetsItsNameFromTheButton(t *testing.T) {
 	if first.Name != "home-login" || first.ProviderType != "generic_oidc" || first.Scopes != "openid,profile,email" || first.AutoRegister || !first.Enabled {
 		t.Fatalf("made %+v", first)
 	}
-	if second := add("Home login"); second.Name != "home-login-2" {
+	expect(t, call("mom", "POST", "/api/admin/oauth-providers", `{"displayName":" home LOGIN ","clientId":"c","clientSecret":"s","issuerUrl":"https://id.example.com","currentPassword":"`+momsPassword+`"}`), 409, "the same name on the button")
+	if second := add("Home, login"); second.Name != "home-login-2" {
 		t.Fatalf("the second is %q", second.Name)
 	}
 	rec := call("mom", "PUT", "/api/admin/oauth-providers/"+first.ID, `{"displayName":"Work"}`)
 	if expect(t, rec, 200, "rename"); !strings.Contains(rec.Body.String(), `"name":"home-login"`) {
 		t.Fatalf("renamed to %s", rec.Body)
 	}
+	expect(t, call("mom", "PUT", "/api/admin/oauth-providers/"+first.ID, `{"displayName":"Home, login"}`), 409, "a name that another has")
 	expect(t, call("mom", "POST", "/api/admin/oauth-providers", `{"name":"mine","displayName":"Mine","providerType":"authentik","clientId":"c","clientSecret":"s","issuerUrl":"https://id.example.com","currentPassword":"`+momsPassword+`"}`), 201, "with a name and type of its own")
 }
 
@@ -242,9 +250,10 @@ func TestANewAddressDisconnectsEveryone(t *testing.T) {
 	if _, err := database.Exec(`INSERT INTO families (id, name) VALUES ('fam', 'Test');
 		INSERT INTO oauth_providers (id, name, display_name, provider_type, client_id, client_secret, issuer_url, auto_register) VALUES ('p', 'home', 'Home', 'generic_oidc', 'client', 'secret', '` + old.URL + `', 0);
 		INSERT INTO family_members (id, name, role, color, family_id, username) VALUES ('mom', 'Mom', 'admin', '#fff', 'fam', 'mom');
-		INSERT INTO family_members (id, name, role, color, family_id, username, oauth_provider, oauth_provider_id) VALUES ('dad', 'Dad', 'parent', '#fff', 'fam', 'dad', 'home', 'id-dad')`); err != nil {
+		INSERT INTO family_members (id, name, role, color, family_id, username) VALUES ('dad', 'Dad', 'parent', '#fff', 'fam', 'dad')`); err != nil {
 		t.Fatal(err)
 	}
+	connectTo(t, database, "p", old.URL, "dad")
 	givePassword(t, database, "mom", momsPassword)
 	givePassword(t, database, "dad", "dads-own-1")
 	router, _ := routerFor(database)
@@ -271,7 +280,7 @@ func TestANewAddressDisconnectsEveryone(t *testing.T) {
 		return send(router, "PUT", "/api/admin/oauth-providers/p", `{`+body+`,"currentPassword":"`+momsPassword+`"}`, mom)
 	}
 	account := func() string { return send(router, "GET", "/api/account", "", dad).Body.String() }
-	if to := signIn("home", old); to != "signed in" || !strings.Contains(account(), `"provider":"home"`) {
+	if to := signIn("home", old); to != "signed in" || !strings.Contains(account(), `"connections":[{"provider":"p"`) {
 		t.Fatalf("an account from before issuers were stored: %s", to)
 	}
 	refused := change(`"issuerUrl":"` + other.URL + `"`)
@@ -283,14 +292,13 @@ func TestANewAddressDisconnectsEveryone(t *testing.T) {
 	if to := signIn("home", other); !strings.HasSuffix(to, "/auth/oauth/connect") {
 		t.Fatalf("the same person ID at another server: %s", to)
 	}
-	if !strings.Contains(account(), `"provider":""`) {
+	if users := send(router, "GET", "/api/admin/users", "", mom).Body.String(); !strings.Contains(account(), `"connections":[]`) || !strings.Contains(account(), `"notConnected":[{"name":"home"`) || strings.Contains(users, "providerName") {
 		t.Fatalf("Account still says %s", account())
 	}
 
-	// The old server comes back under a generated name: its people are still its people.
-	expect(t, send(router, "DELETE", "/api/admin/oauth-providers/p", "", mom), 200, "remove")
-	expect(t, send(router, "POST", "/api/admin/oauth-providers", `{"displayName":"Work","clientId":"client","clientSecret":"s","issuerUrl":"`+old.URL+`","currentPassword":"`+momsPassword+`"}`, mom), 201, "add it again")
-	if to := signIn("work", old); to != "signed in" || !strings.Contains(account(), `"providerName":"Work"`) {
-		t.Fatalf("after adding it again: %s, %s", to, account())
+	// It goes back to the old address: its people are still its people.
+	expect(t, change(`"issuerUrl":"`+old.URL+`","clientSecret":"secret"`), 200, "back again")
+	if to := signIn("home", old); to != "signed in" {
+		t.Fatalf("after going back: %s", to)
 	}
 }

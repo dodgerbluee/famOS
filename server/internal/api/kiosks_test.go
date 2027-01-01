@@ -10,6 +10,7 @@ import (
 	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"github.com/dodgerbluee/famOS/server/internal/config"
 	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/oauth"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -198,7 +199,7 @@ func TestFamilyCreateAdultRequiresLogin(t *testing.T) {
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id) VALUES (?, 'Alex', 'admin', '#89b4fa', ?)`, memberID, familyID)
 	user := &auth.UserInfo{MemberID: memberID, FamilyID: familyID, Name: "Alex", Role: "admin"}
 
-	fh := &FamilyHandler{db: database, hub: NewHub()}
+	fh := &FamilyHandler{db: database, hub: NewHub(), registry: oauth.NewRegistry(database, nil)}
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

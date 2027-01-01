@@ -1,4 +1,4 @@
-import { api } from '../api/client';
+import { api, type Connection, type OAuthPublicProvider } from '../api/client';
 import { useQuery } from '../lib/query';
 
 export interface Account {
@@ -8,8 +8,9 @@ export interface Account {
   color: string;
   avatarUrl: string;
   hasPassword: boolean;
-  provider: string;
-  providerName: string;
+  connections: Connection[];
+  /** Providers that are on, and that they could connect. */
+  notConnected: OAuthPublicProvider[];
   signedInUntil: string;
   otherDevices: number;
 }
