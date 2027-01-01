@@ -14,10 +14,10 @@ export interface KidCash {
 export function useCash() {
   const { user, hasPermission } = useAuth();
   const canSeeRewards = hasPermission('rewards.view');
-  const accounts = useQuery<AccountWithMember[]>('/api/sanders-cash/accounts', () => api.get('/api/sanders-cash/accounts'));
+  const accounts = useQuery<AccountWithMember[]>('/api/cash/accounts', () => api.get('/api/cash/accounts'));
   const { data: members = [] } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'));
-  const { data: goals = [] } = useQuery<CashGoal[]>('/api/sanders-cash/goals', () => api.get('/api/sanders-cash/goals'));
-  const { data: insights = [] } = useQuery<CashInsight[]>('/api/sanders-cash/insights', () => api.get('/api/sanders-cash/insights'));
+  const { data: goals = [] } = useQuery<CashGoal[]>('/api/cash/goals', () => api.get('/api/cash/goals'));
+  const { data: insights = [] } = useQuery<CashInsight[]>('/api/cash/insights', () => api.get('/api/cash/insights'));
   const pendingPath = '/api/rewards/redemptions?status=pending';
   const { data: requests = [] } = useQuery<Redemption[]>(canSeeRewards ? pendingPath : null, () => api.get(pendingPath));
   const kids: KidCash[] = (accounts.data ?? []).map((account) => ({
@@ -33,7 +33,7 @@ export function useCash() {
 }
 
 export function refreshCash() {
-  invalidateQueriesWithPrefix('/api/sanders-cash');
+  invalidateQueriesWithPrefix('/api/cash');
   invalidateQueriesWithPrefix('/api/rewards');
   invalidateQueriesWithPrefix('/api/dashboard');
 }

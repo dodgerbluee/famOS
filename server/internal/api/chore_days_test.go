@@ -70,7 +70,7 @@ func TestChoreDaysHistoryAndSpentRewards(t *testing.T) {
 
 	var account string
 	database.QueryRow(`SELECT id FROM sanders_cash_accounts WHERE member_id = ?`, kid.ID).Scan(&account)
-	as("POST", "/api/sanders-cash/transactions", fmt.Sprintf(`{"accountId":%q,"amount":-30,"type":"spend","reason":"Gum"}`, account), 201, "spend")
+	as("POST", "/api/cash/transactions", fmt.Sprintf(`{"accountId":%q,"amount":-30,"type":"spend","reason":"Gum"}`, account), 201, "spend")
 	if body := as("POST", bed+"/uncomplete", `{}`, 409, "uncheck a spent chore").Body.String(); !strings.Contains(body, "already spent") {
 		t.Fatal(body)
 	}

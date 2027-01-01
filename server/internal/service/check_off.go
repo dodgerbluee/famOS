@@ -18,11 +18,11 @@ type CheckOffService struct {
 	tasks    *VikunjaService
 	chores   *ChoreTemplateService
 	activity *ActivityService
-	cash     *SandersCashService
+	cash     *CashService
 	loc      *time.Location
 }
 
-func NewCheckOffService(database *db.DB, tasks *VikunjaService, chores *ChoreTemplateService, activity *ActivityService, cash *SandersCashService, loc *time.Location) *CheckOffService {
+func NewCheckOffService(database *db.DB, tasks *VikunjaService, chores *ChoreTemplateService, activity *ActivityService, cash *CashService, loc *time.Location) *CheckOffService {
 	return &CheckOffService{db: database, tasks: tasks, chores: chores, activity: activity, cash: cash, loc: loc}
 }
 

@@ -224,3 +224,9 @@ func TestWebSocketRequiresSameOriginAndStopsAfterSessionRevoked(t *testing.T) {
 		}
 	}
 }
+
+func TestTheOldCashAddressStillWorks(t *testing.T) {
+	_, call := household(t)
+	expect(t, call("dad", "GET", "/api/sanders-cash/accounts", ""), 200, "a page from before the update")
+	expect(t, call("", "GET", "/api/sanders-cash/accounts", ""), 401, "the same without a session")
+}

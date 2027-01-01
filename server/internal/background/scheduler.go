@@ -20,7 +20,7 @@ type BroadcastFunc func(msgType string, payload any)
 type Scheduler struct {
 	calendar    *service.CalendarService
 	weather     *service.WeatherService
-	cash        *service.SandersCashService
+	cash        *service.CashService
 	engine      *ai.Engine
 	batch       *service.BatchService
 	chorePoller *service.ChorePollerService
@@ -34,7 +34,7 @@ type Scheduler struct {
 func NewScheduler(
 	calendar *service.CalendarService,
 	weather *service.WeatherService,
-	cash *service.SandersCashService,
+	cash *service.CashService,
 	engine *ai.Engine,
 	batch *service.BatchService,
 	chorePoller *service.ChorePollerService,
@@ -189,7 +189,7 @@ func (s *Scheduler) pollChores(ctx context.Context) {
 		return
 	}
 	if accounts, err := s.cash.ListAccounts(); err == nil {
-		s.broadcast("sanders_cash_accounts", accounts)
+		s.broadcast("cash_accounts", accounts)
 	}
 }
 

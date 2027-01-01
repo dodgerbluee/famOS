@@ -18,8 +18,8 @@ func TestImpossibleInputIsRefused(t *testing.T) {
 	cash := func(rest string) string { return `{"accountId":"acc-sam","type":"earn","reason":"x",` + rest + `}` }
 	chore := func(rest string) string { return `{"title":"Bed","assignedMembers":["sam"],` + rest + `}` }
 	for _, test := range []struct{ method, path, body string }{
-		{"POST", "/api/sanders-cash/transactions", cash(`"amount":9000000000000000000`)},
-		{"POST", "/api/sanders-cash/transactions", cash(`"amount":100,"date":"` + tomorrow + `"`)},
+		{"POST", "/api/cash/transactions", cash(`"amount":9000000000000000000`)},
+		{"POST", "/api/cash/transactions", cash(`"amount":100,"date":"` + tomorrow + `"`)},
 		{"POST", "/api/tasks", `{"title":"   "}`},
 		{"POST", "/api/tasks", `{"title":"` + strings.Repeat("a", 251) + `"}`},
 		{"POST", "/api/tasks", `{"title":"Milk","dueDate":"31/02/2027"}`},

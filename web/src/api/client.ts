@@ -171,7 +171,7 @@ export interface Kiosk {
   expiresAt?: string;
 }
 
-export interface SandersCashAccount {
+export interface CashAccount {
   id: string;
   memberId: string;
   balance: number;
@@ -378,7 +378,7 @@ export interface DailyBriefing {
   highlights: string[];
   weatherSummary: string;
   calendarSummary: string;
-  sandersCashSummary: string;
+  cashSummary: string;
 }
 
 export interface Camera {

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func balanceOf(t *testing.T, cash *SandersCashService, memberID string) int {
+func balanceOf(t *testing.T, cash *CashService, memberID string) int {
 	t.Helper()
 	account, err := cash.GetAccount(memberID)
 	if err != nil {
@@ -24,7 +24,7 @@ func balanceOf(t *testing.T, cash *SandersCashService, memberID string) int {
 
 func TestRecurringChorePaysEachDayOnceAndUndoTakesItBack(t *testing.T) {
 	_, _, database := setupPollerTest(t)
-	cash, ctx := NewSandersCashService(database), context.Background()
+	cash, ctx := NewCashService(database), context.Background()
 	ref := ChoreCompletionRef{MemberID: "kid1", TaskID: 10, Title: "Make your bed", Labels: []string{"template:tmpl1"}, DateKey: "2026-12-28", Recurring: true}
 	pay := func(want int) {
 		t.Helper()
@@ -57,7 +57,7 @@ func TestRecurringChorePaysEachDayOnceAndUndoTakesItBack(t *testing.T) {
 
 func TestOneTimeChorePaidInAppIsNotPaidAgainByPoller(t *testing.T) {
 	poller, mock, database := setupPollerTest(t)
-	cash, ctx := NewSandersCashService(database), context.Background()
+	cash, ctx := NewCashService(database), context.Background()
 	ref := ChoreCompletionRef{MemberID: "kid1", TaskID: 10, Title: "Make your bed", Labels: []string{"template:tmpl1"}, DateKey: "2026-12-28"}
 	if payout, err := cash.PayChore(ctx, ref); err != nil || payout == nil || payout.Balance != 5 {
 		t.Fatalf("payout = %+v, %v", payout, err)
@@ -76,7 +76,7 @@ func TestOneTimeChorePaidInAppIsNotPaidAgainByPoller(t *testing.T) {
 
 func TestChoresPaidBeforeTheLedgerAreLeftAlone(t *testing.T) {
 	_, _, database := setupPollerTest(t)
-	cash, ctx := NewSandersCashService(database), context.Background()
+	cash, ctx := NewCashService(database), context.Background()
 	database.Exec(`INSERT INTO chore_completion_log (id, vikunja_task_id, template_id, member_id) VALUES ('old', 10, 'tmpl1', 'kid1')`)
 	ref := ChoreCompletionRef{MemberID: "kid1", TaskID: 10, Labels: []string{"template:tmpl1"}, DateKey: "2026-12-28"}
 	if reversed, err := cash.ReverseChorePayout(ctx, ref); err != nil || reversed != 0 {
@@ -89,7 +89,7 @@ func TestChoresPaidBeforeTheLedgerAreLeftAlone(t *testing.T) {
 
 func TestRedemptionsMoveMoneyOnceAndCannotOverspend(t *testing.T) {
 	_, _, database := setupPollerTest(t)
-	cash, rewards := NewSandersCashService(database), NewRewardsService(database)
+	cash, rewards := NewCashService(database), NewRewardsService(database)
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id) VALUES ('mom', 'Mom', 'parent', '#fff', 'fam1')`)
 	if _, err := cash.CreateTransaction("acc1", 1000, "earn", "Birthday", "mom", "", time.Time{}); err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestRedemptionsMoveMoneyOnceAndCannotOverspend(t *testing.T) {
 
 func TestInsightsCountWeeksAndStreaks(t *testing.T) {
 	_, _, database := setupPollerTest(t)
-	cash := NewSandersCashService(database)
+	cash := NewCashService(database)
 	now := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
 	for date, amount := range map[string]int{"2026-12-29": 100, "2026-12-23": 50, "2026-12-22": 7} {
 		day, _ := time.Parse(time.DateOnly, date)

@@ -36,8 +36,8 @@ function SmartRoute() {
 }
 
 const Cameras = lazyPage(() => import('./pages/Cameras').then((m) => ({ default: m.Cameras })));
-const SandersCash = lazyPage(() => import('./pages/SandersCash').then((m) => ({ default: m.SandersCash })));
-const SandersCashKid = lazyPage(() => import('./pages/SandersCashKid').then((m) => ({ default: m.SandersCashKid })));
+const Cash = lazyPage(() => import('./pages/Cash').then((m) => ({ default: m.Cash })));
+const CashKid = lazyPage(() => import('./pages/CashKid').then((m) => ({ default: m.CashKid })));
 const RewardStore = lazyPage(() => import('./pages/RewardStore').then((m) => ({ default: m.RewardStore })));
 const Integrations = lazyPage(() => import('./pages/Integrations').then((m) => ({ default: m.Integrations })));
 const Settings = lazyPage(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
@@ -91,10 +91,10 @@ function QuerySync() {
 
   useWebSocket(
     useCallback((msg: { type: string; payload: unknown }) => {
-      if (msg.type === 'sanders_cash_accounts') {
-        setQueryData('/api/sanders-cash/accounts', msg.payload as AccountWithMember[]);
+      if (msg.type === 'cash_accounts') {
+        setQueryData('/api/cash/accounts', msg.payload as AccountWithMember[]);
         // An older answer that is still on its way would put the old balance back.
-        invalidateQueriesWithPrefix('/api/sanders-cash/accounts');
+        invalidateQueriesWithPrefix('/api/cash/accounts');
         invalidateQueriesWithPrefix('/api/dashboard');
       }
       if (msg.type === 'calendar_synced') {
@@ -112,11 +112,11 @@ function QuerySync() {
         invalidateQueriesWithPrefix('/api/activity');
       }
       if (msg.type === 'chore_templates_updated') invalidateQueriesWithPrefix('/api/activity');
-      if (msg.type === 'sanders_cash_accounts' || msg.type === 'sanders_cash_transaction') {
-        invalidateQueriesWithPrefix('/api/sanders-cash/insights');
-        invalidateQueriesWithPrefix('/api/sanders-cash/transactions');
+      if (msg.type === 'cash_accounts' || msg.type === 'cash_transaction') {
+        invalidateQueriesWithPrefix('/api/cash/insights');
+        invalidateQueriesWithPrefix('/api/cash/transactions');
       }
-      if (msg.type === 'cash_goals_updated') invalidateQueriesWithPrefix('/api/sanders-cash/goals');
+      if (msg.type === 'cash_goals_updated') invalidateQueriesWithPrefix('/api/cash/goals');
       if (msg.type === 'rewards_updated' || msg.type === 'redemptions_updated') invalidateQueriesWithPrefix('/api/rewards');
       if (msg.type === 'participation_updated' || msg.type === 'family_updated') refreshParticipation();
       if (msg.type === 'family_updated') {
@@ -222,6 +222,12 @@ function OldJobsPage() {
   return <Navigate to={user?.role === 'admin' ? '/admin/jobs' : '/integrations/ai'} replace />;
 }
 
+/** For bookmarks and home screen icons from before the page was renamed. */
+function OldCashPage() {
+  const { pathname, search } = useLocation();
+  return <Navigate to={pathname.replace('/sanders-cash', '/cash') + search} replace />;
+}
+
 function Pages() {
   return (
       <AuthProvider>
@@ -243,9 +249,10 @@ function Pages() {
                 <Route path="/calendar" element={null} />
                 <Route path="/smart" element={<SmartRoute />} />
                 <Route path="/cameras" element={<Allowed to="cameras.view"><Cameras /></Allowed>} />
-                <Route path="/sanders-cash" element={<Allowed to="sanders_cash.view"><SandersCash /></Allowed>} />
-                <Route path="/sanders-cash/store" element={<Allowed to="rewards.view"><RewardStore /></Allowed>} />
-                <Route path="/sanders-cash/:memberId" element={<Allowed to="sanders_cash.view"><SandersCashKid /></Allowed>} />
+                <Route path="/cash" element={<Allowed to="sanders_cash.view"><Cash /></Allowed>} />
+                <Route path="/cash/store" element={<Allowed to="rewards.view"><RewardStore /></Allowed>} />
+                <Route path="/cash/:memberId" element={<Allowed to="sanders_cash.view"><CashKid /></Allowed>} />
+                <Route path="/sanders-cash/*" element={<OldCashPage />} />
                 <Route path="/weather" element={<Allowed to="dashboard.view"><Weather /></Allowed>} />
                 <Route path="/homelab" element={<Allowed to="dashboard.view"><Homelab /></Allowed>} />
                 <Route path="/chores" element={<Allowed to="chores.view"><Chores /></Allowed>} />

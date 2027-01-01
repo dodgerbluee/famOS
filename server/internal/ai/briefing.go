@@ -7,7 +7,7 @@ import (
 
 type briefingEnvelope struct {
 	DailyBriefing
-	SandersCashNote string `json:"sandersCashNote"`
+	OldCashNote string `json:"sandersCashNote"`
 }
 
 // parseDailyBriefing recovers complete fields from a response even when the
@@ -17,7 +17,7 @@ func parseDailyBriefing(text string) (DailyBriefing, bool) {
 	jsonText := extractJSON(text)
 	var envelope briefingEnvelope
 	if err := json.Unmarshal([]byte(jsonText), &envelope); err == nil {
-		envelope.SandersCashSummary = firstNonEmptyBriefing(envelope.SandersCashSummary, envelope.SandersCashNote)
+		envelope.CashSummary = firstNonEmptyBriefing(envelope.CashSummary, envelope.OldCashNote)
 		return envelope.DailyBriefing, true
 	}
 
@@ -27,9 +27,9 @@ func parseDailyBriefing(text string) (DailyBriefing, bool) {
 	decodeBriefingField(fields, "highlights", &envelope.Highlights)
 	decodeBriefingField(fields, "weatherSummary", &envelope.WeatherSummary)
 	decodeBriefingField(fields, "calendarSummary", &envelope.CalendarSummary)
-	decodeBriefingField(fields, "sandersCashSummary", &envelope.SandersCashSummary)
-	decodeBriefingField(fields, "sandersCashNote", &envelope.SandersCashNote)
-	envelope.SandersCashSummary = firstNonEmptyBriefing(envelope.SandersCashSummary, envelope.SandersCashNote)
+	decodeBriefingField(fields, "cashSummary", &envelope.CashSummary)
+	decodeBriefingField(fields, "sandersCashNote", &envelope.OldCashNote)
+	envelope.CashSummary = firstNonEmptyBriefing(envelope.CashSummary, envelope.OldCashNote)
 	return envelope.DailyBriefing, false
 }
 

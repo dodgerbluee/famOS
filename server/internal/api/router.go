@@ -24,7 +24,7 @@ import (
 
 type Services struct {
 	Calendar       *service.CalendarService
-	Cash           *service.SandersCashService
+	Cash           *service.CashService
 	Rewards        *service.RewardsService
 	Weather        *service.WeatherService
 	AI             *ai.Engine
@@ -44,7 +44,7 @@ func NewServices(database *db.DB, cfg *config.Config) *Services {
 	if err != nil {
 		loc = time.UTC
 	}
-	cash := service.NewSandersCashService(database)
+	cash := service.NewCashService(database)
 	vikunjaSvc := service.NewVikunjaService(database, loc)
 	return &Services{
 		Calendar:       service.NewCalendarService(database, loc),
@@ -58,6 +58,16 @@ func NewServices(database *db.DB, cfg *config.Config) *Services {
 		ChoreTemplates: service.NewChoreTemplateService(database, vikunjaSvc, loc),
 		Activity:       service.NewActivityService(database, vikunjaSvc, loc),
 	}
+}
+
+// oldCashAddress keeps pages working that were open during the update that renamed it.
+func oldCashAddress(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/api/sanders-cash/"); ok {
+			r.URL.Path, r.URL.RawPath = "/api/cash/"+rest, ""
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // contentSecurityPolicy lets pages run only this app's own code. Pictures may
@@ -94,6 +104,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	})
 
 	r.Use(refuseOtherSites(cfg.FrontendURL))
+	r.Use(oldCashAddress)
 
 	// Handlers
 	loc, err := time.LoadLocation(cfg.Timezone)
@@ -105,7 +116,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		logins: familyHandler.logins, applyTimezone: svc.ApplyTimezone}
 	inviteHandler := NewInviteHandler(database, cfg, svc.Vikunja, familyHandler.logins)
 	kioskHandler := NewKioskHandler(database, cfg)
-	cashHandler := NewSandersCashHandler(svc.Cash, hub, loc)
+	cashHandler := NewCashHandler(svc.Cash, hub, loc)
 	rewardsHandler := NewRewardsHandler(svc.Rewards, svc.Cash, hub)
 	calendarHandler := NewCalendarHandler(svc.Calendar, hub, loc)
 	weatherHandler := NewWeatherHandler(svc.Weather)
@@ -214,14 +225,14 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.Get("/api/family", familyHandler.List)
 		r.Get("/api/family/{id}", familyHandler.Get)
 
-		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/sanders-cash/accounts", cashHandler.ListAccounts)
-		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/sanders-cash/accounts/{memberId}", cashHandler.GetAccount)
-		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/sanders-cash/transactions/{accountId}", cashHandler.GetTransactions)
+		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/cash/accounts", cashHandler.ListAccounts)
+		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/cash/accounts/{memberId}", cashHandler.GetAccount)
+		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/cash/transactions/{accountId}", cashHandler.GetTransactions)
 
-		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/sanders-cash/goals", cashHandler.ListGoals)
-		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/sanders-cash/insights", cashHandler.Insights)
-		r.With(auth.RequirePermission("sanders_cash.view")).Post("/api/sanders-cash/goals", cashHandler.CreateGoal)
-		r.With(auth.RequirePermission("sanders_cash.view")).Delete("/api/sanders-cash/goals/{id}", cashHandler.DeleteGoal)
+		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/cash/goals", cashHandler.ListGoals)
+		r.With(auth.RequirePermission("sanders_cash.view")).Get("/api/cash/insights", cashHandler.Insights)
+		r.With(auth.RequirePermission("sanders_cash.view")).Post("/api/cash/goals", cashHandler.CreateGoal)
+		r.With(auth.RequirePermission("sanders_cash.view")).Delete("/api/cash/goals/{id}", cashHandler.DeleteGoal)
 
 		r.With(auth.RequirePermission("rewards.view")).Get("/api/rewards", rewardsHandler.ListRewards)
 		r.With(auth.RequirePermission("rewards.view")).Get("/api/rewards/redemptions", rewardsHandler.ListRedemptions)
@@ -311,11 +322,11 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequirePermission("family.manage")).Put("/api/family/{id}/permissions", familyHandler.SetPermission)
 		r.With(auth.RequirePermission("family.manage")).Delete("/api/family/{id}", familyHandler.Delete)
 
-		// Sanders Cash writes
-		r.With(auth.RequirePermission("sanders_cash.award")).Post("/api/sanders-cash/transactions", cashHandler.CreateTransaction)
-		r.With(auth.RequirePermission("sanders_cash.award")).Put("/api/sanders-cash/transactions/{id}", cashHandler.UpdateTransaction)
-		r.With(auth.RequirePermission("sanders_cash.award")).Delete("/api/sanders-cash/transactions/{id}", cashHandler.DeleteTransaction)
-		r.With(auth.RequirePermission("sanders_cash.award")).Post("/api/sanders-cash/quick-award/{memberId}", cashHandler.QuickAward)
+		// Cash writes
+		r.With(auth.RequirePermission("sanders_cash.award")).Post("/api/cash/transactions", cashHandler.CreateTransaction)
+		r.With(auth.RequirePermission("sanders_cash.award")).Put("/api/cash/transactions/{id}", cashHandler.UpdateTransaction)
+		r.With(auth.RequirePermission("sanders_cash.award")).Delete("/api/cash/transactions/{id}", cashHandler.DeleteTransaction)
+		r.With(auth.RequirePermission("sanders_cash.award")).Post("/api/cash/quick-award/{memberId}", cashHandler.QuickAward)
 
 		// Rewards writes
 		r.With(auth.RequirePermission("rewards.manage")).Post("/api/rewards", rewardsHandler.CreateReward)

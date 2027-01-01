@@ -236,7 +236,7 @@ export const MEDIUM_CARD_LAYOUT = {
   briefing:         { colSpan: 12, minHeight: 132 },
   'day-calendar':   { colSpan: 6,  minHeight: 360 },
   chores:           { colSpan: 6,  minHeight: 360 },
-  'sanders-cash':   { colSpan: 6,  minHeight: 280 },
+  'cash':   { colSpan: 6,  minHeight: 280 },
   weather:          { colSpan: 6,  minHeight: 280 },
   'week-calendar':  { colSpan: 12, minHeight: 420 },
   'month-calendar': { colSpan: 12, minHeight: 420 },
@@ -309,7 +309,7 @@ Compact order remains the existing `MOBILE_CARD_ORDER`, filtered to saved cards.
 - Tasks uses one column below 1100px. At 1100px and above, pending and completed sections sit in a `minmax(0, 1.4fr) minmax(280px, 0.6fr)` grid.
 - Forms remain full-width below 768px and are limited to a readable 720px width on larger screens.
 
-### Sanders Cash and Reward Store
+### Cash and Reward Store
 
 - Account/reward cards use auto-fit grids with a 240px minimum, maximum four columns at normal desktop scale, and maximum five columns at 1920px and above.
 - Detail/history text columns should not stretch beyond 900px; use remaining width for summary/actions rather than wider lines.
@@ -349,7 +349,7 @@ Complete and verify each phase before starting the next.
 3. **Responsive measurement** — add `useLayoutTier.ts`; do not reuse the binary `useIsMobile` hook for new work.
 4. **Dashboard branches** — compact, medium preset, wide persisted editor.
 5. **Full-canvas routes** — Calendar and Weather; remove negative margins.
-6. **Content routes** — Cameras, Chores, Tasks, Sanders Cash, Reward Store, Settings.
+6. **Content routes** — Cameras, Chores, Tasks, Cash, Reward Store, Settings.
 7. **Dialogs/auth polish** — semantic tokens, safe areas, focus behavior.
 8. **Regression and viewport verification**.
 

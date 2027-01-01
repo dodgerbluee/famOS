@@ -14,10 +14,10 @@ type CompletedTaskFetcher interface {
 type ChorePollerService struct {
 	db      *db.DB
 	fetcher CompletedTaskFetcher
-	cash    *SandersCashService
+	cash    *CashService
 }
 
-func NewChorePollerService(database *db.DB, fetcher CompletedTaskFetcher, cash *SandersCashService) *ChorePollerService {
+func NewChorePollerService(database *db.DB, fetcher CompletedTaskFetcher, cash *CashService) *ChorePollerService {
 	return &ChorePollerService{db: database, fetcher: fetcher, cash: cash}
 }
 

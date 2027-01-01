@@ -1,18 +1,18 @@
 import type { CSSProperties } from 'react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AwardModal } from '../components/sanders-cash/AwardModal';
-import { EarningsBars } from '../components/sanders-cash/EarningsBars';
-import { GoalDialog, GoalProgress } from '../components/sanders-cash/Goals';
-import { RewardRequests } from '../components/sanders-cash/RewardRequests';
-import { refreshCash, useCanActFor, useCash, type KidCash } from '../components/sanders-cash/useCash';
+import { AwardModal } from '../components/cash/AwardModal';
+import { EarningsBars } from '../components/cash/EarningsBars';
+import { GoalDialog, GoalProgress } from '../components/cash/Goals';
+import { RewardRequests } from '../components/cash/RewardRequests';
+import { refreshCash, useCanActFor, useCash, type KidCash } from '../components/cash/useCash';
 import { Avatar } from '../components/ui/Avatar';
 import { EmptyState, LoadError, LoadingRows } from '../components/ui/States';
 import { useAuth } from '../contexts/AuthContext';
 import { useCurrencyName } from '../hooks/useCurrencyName';
 import { formatMoney } from '../lib/money';
 
-export function SandersCash() {
+export function Cash() {
   const { hasPermission } = useAuth();
   const currencyName = useCurrencyName();
   const canActFor = useCanActFor();
@@ -29,7 +29,7 @@ export function SandersCash() {
       <header className="horizon-page-header flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">{currencyName}</h1>
         <div className="flex gap-2">
-          {hasPermission('rewards.view') && <Link to="/sanders-cash/store" className="hz-button">🎁 Reward store</Link>}
+          {hasPermission('rewards.view') && <Link to="/cash/store" className="hz-button">🎁 Reward store</Link>}
           {canAward && kids.length > 0 && <button type="button" className="hz-button hz-button--primary" onClick={() => setAwarding(kids)}>+ Give cash</button>}
         </div>
       </header>
@@ -50,7 +50,7 @@ export function SandersCash() {
           const topEarner = kids.length > 1 && oneBest && insight?.earnedThisWeek === best;
           return (
             <section key={account.memberId} className="hz-board" aria-label={account.memberName} style={{ '--person': account.memberColor } as CSSProperties}>
-              <Link to={`/sanders-cash/${account.memberId}`} className="hz-cash-head">
+              <Link to={`/cash/${account.memberId}`} className="hz-cash-head">
                 <Avatar name={account.memberName} color={account.memberColor} photo={member?.avatarUrl} size={64} />
                 <span className="min-w-0 flex-1"><b>{account.memberName}</b><strong>{formatMoney(account.balance)}</strong></span>
                 <span aria-hidden="true" className="text-2xl text-ink-faint">›</span>

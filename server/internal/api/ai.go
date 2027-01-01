@@ -15,11 +15,11 @@ type AIHandler struct {
 	engine   *ai.Engine
 	weather  *service.WeatherService
 	cal      *service.CalendarService
-	cash     *service.SandersCashService
+	cash     *service.CashService
 	location *time.Location
 }
 
-func NewAIHandler(engine *ai.Engine, weather *service.WeatherService, cal *service.CalendarService, cash *service.SandersCashService, location *time.Location) *AIHandler {
+func NewAIHandler(engine *ai.Engine, weather *service.WeatherService, cal *service.CalendarService, cash *service.CashService, location *time.Location) *AIHandler {
 	if location == nil {
 		location = time.UTC
 	}

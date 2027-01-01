@@ -24,7 +24,7 @@ export function GoalDialog({ memberId, name: kidName, onClose }: { memberId: str
   const [target, setTarget] = useState('');
   const [emoji, setEmoji] = useState(IDEAS[0]);
   const save = async () => {
-    await api.post('/api/sanders-cash/goals', { memberId, name: name.trim(), emoji, target: parseMoney(target) });
+    await api.post('/api/cash/goals', { memberId, name: name.trim(), emoji, target: parseMoney(target) });
     refreshCash();
   };
   return (

@@ -42,7 +42,7 @@ func TestSchedulerDoesItsFirstRoundAndStops(t *testing.T) {
 	}
 	cfg := &config.Config{Timezone: "UTC", OllamaURL: "http://127.0.0.1:1"}
 	batch := service.NewBatchService(database)
-	scheduler := NewScheduler(service.NewCalendarService(database, time.UTC), service.NewWeatherService(database, 0, 0, "UTC"), service.NewSandersCashService(database),
+	scheduler := NewScheduler(service.NewCalendarService(database, time.UTC), service.NewWeatherService(database, 0, 0, "UTC"), service.NewCashService(database),
 		ai.NewEngine(cfg, database), batch, nil, nil, nil, database, func(kind string, _ any) {
 			mu.Lock()
 			sent = append(sent, kind)

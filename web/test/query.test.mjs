@@ -15,12 +15,12 @@ test('an early change edits what is cached and never invents data', () => {
 
 test('invalidating keeps data on screen while discarding removes it', () => {
   clearQueryCache();
-  setQueryData('/api/sanders-cash/accounts', ['a']);
+  setQueryData('/api/cash/accounts', ['a']);
   setQueryData('/api/tasks', ['t']);
-  invalidateQueriesWithPrefix('/api/sanders-cash');
-  assert.deepEqual(getQueryData('/api/sanders-cash/accounts'), ['a']);
-  discardQueries((key) => key.startsWith('/api/sanders-cash'));
-  assert.equal(getQueryData('/api/sanders-cash/accounts'), undefined);
+  invalidateQueriesWithPrefix('/api/cash');
+  assert.deepEqual(getQueryData('/api/cash/accounts'), ['a']);
+  discardQueries((key) => key.startsWith('/api/cash'));
+  assert.equal(getQueryData('/api/cash/accounts'), undefined);
   assert.deepEqual(getQueryData('/api/tasks'), ['t']);
 });
 

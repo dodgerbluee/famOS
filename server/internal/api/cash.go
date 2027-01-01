@@ -11,14 +11,14 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-type SandersCashHandler struct {
-	svc *service.SandersCashService
+type CashHandler struct {
+	svc *service.CashService
 	hub *Hub
 	loc *time.Location
 }
 
 // broadcastCashAccounts pushes fresh balances to every open screen.
-func broadcastCashAccounts(hub *Hub, cash *service.SandersCashService) {
+func broadcastCashAccounts(hub *Hub, cash *service.CashService) {
 	accounts, err := cash.ListAccounts()
 	if err != nil {
 		return
@@ -26,14 +26,14 @@ func broadcastCashAccounts(hub *Hub, cash *service.SandersCashService) {
 	if accounts == nil {
 		accounts = []service.AccountWithMember{}
 	}
-	hub.Broadcast("sanders_cash_accounts", accounts)
+	hub.Broadcast("cash_accounts", accounts)
 }
 
-func NewSandersCashHandler(svc *service.SandersCashService, hub *Hub, loc *time.Location) *SandersCashHandler {
-	return &SandersCashHandler{svc: svc, hub: hub, loc: loc}
+func NewCashHandler(svc *service.CashService, hub *Hub, loc *time.Location) *CashHandler {
+	return &CashHandler{svc: svc, hub: hub, loc: loc}
 }
 
-func (h *SandersCashHandler) ListAccounts(w http.ResponseWriter, r *http.Request) {
+func (h *CashHandler) ListAccounts(w http.ResponseWriter, r *http.Request) {
 	accounts, err := h.svc.ListAccounts()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list accounts")
@@ -45,7 +45,7 @@ func (h *SandersCashHandler) ListAccounts(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, accounts)
 }
 
-func (h *SandersCashHandler) GetAccount(w http.ResponseWriter, r *http.Request) {
+func (h *CashHandler) GetAccount(w http.ResponseWriter, r *http.Request) {
 	memberID := chi.URLParam(r, "memberId")
 	account, err := h.svc.GetAccount(memberID)
 	if err != nil {
@@ -55,7 +55,7 @@ func (h *SandersCashHandler) GetAccount(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, account)
 }
 
-func (h *SandersCashHandler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
+func (h *CashHandler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		AccountID string   `json:"accountId"`
 		Amount    int      `json:"amount"`
@@ -118,14 +118,14 @@ func (h *SandersCashHandler) CreateTransaction(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	h.hub.Broadcast("sanders_cash_transaction", txn)
+	h.hub.Broadcast("cash_transaction", txn)
 
 	h.broadcastAccounts()
 
 	writeJSON(w, http.StatusCreated, txn)
 }
 
-func (h *SandersCashHandler) DeleteTransaction(w http.ResponseWriter, r *http.Request) {
+func (h *CashHandler) DeleteTransaction(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := h.svc.DeleteTransaction(id); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -137,7 +137,7 @@ func (h *SandersCashHandler) DeleteTransaction(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
-func (h *SandersCashHandler) UpdateTransaction(w http.ResponseWriter, r *http.Request) {
+func (h *CashHandler) UpdateTransaction(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var req struct {
 		Amount    *int      `json:"amount"`
@@ -203,13 +203,13 @@ func (h *SandersCashHandler) UpdateTransaction(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	h.hub.Broadcast("sanders_cash_transaction", txn)
+	h.hub.Broadcast("cash_transaction", txn)
 	h.broadcastAccounts()
 
 	writeJSON(w, http.StatusOK, txn)
 }
 
-func (h *SandersCashHandler) GetTransactions(w http.ResponseWriter, r *http.Request) {
+func (h *CashHandler) GetTransactions(w http.ResponseWriter, r *http.Request) {
 	accountID := chi.URLParam(r, "accountId")
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 {
@@ -228,7 +228,7 @@ func (h *SandersCashHandler) GetTransactions(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, txns)
 }
 
-func (h *SandersCashHandler) QuickAward(w http.ResponseWriter, r *http.Request) {
+func (h *CashHandler) QuickAward(w http.ResponseWriter, r *http.Request) {
 	memberID := chi.URLParam(r, "memberId")
 
 	var req struct {
@@ -265,7 +265,7 @@ func (h *SandersCashHandler) QuickAward(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	h.hub.Broadcast("sanders_cash_transaction", txn)
+	h.hub.Broadcast("cash_transaction", txn)
 
 	h.broadcastAccounts()
 

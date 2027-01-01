@@ -17,7 +17,7 @@ import (
 
 type DashboardHandler struct {
 	db       *db.DB
-	cash     *service.SandersCashService
+	cash     *service.CashService
 	cal      *service.CalendarService
 	chores   *service.ChoreTemplateService
 	weather  *service.WeatherService

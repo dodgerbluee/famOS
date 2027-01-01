@@ -98,7 +98,7 @@ export function Home() {
     return events ? undefined : error ? 'failed' : 'loading';
   };
   // QuerySync keeps these current from live messages; the dashboard refills them.
-  const { data: accounts = EMPTY_ACCOUNTS } = useQuery<AccountWithMember[]>(hasPermission('sanders_cash.view') ? '/api/sanders-cash/accounts' : null, () => api.get('/api/sanders-cash/accounts'), { staleTime: 60_000 });
+  const { data: accounts = EMPTY_ACCOUNTS } = useQuery<AccountWithMember[]>(hasPermission('sanders_cash.view') ? '/api/cash/accounts' : null, () => api.get('/api/cash/accounts'), { staleTime: 60_000 });
   const dayEvents = useMemo(
     () => daySource.filter((event) => eventSpansDate(event, getDateKey(viewDay, timezone), timezone)),
     [daySource, viewDay, timezone],
@@ -160,8 +160,8 @@ export function Home() {
           <p className="dashboard-eyebrow">Money and milestones</p>
           <div className="fixed-horizon-money-grid">
             <div>
-              <div className="fixed-horizon-heading"><h2>{currencyName}</h2><button onClick={() => navigate('/sanders-cash')}>View all</button></div>
-              <CashStream accounts={accounts} onOpen={() => navigate('/sanders-cash')} />
+              <div className="fixed-horizon-heading"><h2>{currencyName}</h2><button onClick={() => navigate('/cash')}>View all</button></div>
+              <CashStream accounts={accounts} onOpen={() => navigate('/cash')} />
             </div>
             <div>
               <div className="fixed-horizon-heading"><h2>Coming Up</h2><Link to="/countdowns" aria-label="View all countdowns">View All</Link></div>

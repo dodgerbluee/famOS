@@ -458,13 +458,13 @@ test('an old answer that comes in late does not replace newer news', async ({ br
     await held;
     await route.fulfill({ response: answer });
   }, { times: 1 });
-  const cents = async () => ((await (await request.get('/api/sanders-cash/accounts')).json()) as { memberId: string; balance: number }[]).find((account) => account.memberId === id)!.balance;
+  const cents = async () => ((await (await request.get('/api/cash/accounts')).json()) as { memberId: string; balance: number }[]).find((account) => account.memberId === id)!.balance;
   const socket = page.waitForEvent('websocket');
   await page.goto('/', { waitUntil: 'commit' });
   await asked;
-  const told = (await socket).waitForEvent('framereceived', { predicate: ({ payload }) => String(payload).includes('sanders_cash_accounts') });
+  const told = (await socket).waitForEvent('framereceived', { predicate: ({ payload }) => String(payload).includes('cash_accounts') });
   await expect.poll(() => page.evaluate(() => document.readyState)).toBe('complete');
-  expect((await request.post(`/api/sanders-cash/quick-award/${id}`, { data: { amount: 125, reason: 'Helping' } })).ok()).toBeTruthy();
+  expect((await request.post(`/api/cash/quick-award/${id}`, { data: { amount: 125, reason: 'Helping' } })).ok()).toBeTruthy();
   await told;
   letGo();
   await expect(page.locator('.fixed-horizon-cash')).toContainText(((await cents()) / 100).toFixed(2));

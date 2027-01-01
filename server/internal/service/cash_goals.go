@@ -22,7 +22,7 @@ type CashGoal struct {
 
 const maxGoalsPerKid = 6
 
-func (s *SandersCashService) ListGoals(ctx context.Context) ([]CashGoal, error) {
+func (s *CashService) ListGoals(ctx context.Context) ([]CashGoal, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT g.id, g.member_id, g.name, g.emoji, g.target, g.created_at
 		FROM cash_goals g JOIN family_members m ON m.id = g.member_id
 		WHERE m.cash_enabled = TRUE ORDER BY g.target, g.created_at`)
@@ -41,7 +41,7 @@ func (s *SandersCashService) ListGoals(ctx context.Context) ([]CashGoal, error) 
 	return goals, rows.Err()
 }
 
-func (s *SandersCashService) CreateGoal(ctx context.Context, memberID, name, emoji string, target int) (*CashGoal, error) {
+func (s *CashService) CreateGoal(ctx context.Context, memberID, name, emoji string, target int) (*CashGoal, error) {
 	var count int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM cash_goals WHERE member_id = ?`, memberID).Scan(&count); err != nil {
 		return nil, err
@@ -56,12 +56,12 @@ func (s *SandersCashService) CreateGoal(ctx context.Context, memberID, name, emo
 	return &goal, err
 }
 
-func (s *SandersCashService) GoalOwner(ctx context.Context, id string) (memberID string, err error) {
+func (s *CashService) GoalOwner(ctx context.Context, id string) (memberID string, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT member_id FROM cash_goals WHERE id = ?`, id).Scan(&memberID)
 	return
 }
 
-func (s *SandersCashService) DeleteGoal(ctx context.Context, id string) error {
+func (s *CashService) DeleteGoal(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM cash_goals WHERE id = ?`, id)
 	return err
 }
@@ -78,7 +78,7 @@ type CashInsight struct {
 
 const insightWeeks = 8
 
-func (s *SandersCashService) Insights(ctx context.Context, now time.Time) ([]CashInsight, error) {
+func (s *CashService) Insights(ctx context.Context, now time.Time) ([]CashInsight, error) {
 	accounts, err := s.ListAccounts()
 	if err != nil {
 		return nil, err
@@ -106,7 +106,7 @@ func (s *SandersCashService) Insights(ctx context.Context, now time.Time) ([]Cas
 	return insights, nil
 }
 
-func (s *SandersCashService) lifetimeEarned(ctx context.Context, index map[string]int, insights []CashInsight) error {
+func (s *CashService) lifetimeEarned(ctx context.Context, index map[string]int, insights []CashInsight) error {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.member_id, SUM(t.amount)
 		FROM sanders_cash_transactions t JOIN sanders_cash_accounts a ON a.id = t.account_id
 		WHERE t.amount > 0 AND t.type = 'earn' GROUP BY a.member_id`)
@@ -128,7 +128,7 @@ func (s *SandersCashService) lifetimeEarned(ctx context.Context, index map[strin
 }
 
 // recentWeeks reads only the weeks shown, however long the history is.
-func (s *SandersCashService) recentWeeks(ctx context.Context, now time.Time, index map[string]int, insights []CashInsight) error {
+func (s *CashService) recentWeeks(ctx context.Context, now time.Time, index map[string]int, insights []CashInsight) error {
 	tomorrow := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
 	// A day early, since stored times are in UTC.
 	first := tomorrow.AddDate(0, 0, -7*insightWeeks-1).Format(time.DateOnly)
@@ -162,7 +162,7 @@ func (s *SandersCashService) recentWeeks(ctx context.Context, now time.Time, ind
 
 // choreStreak counts finished chore days in a row. Days without chores neither
 // extend nor break it, and today only counts once everything is done.
-func choreStreak(ctx context.Context, s *SandersCashService, memberID, today string) (int, error) {
+func choreStreak(ctx context.Context, s *CashService, memberID, today string) (int, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT date_key, total, completed FROM work_activity_daily
 		WHERE member_id = ? AND kind = 'chore' AND total > 0 AND date_key <= ? ORDER BY date_key DESC LIMIT 366`, memberID, today)
 	if err != nil {

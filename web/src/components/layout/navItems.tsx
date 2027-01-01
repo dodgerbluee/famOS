@@ -106,7 +106,7 @@ export const navItems: NavItem[] = [
     )),
   },
   {
-    to: '/sanders-cash', label: 'Cash', permission: 'sanders_cash.view',
+    to: '/cash', label: 'Cash', permission: 'sanders_cash.view',
     icon: (active) => strokeIcon(active, (
       <>
         <line x1="12" y1="1" x2="12" y2="23" />

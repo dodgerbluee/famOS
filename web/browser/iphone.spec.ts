@@ -13,7 +13,7 @@ test('every page opens and fits on an iPhone', async ({ browser, request }) => {
   const page = await phone(browser, 'alex');
   const crashes: string[] = [];
   page.on('pageerror', (error) => crashes.push(error.message));
-  for (const path of ['/', '/calendar', '/chores', '/tasks', '/notes', '/countdowns', '/sanders-cash', '/settings', '/settings/people', '/integrations/frigate', '/settings/account', '/admin/logs', '/activity']) {
+  for (const path of ['/', '/calendar', '/chores', '/tasks', '/notes', '/countdowns', '/cash', '/settings', '/settings/people', '/integrations/frigate', '/settings/account', '/admin/logs', '/activity']) {
     await page.goto(path);
     await expect(page.locator('h1').filter({ visible: true }), path).toHaveCount(1);
     await page.waitForTimeout(400);
