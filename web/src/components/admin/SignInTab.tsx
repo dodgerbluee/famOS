@@ -34,8 +34,8 @@ const copyCallback = async (address: string) => {
 };
 
 function TestAnswer({ result, before = '' }: { result?: TestResult | null; /** Shown until there is one. */ before?: string }) {
-  const tone = result?.works ? 'text-positive' : result?.works === false ? 'text-negative' : 'text-ink-muted';
-  return <span role="status" className={`block min-w-0 [overflow-wrap:anywhere] empty:hidden ${tone}`}>{result?.text ?? before}</span>;
+  const tone = result?.works === false ? 'text-negative' : 'text-ink-muted';
+  return <span role="status" className={`block min-w-0 [overflow-wrap:anywhere] empty:hidden ${tone}`}>{result?.works ? <Badge status="on">{result.text}</Badge> : result?.text ?? before}</span>;
 }
 
 export function SignInTab() {

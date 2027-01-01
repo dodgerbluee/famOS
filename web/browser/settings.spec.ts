@@ -851,6 +851,9 @@ test('a sign-in provider asks for your own password, but not to rename it or tur
   await dialog.getByRole('button', { name: 'Test' }).click();
   await expect(dialog.getByText('Could not be checked.')).toBeVisible();
   expect(tried).toEqual([{}, { id, issuerUrl: 'http://127.0.0.1:1', clientId: 'c', clientSecret: '' }]);
+  await page.route('**/api/admin/oauth-providers/test', (route) => route.fulfill({ json: { works: true } }));
+  await dialog.getByRole('button', { name: 'Test' }).click();
+  await expect(dialog.locator('.hz-badge[data-tone="on"]')).toHaveText('It works');
   await expect(dialog.getByRole('button', { name: /Remove|Delete/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 
