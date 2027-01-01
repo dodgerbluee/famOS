@@ -46,11 +46,10 @@ func runCommand(cfg *config.Config, args []string) error {
 	if _, err := os.Stat(cfg.DatabasePath); err != nil {
 		return fmt.Errorf("there is no database yet: %w", err)
 	}
-	folder := filepath.Dir(cfg.DatabasePath)
-	if copyTo != "" && !ownerCanWrite(folder, filepath.Dir(copyTo)) {
+	if copyTo != "" && !ownerCanWrite(cfg.DatabasePath, filepath.Dir(copyTo)) {
 		// Only root may write there, such as another folder mounted for copies.
-		defer returnToOwner(folder, cfg.DatabasePath)
-	} else if err := becomeOwner(folder); err != nil {
+		defer returnToOwner(cfg.DatabasePath)
+	} else if err := becomeOwner(cfg.DatabasePath); err != nil {
 		return err
 	}
 	database, err := db.New(cfg.DatabasePath)
@@ -62,9 +61,10 @@ func runCommand(cfg *config.Config, args []string) error {
 }
 
 // becomeOwner keeps "docker exec", which runs as root, from leaving files that
-// the server cannot open.
-func becomeOwner(folder string) error {
-	info, err := os.Stat(folder)
+// the server cannot open. The database belongs to the user the server runs as, but the
+// folder around it can belong to someone else.
+func becomeOwner(database string) error {
+	info, err := os.Stat(database)
 	if err != nil {
 		return err
 	}
@@ -83,9 +83,9 @@ func becomeOwner(folder string) error {
 	return syscall.Setuid(int(owner.Uid))
 }
 
-// ownerCanWrite says whether whoever owns the data folder may add files to another one.
-func ownerCanWrite(data, folder string) bool {
-	owner, ownerErr := os.Stat(data)
+// ownerCanWrite says whether whoever owns the database may add files to a folder.
+func ownerCanWrite(database, folder string) bool {
+	owner, ownerErr := os.Stat(database)
 	target, targetErr := os.Stat(folder)
 	if ownerErr != nil || targetErr != nil {
 		return true // Making the folder, or saying what is wrong, is up to the copy.
@@ -110,13 +110,13 @@ func mayWrite(user, folder *syscall.Stat_t, mode os.FileMode) bool {
 }
 
 // returnToOwner hands over what opening the database as root may have added.
-func returnToOwner(folder, database string) {
-	info, err := os.Stat(folder)
+func returnToOwner(database string) {
+	info, err := os.Stat(database)
 	if err != nil {
 		return
 	}
 	if owner, ok := info.Sys().(*syscall.Stat_t); ok {
-		for _, path := range []string{database, database + "-wal", database + "-shm", filepath.Join(folder, "encryption-key")} {
+		for _, path := range []string{database, database + "-wal", database + "-shm", filepath.Join(filepath.Dir(database), "encryption-key")} {
 			_ = os.Lchown(path, int(owner.Uid), int(owner.Gid))
 		}
 	}

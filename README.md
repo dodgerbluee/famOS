@@ -40,7 +40,7 @@ volumes:
   horizon:
 ```
 
-The image runs on Intel/AMD and ARM (a Raspberry Pi 4 or 5) and reports its health at `/healthz`. It starts as root only to give the data folder to its own user (10001), then runs without root. With `user: "1000:1000"` it runs as that user from the start, who must then be able to write to the folder. For a folder that another user owns, stop Horizon and run this once first:
+The image runs on Intel/AMD and ARM (a Raspberry Pi 4 or 5) and reports its health at `/healthz`. It starts as root only to give its own files in the data folder to its own user (10001), then runs without root. Anything else you keep in that folder stays as it is. With `user: "1000:1000"` it runs as that user from the start, who must then be able to write to the folder. For a folder that another user owns, stop Horizon and run this once first:
 
 ```sh
 docker compose run --rm --user root --entrypoint sh horizon -c 'mkdir -p /data/backups && chown -hR 1000:1000 /data'

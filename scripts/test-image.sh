@@ -21,7 +21,15 @@ prepare() {
   docker volume create "$name" >/dev/null
   [ "$1" = empty ] && return
   start "$image"; answers; docker stop "$name" >/dev/null; docker rm "$name" >/dev/null
-  in_volume 'chown -R 0:0 /data; ln -s /etc/passwd /data/link'
+  # People keep other things in the folder too: a compose file, another container's data.
+  in_volume 'mkdir -p /data/uploads/removed /data/backups; touch /data/uploads/11111111-1111-1111-1111-111111111111.jpg /data/backups/daily-2026-01-01.db
+    chown -R 0:0 /data; ln -s /etc/passwd /data/link; ln -s /etc/group /data/session-secret.link
+    echo "services: {}" > /data/docker-compose.yml; mkdir -m 700 /data/postgres; echo 17 > /data/postgres/PG_VERSION; chown -R 999:999 /data/postgres'
+}
+
+# others_kept: what is not Horizon's keeps its owner and rights.
+others_kept() {
+  [ "$(in_volume 'stat -c "%u %a" /data/docker-compose.yml /data/postgres /data/postgres/PG_VERSION' | tr '\n' ' ')" = "0 644 999 700 999 644 " ] || { failed=1; echo "FAILED: changed the owner of other files"; }
 }
 
 # check NAME USER WARNINGS
@@ -41,19 +49,31 @@ check() {
 for volume in empty root; do
   prepare $volume; start "$image"; check "$volume volume" 10001 0
   [ "$(docker exec "$name" stat -c %u /etc/passwd)" = 0 ] || { failed=1; echo "FAILED: followed a link"; }
+  if [ $volume = root ]; then
+    others_kept
+    [ -z "$(in_volume 'find /data/uploads /data/backups /data/*.db* /data/encryption-key /data/session-secret ! -user app')" ] || { failed=1; echo "FAILED: left files of Horizon with root"; }
+  fi
   prepare $volume; start --cap-drop ALL "$image"; check "$volume volume, cap_drop ALL" 0 1
+  [ $volume = empty ] || others_kept
   prepare $volume; start --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID "$image"
   check "$volume volume, cap_drop ALL and the cap_add of the README" 10001 0
-  prepare $volume; start --cap-drop CHOWN "$image"; check "$volume volume, chown refused" 0 2
+  prepare $volume; start --cap-drop CHOWN "$image"; check "$volume volume, chown refused" 0 1
   prepare $volume; in_volume 'mkdir -p /data/backups && chown -hR 1000:1000 /data' # As in the README. Docker resets the owner of a volume that stays empty.
   start --user 1000:1000 "$image"; check "$volume volume, user 1000 after the chown of the README" 1000 0
 done
+
+# A folder that someone else owns and everyone may write to keeps its owner, and a
+# command that root runs in it leaves nothing the server cannot open.
+prepare empty; in_volume 'touch /data/mine; chown -R 1000:1000 /data; chmod 777 /data'; start "$image"
+check "a shared folder of user 1000" 10001 0
+[ "$(docker exec "$name" stat -c %u /data /data/mine | tr '\n' ' ')" = "1000 1000 " ] || { failed=1; echo "FAILED: took over a shared folder"; }
+docker restart "$name" >/dev/null; check "a shared folder of user 1000, again" 10001 0
 
 prepare empty; start -e DATABASE_PATH= "$image"; check "no DATABASE_PATH, so the data is in /app/data" 10001 0
 
 prepare root; docker volume create "$name-copies" >/dev/null
 start -v "$name-copies:/copies" "$image"; answers
 docker exec "$name" ./sandershome backup /copies/one.db >/dev/null
-[ -z "$(docker exec "$name" find /data ! -user app)" ] || { failed=1; echo "FAILED: a backup left files of root in /data"; }
+[ -z "$(docker exec "$name" sh -c 'find /data/*.db* /data/encryption-key ! -user app')" ] || { failed=1; echo "FAILED: a backup left files of root in /data"; }
 docker restart "$name" >/dev/null; check "backup to a folder of root" 10001 0
 exit $failed
