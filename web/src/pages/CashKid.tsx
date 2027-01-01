@@ -11,6 +11,7 @@ import { TransactionDialog } from '../components/cash/TransactionDialog';
 import { refreshCash, useCanActFor, useCash } from '../components/cash/useCash';
 import { Avatar } from '../components/ui/Avatar';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { Icon } from '../components/ui/Icon';
 import { EmptyState, LoadError, LoadingRows } from '../components/ui/States';
 import { useAuth } from '../contexts/AuthContext';
 import { useCurrencyName } from '../hooks/useCurrencyName';
@@ -47,7 +48,7 @@ export function CashKid() {
     return (
       <div className="space-y-4 px-[var(--page-gutter)] py-3">
         {back}
-        {error ? <LoadError what="this account" onRetry={refetch} /> : loading ? <LoadingRows label="Loading account" /> : <EmptyState icon="🐷" title="This account is not available" />}
+        {error ? <LoadError what="this account" onRetry={refetch} /> : loading ? <LoadingRows label="Loading account" /> : <EmptyState icon="wallet" title="This account is not available" />}
       </div>
     );
   }
@@ -74,7 +75,7 @@ export function CashKid() {
           <p className="text-3xl font-bold tabular-nums text-positive">{formatMoney(account.balance)}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {hasPermission('rewards.view') && <Link to={`/cash/store?kid=${encodeURIComponent(account.memberId)}`} className="hz-button">🎁 Reward store</Link>}
+          {hasPermission('rewards.view') && <Link to={`/cash/store?kid=${encodeURIComponent(account.memberId)}`} className="hz-button"><Icon name="gift" />Reward store</Link>}
           {canAward && <button type="button" className="hz-button hz-button--primary" onClick={() => setAwarding(true)}>Give or take cash</button>}
         </div>
       </header>

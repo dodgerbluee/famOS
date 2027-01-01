@@ -9,6 +9,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { FormDialog } from '../components/ui/FormDialog';
 import { Select } from '../components/ui/Select';
+import { Icon } from '../components/ui/Icon';
 import { EmptyState, LoadError, LoadingRows } from '../components/ui/States';
 import { useAuth } from '../contexts/AuthContext';
 import { useCurrencyName } from '../hooks/useCurrencyName';
@@ -80,7 +81,7 @@ export function RewardStore() {
       {error && <LoadError what="rewards" shown={rewards !== undefined} onRetry={refetch} />}
       {loading && <LoadingRows label="Loading rewards" />}
       {rewards?.length === 0 && (
-        <EmptyState icon="🎁" title="The store is empty">{canManage ? 'Add something worth saving for: a movie night, a treat, an extra hour up.' : 'Ask a parent to add some rewards.'}</EmptyState>
+        <EmptyState icon="gift" title="The store is empty">{canManage ? 'Add something worth saving for: a movie night, a treat, an extra hour up.' : 'Ask a parent to add some rewards.'}</EmptyState>
       )}
 
       <ul className="hz-rewards">
@@ -106,7 +107,7 @@ export function RewardStore() {
                   : (
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm text-ink-muted">{formatMoney(short)} more needed</p>
-                      {saving ? <span className="hz-chip">🎯 Saving for this</span> : canActFor(kid.account.memberId) && <button type="button" className="hz-button" onClick={() => saveFor(reward)}>🎯 Save for it</button>}
+                      {saving ? <span className="hz-chip"><Icon name="target" className="size-4" />Saving for this</span> : canActFor(kid.account.memberId) && <button type="button" className="hz-button" onClick={() => saveFor(reward)}>🎯 Save for it</button>}
                     </div>
                   )}
               </div>

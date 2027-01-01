@@ -101,12 +101,12 @@ export function Tasks() {
       {error && <LoadError what="tasks" shown={tasks !== undefined} onRetry={refetch} />}
       {loading && <LoadingRows label="Loading tasks" />}
       {person && !person.vikunjaProjectId && (
-        <EmptyState icon="🗂️" title={`${person.name} has no task list yet`}>
+        <EmptyState icon="list" title={`${person.name} has no task list yet`}>
           It is being made now. If this stays, check that Vikunja is reachable.
         </EmptyState>
       )}
       {tasks && open === 0 && !error && (
-        <EmptyState icon="🎉" title="All caught up">{canManage ? 'Add something when it comes to mind.' : 'Nothing left to do.'}</EmptyState>
+        <EmptyState icon="check" title="All caught up">{canManage ? 'Add something when it comes to mind.' : 'Nothing left to do.'}</EmptyState>
       )}
 
       <div className="hz-task-groups">
