@@ -111,7 +111,9 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	if err != nil {
 		loc = time.UTC
 	}
-	familyHandler := &FamilyHandler{db: database, hub: hub, cash: svc.Cash, vikunja: svc.Vikunja, choreTemplates: svc.ChoreTemplates, logins: newSignInLimiter(cfg, database)}
+	oauthReg := oauth.NewRegistry(database, cfg)
+	oauthReg.Load()
+	familyHandler := &FamilyHandler{registry: oauthReg, db: database, hub: hub, cash: svc.Cash, vikunja: svc.Vikunja, choreTemplates: svc.ChoreTemplates, logins: newSignInLimiter(cfg, database)}
 	authHandler := &AuthHandler{db: database, cfg: cfg, vikunja: svc.Vikunja,
 		logins: familyHandler.logins, applyTimezone: svc.ApplyTimezone}
 	inviteHandler := NewInviteHandler(database, cfg, svc.Vikunja, familyHandler.logins)
@@ -140,14 +142,13 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	immichHandler := NewImmichHandler(service.NewImmichService(database), hub)
 	musicSvc := service.NewMusicService(database)
 	musicIntegrationHandler := NewMusicIntegrationHandler(musicSvc)
-	oauthReg := oauth.NewRegistry(database, cfg)
-	oauthReg.Load()
 	oauthHandler := NewOAuthHandler(database, cfg, svc.Vikunja, oauthReg)
 	oauthHandler.logins = authHandler.logins // One count per account, whichever way it is tried.
 	oauthAdminHandler := NewOAuthAdminHandler(database, oauthReg, familyHandler.logins)
 	accountHandler := &AccountHandler{family: familyHandler, registry: oauthReg, logins: familyHandler.logins}
 	dashboardHandler := &DashboardHandler{
 		db:       database,
+		registry: oauthReg,
 		cash:     svc.Cash,
 		cal:      svc.Calendar,
 		chores:   svc.ChoreTemplates,

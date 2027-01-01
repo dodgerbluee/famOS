@@ -66,7 +66,9 @@ func TestInvitesEndWithTheRightToSendThem(t *testing.T) {
 
 func TestPeopleWhoOnlyUseSingleSignOnCanBeManaged(t *testing.T) {
 	database, call := household(t)
-	database.Exec(`UPDATE family_members SET username = 'dad', email = 'dad@example.com', oauth_provider = 'home', oauth_provider_id = 'sub' WHERE id = 'dad'`)
+	database.Exec(`UPDATE family_members SET username = 'dad', email = 'dad@example.com' WHERE id = 'dad'`)
+	addProvider(t, database, "home", "Home login", "https://home.example.com")
+	connectTo(t, database, "home", "https://home.example.com", "dad")
 	if body := call("mom", "GET", "/api/family/dad", "").Body.String(); !strings.Contains(body, `"singleSignOn":true`) || !strings.Contains(body, `"disabled":false`) || !strings.Contains(body, "dad@example.com") {
 		t.Fatalf("an admin sees %s", body)
 	}
@@ -102,10 +104,12 @@ func TestOwnEmailNeedsThePassword(t *testing.T) {
 
 func TestWithoutAPasswordAnOpenSessionChangesNoSignIn(t *testing.T) {
 	database, call := household(t)
-	database.Exec(`UPDATE family_members SET username = id, password_hash = '', email = id || '@example.com', oauth_provider = 'home', oauth_provider_id = id WHERE id IN ('mom', 'dad')`)
+	database.Exec(`UPDATE family_members SET username = id, password_hash = '', email = id || '@example.com' WHERE id IN ('mom', 'dad')`)
+	addProvider(t, database, "home", "Home login", "https://home.example.com")
+	connectTo(t, database, "home", "https://home.example.com", "mom", "dad")
 	database.Exec(`UPDATE family_members SET role = 'admin' WHERE id = 'mom'`)
 	state := func(who string) (state string) {
-		database.QueryRow(`SELECT name || '|' || username || '|' || email || '|' || password_hash || '|' || oauth_provider_id FROM family_members WHERE id = ?`, who).Scan(&state)
+		database.QueryRow(`SELECT name || '|' || username || '|' || email || '|' || password_hash || '|' || (SELECT group_concat(subject) FROM oauth_connections WHERE member_id = family_members.id) FROM family_members WHERE id = ?`, who).Scan(&state)
 		return state
 	}
 	for who, advice := range map[string]string{"dad": "Ask an admin to set one under Admin > Users", "mom": "Ask another admin to set one under Admin > Users first, or run reset-password on the server"} {
@@ -116,7 +120,7 @@ func TestWithoutAPasswordAnOpenSessionChangesNoSignIn(t *testing.T) {
 			"no username":         {"PUT", "/api/family/" + who, `{"username":""}`},
 			"email":               {"PUT", "/api/family/" + who, `{"email":"thief@example.com"}`},
 			"name and password":   {"PUT", "/api/family/" + who, `{"name":"Thief","password":"a-thiefs-own-1"}`},
-			"single sign-on":      {"POST", "/api/account/disconnect", `{}`},
+			"single sign-on":      {"POST", "/api/account/disconnect", `{"provider":"home"}`},
 			"account":             {"POST", "/api/account/delete", `{}`},
 			"account, any answer": {"POST", "/api/account/delete", `{"currentPassword":"guess"}`},
 		} {

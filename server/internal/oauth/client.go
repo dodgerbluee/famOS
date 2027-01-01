@@ -13,6 +13,8 @@ import (
 )
 
 type ProviderConfig struct {
+	// ID is that of its row, or EnvironmentID.
+	ID           string
 	Name         string
 	DisplayName  string
 	ProviderType string
@@ -42,6 +44,7 @@ func NewProvider(cfg ProviderConfig) *Provider {
 	return &Provider{cfg: cfg}
 }
 
+func (p *Provider) ID() string          { return p.cfg.ID }
 func (p *Provider) Name() string        { return p.cfg.Name }
 func (p *Provider) DisplayName() string { return p.cfg.DisplayName }
 func (p *Provider) Type() string        { return p.cfg.ProviderType }
@@ -50,7 +53,7 @@ func (p *Provider) IssuerURL() string   { return p.cfg.IssuerURL }
 
 // Identity is the person that this provider calls subject.
 func (p *Provider) Identity(subject string) Identity {
-	return Identity{Provider: p.cfg.Name, Issuer: SameIssuer(p.cfg.IssuerURL), Subject: subject}
+	return Identity{ProviderID: p.cfg.ID, Issuer: SameIssuer(p.cfg.IssuerURL), Subject: subject}
 }
 
 func (p *Provider) ClientID() string { return p.cfg.ClientID }

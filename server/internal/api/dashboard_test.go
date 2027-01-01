@@ -11,6 +11,7 @@ import (
 	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"github.com/dodgerbluee/famOS/server/internal/config"
 	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/oauth"
 	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/google/uuid"
 )
@@ -36,6 +37,7 @@ func TestDashboardGet_ReturnsBoundedJSONWithoutIntegrations(t *testing.T) {
 	cfg := &config.Config{Timezone: "UTC"}
 	svc := NewServices(database, cfg)
 	h := &DashboardHandler{
+		registry: oauth.NewRegistry(database, nil),
 		db:       database,
 		cash:     svc.Cash,
 		cal:      svc.Calendar,

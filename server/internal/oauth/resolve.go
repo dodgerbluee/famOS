@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/google/uuid"
@@ -12,10 +13,10 @@ import (
 var (
 	ErrNoAccount     = errors.New("no account found for this identity")
 	ErrNeedsSetup    = errors.New("complete household setup before using SSO")
-	ErrOtherIdentity = errors.New("this account is already connected to another sign-in. Sign in with its password and disconnect that one under Settings > Account, or ask an admin for help")
+	ErrOtherIdentity = errors.New("the account with this username is already connected to someone else there. Ask an admin for help")
 	ErrPasswordFirst = errors.New("this account has no password yet, so it cannot be connected. Ask an admin to set one under Admin > Users, then sign in here again")
 	ErrDisabled      = errors.New("this account is turned off. Ask an admin to turn it on")
-	ErrUsernameTaken = errors.New("an account with this username already exists")
+	ErrUsernameTaken = errors.New("an account with this username already exists and is not connected to this sign-in. Ask an admin for help")
 )
 
 type LinkRequiredError struct {
@@ -26,75 +27,48 @@ type LinkRequiredError struct {
 func (e *LinkRequiredError) Error() string { return "link required" }
 
 type Member struct {
-	ID              string
-	Name            string
-	Role            string
-	FamilyID        string
-	Color           string
-	Username        string
-	PasswordHash    string
-	OAuthProvider   string
-	OAuthIssuer     string
-	OAuthProviderID string
-	Disabled        bool
+	ID           string
+	Name         string
+	Role         string
+	FamilyID     string
+	Color        string
+	Username     string
+	PasswordHash string
+	Disabled     bool
 }
 
 func adultRolesClause() string {
 	return `role IN ('admin', 'parent', 'kid')`
 }
 
-// Identity is who someone is at a provider. Issuer is the server that vouches for
-// them, and Provider only what it is called here.
+// Identity is who someone is at a provider. Issuer is the server that vouches for them.
 type Identity struct {
-	Provider, Issuer, Subject string
+	ProviderID, Issuer, Subject string
 }
 
-// SameIssuer is an address however it was typed. Accounts are tied to it.
+// SameIssuer is an address however it was typed. Connections are tied to it.
 func SameIssuer(address string) string {
 	return strings.TrimRight(strings.TrimSpace(address), "/")
 }
 
+const memberColumns = `m.id, m.name, m.role, m.family_id, m.color, COALESCE(m.username, ''), COALESCE(m.password_hash, ''), m.disabled`
+
+// GetMemberByIdentity finds who is connected, while the provider is on and still at the
+// address where they connected.
 func GetMemberByIdentity(database *db.DB, identity Identity) (*Member, error) {
 	return scanMember(database.QueryRow(`
-		SELECT id, name, role, family_id, color, COALESCE(username, ''), COALESCE(password_hash, ''),
-		       COALESCE(oauth_provider, ''), oauth_issuer, COALESCE(oauth_provider_id, ''), disabled
-		FROM family_members
-		WHERE oauth_issuer = ? AND oauth_issuer != '' AND oauth_provider_id = ? AND `+adultRolesClause()+`
-		ORDER BY oauth_provider = ? DESC, created_at LIMIT 1`,
-		identity.Issuer, identity.Subject, identity.Provider))
+		SELECT `+memberColumns+`
+		FROM oauth_connections c JOIN family_members m ON m.id = c.member_id
+		WHERE c.provider_id IS ? AND c.issuer = ? AND c.subject = ? AND m.`+adultRolesClause()+`
+		AND (c.provider_id IS NULL OR EXISTS (SELECT 1 FROM oauth_providers p WHERE p.id = c.provider_id AND p.enabled AND `+providerAddress+` = c.issuer))`,
+		providerRow(identity.ProviderID), identity.Issuer, identity.Subject))
 }
 
 func GetMemberByUsername(database *db.DB, username string) (*Member, error) {
 	return scanMember(database.QueryRow(`
-		SELECT id, name, role, family_id, color, COALESCE(username, ''), COALESCE(password_hash, ''),
-		       COALESCE(oauth_provider, ''), oauth_issuer, COALESCE(oauth_provider_id, ''), disabled
-		FROM family_members
-		WHERE LOWER(username) = LOWER(?) AND `+adultRolesClause(),
+		SELECT `+memberColumns+` FROM family_members m
+		WHERE LOWER(m.username) = LOWER(?) AND m.`+adultRolesClause(),
 		username))
-}
-
-type execer interface {
-	Exec(query string, args ...any) (sql.Result, error)
-}
-
-// UnlinkMember takes single sign-on off an account.
-func UnlinkMember(database execer, memberID string) error {
-	_, err := database.Exec(`UPDATE family_members SET oauth_provider = '', oauth_issuer = '', oauth_provider_id = '' WHERE id = ?`, memberID)
-	return err
-}
-
-// LinkUnchangedMember links only while nobody disconnected the account or changed its
-// password, role or enabled state since accessChanges was read.
-func LinkUnchangedMember(database *db.DB, memberID string, identity Identity, accessChanges int64) (bool, error) {
-	result, err := database.Exec(
-		`UPDATE family_members SET oauth_provider = ?, oauth_issuer = ?, oauth_provider_id = ? WHERE id = ? AND access_changes = ? AND NOT disabled`,
-		identity.Provider, identity.Issuer, identity.Subject, memberID, accessChanges,
-	)
-	if err != nil {
-		return false, err
-	}
-	count, err := result.RowsAffected()
-	return count == 1, err
 }
 
 func CreateOAuthMember(database *db.DB, familyID string, user NormalizedUser, identity Identity) (*Member, error) {
@@ -104,24 +78,28 @@ func CreateOAuthMember(database *db.DB, familyID string, user NormalizedUser, id
 		name = user.Username
 	}
 	color := "#89b4fa"
-	_, err := database.Exec(
-		`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash, oauth_provider, oauth_issuer, oauth_provider_id)
-		 VALUES (?, ?, 'parent', ?, ?, ?, '', ?, ?, ?)`,
-		id, name, color, familyID, user.Username, identity.Provider, identity.Issuer, identity.Subject,
-	)
+	tx, err := database.Begin()
 	if err != nil {
 		return nil, err
 	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash) VALUES (?, ?, 'parent', ?, ?, ?, '')`,
+		id, name, color, familyID, user.Username); err != nil {
+		return nil, err
+	}
+	if err := insertConnection(tx, id, identity, true); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	return &Member{
-		ID:              id,
-		Name:            name,
-		Role:            "parent",
-		FamilyID:        familyID,
-		Color:           color,
-		Username:        user.Username,
-		OAuthProvider:   identity.Provider,
-		OAuthIssuer:     identity.Issuer,
-		OAuthProviderID: identity.Subject,
+		ID:       id,
+		Name:     name,
+		Role:     "parent",
+		FamilyID: familyID,
+		Color:    color,
+		Username: user.Username,
 	}, nil
 }
 
@@ -134,9 +112,7 @@ func FirstFamilyID(database *db.DB) (string, error) {
 	return id, err
 }
 
-// ResolveUser finds or makes the account of someone who signed in at a provider.
-// configured says whether a provider with an address still exists.
-func ResolveUser(database *db.DB, identity Identity, user NormalizedUser, autoRegister bool, configured func(issuer string) bool) (*Member, bool, error) {
+func ResolveUser(database *db.DB, identity Identity, user NormalizedUser, autoRegister bool) (*Member, bool, error) {
 	existing, err := GetMemberByIdentity(database, identity)
 	if err != nil {
 		return nil, false, err
@@ -145,7 +121,9 @@ func ResolveUser(database *db.DB, identity Identity, user NormalizedUser, autoRe
 		if existing.Disabled {
 			return nil, false, ErrDisabled
 		}
-		return existing, false, nil
+		_, err := database.Exec(`UPDATE oauth_connections SET last_used_at = ? WHERE member_id = ? AND provider_id IS ?`,
+			time.Now().UTC().Format(time.RFC3339), existing.ID, providerRow(identity.ProviderID))
+		return existing, false, err
 	}
 
 	byUsername, err := GetMemberByUsername(database, user.Username)
@@ -156,7 +134,9 @@ func ResolveUser(database *db.DB, identity Identity, user NormalizedUser, autoRe
 		if byUsername.Disabled {
 			return nil, false, ErrDisabled
 		}
-		if byUsername.OAuthProviderID != "" && configured(byUsername.OAuthIssuer) {
+		if other, err := connectedAs(database, byUsername.ID, identity); err != nil {
+			return nil, false, err
+		} else if other != "" {
 			// Someone else can hold this username at the provider by now.
 			return nil, false, ErrOtherIdentity
 		}
@@ -178,7 +158,7 @@ func ResolveUser(database *db.DB, identity Identity, user NormalizedUser, autoRe
 
 	created, err := CreateOAuthMember(database, familyID, user, identity)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
+		if db.IsDuplicate(err) {
 			return nil, false, ErrUsernameTaken
 		}
 		return nil, false, err
@@ -188,7 +168,7 @@ func ResolveUser(database *db.DB, identity Identity, user NormalizedUser, autoRe
 
 func scanMember(row *sql.Row) (*Member, error) {
 	var m Member
-	err := row.Scan(&m.ID, &m.Name, &m.Role, &m.FamilyID, &m.Color, &m.Username, &m.PasswordHash, &m.OAuthProvider, &m.OAuthIssuer, &m.OAuthProviderID, &m.Disabled)
+	err := row.Scan(&m.ID, &m.Name, &m.Role, &m.FamilyID, &m.Color, &m.Username, &m.PasswordHash, &m.Disabled)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

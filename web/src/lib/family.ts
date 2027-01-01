@@ -1,12 +1,12 @@
-import type { DashboardPayload, FamilyMember } from '../api/client';
+import type { Connection, DashboardPayload, FamilyMember } from '../api/client';
 import { invalidateQueriesWithPrefix, updateQueryData } from './query';
 
-export interface AdminUser extends FamilyMember { hasPassword: boolean; provider: string; lastSignInAt?: string | null }
+export interface AdminUser extends FamilyMember { hasPassword: boolean; connections: Connection[]; lastSignInAt?: string | null }
 
 /** Shows what was saved about someone at once, so that opening them again does not start from before. */
 export function showMember(id: string, change: Partial<AdminUser>) {
-  const { hasPassword, provider, ...known } = change;
-  const member = { ...known, ...(hasPassword === undefined ? {} : { canLogin: hasPassword }), ...(provider === undefined ? {} : { singleSignOn: Boolean(provider) }) };
+  const { hasPassword, connections, ...known } = change;
+  const member = { ...known, ...(hasPassword === undefined ? {} : { canLogin: hasPassword }), ...(connections === undefined ? {} : { singleSignOn: connections.length > 0 }) };
   const inFamily = (list: FamilyMember[]) => list.map((item) => (item.id === id ? { ...item, ...member } : item));
   updateQueryData<FamilyMember[]>('/api/family', inFamily);
   updateQueryData<DashboardPayload>('/api/dashboard', (dashboard) => ({ ...dashboard, family: inFamily(dashboard.family) }));
@@ -15,7 +15,7 @@ export function showMember(id: string, change: Partial<AdminUser>) {
 
 /** After someone was added, changed or removed. */
 export function refreshFamily() {
-  for (const path of ['/api/family', '/api/admin/users', '/api/countdowns', '/api/dashboard', '/api/cash', '/api/friends-and-family', '/api/account']) invalidateQueriesWithPrefix(path);
+  for (const path of ['/api/family', '/api/admin/users', '/api/countdowns', '/api/dashboard', '/api/cash', '/api/friends-and-family', '/api/account', '/api/admin/oauth-providers']) invalidateQueriesWithPrefix(path);
 }
 
 export const ROLES: Record<string, string> = { admin: 'Admin', parent: 'Parent', kid: 'Kid', kiosk: 'Wall screen' };

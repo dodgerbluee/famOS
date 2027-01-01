@@ -20,10 +20,8 @@ type PendingLink struct {
 	MemberID     string
 	Username     string
 	PasswordHash string
-	ProviderName string
-	Issuer       string
+	Identity     Identity
 
-	oauthID       string
 	accessChanges int64
 }
 
@@ -38,34 +36,34 @@ func CreatePending(database *db.DB, member *LinkRequiredError, identity Identity
 		return "", err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM oauth_pending_links WHERE created_at <= datetime('now', '-10 minutes') OR (issuer = ? AND oauth_id = ?)`, identity.Issuer, identity.Subject); err != nil {
+	if _, err := tx.Exec(`DELETE FROM oauth_pending_links WHERE created_at <= datetime('now', '-10 minutes') OR (provider_id IS ? AND issuer = ? AND subject = ?)`,
+		providerRow(identity.ProviderID), identity.Issuer, identity.Subject); err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(`INSERT INTO oauth_pending_links (token_hash, member_id, username, access_changes, provider_name, issuer, oauth_id, replaces)
-		SELECT ?, id, username, access_changes, ?, ?, ?, oauth_issuer || ' ' || COALESCE(oauth_provider_id, '') FROM family_members WHERE id = ?`,
-		auth.HashSecret(token), identity.Provider, identity.Issuer, identity.Subject, member.MemberID); err != nil {
+	if _, err := tx.Exec(`INSERT INTO oauth_pending_links (token_hash, member_id, username, access_changes, provider_id, issuer, subject)
+		SELECT ?, id, username, access_changes, ?, ?, ? FROM family_members WHERE id = ?`,
+		auth.HashSecret(token), providerRow(identity.ProviderID), identity.Issuer, identity.Subject, member.MemberID); err != nil {
 		return "", err
 	}
 	return token, tx.Commit()
 }
 
-type queryer interface {
-	QueryRow(query string, args ...any) *sql.Row
-}
-
-// FindPending finds a connection that can still be finished: nobody changed the
-// account since, or connected it to something else.
+// FindPending finds a connection that can still be finished: nobody changed the account
+// since or connected it to this provider, which is still on and at the same address. For
+// the provider from the environment, which has no row, the caller checks that.
 func FindPending(database queryer, token string) (*PendingLink, error) {
 	if token == "" {
 		return nil, ErrPendingGone
 	}
 	var p PendingLink
 	err := database.QueryRow(`
-		SELECT m.id, m.username, m.password_hash, l.provider_name, l.issuer, l.oauth_id, l.access_changes
+		SELECT m.id, m.username, m.password_hash, COALESCE(l.provider_id, 'environment'), l.issuer, l.subject, l.access_changes
 		FROM oauth_pending_links l JOIN family_members m ON m.id = l.member_id AND m.username = l.username AND m.access_changes = l.access_changes
 		WHERE l.token_hash = ? AND l.created_at > datetime('now', '-10 minutes')
-			AND NOT m.disabled AND COALESCE(m.password_hash, '') != '' AND m.oauth_issuer || ' ' || COALESCE(m.oauth_provider_id, '') = l.replaces`, auth.HashSecret(token)).
-		Scan(&p.MemberID, &p.Username, &p.PasswordHash, &p.ProviderName, &p.Issuer, &p.oauthID, &p.accessChanges)
+			AND NOT m.disabled AND COALESCE(m.password_hash, '') != ''
+			AND (l.provider_id IS NULL OR EXISTS (SELECT 1 FROM oauth_providers p WHERE p.id = l.provider_id AND p.enabled AND `+providerAddress+` = l.issuer))
+			AND NOT EXISTS (SELECT 1 FROM oauth_connections c WHERE c.member_id = l.member_id AND c.provider_id IS l.provider_id AND c.issuer = l.issuer)`, auth.HashSecret(token)).
+		Scan(&p.MemberID, &p.Username, &p.PasswordHash, &p.Identity.ProviderID, &p.Identity.Issuer, &p.Identity.Subject, &p.accessChanges)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrPendingGone
 	}
@@ -86,8 +84,7 @@ func FinishPending(database *db.DB, token string) error {
 	if _, err := tx.Exec(`DELETE FROM oauth_pending_links WHERE member_id = ?`, p.MemberID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE family_members SET oauth_provider = ?, oauth_issuer = ?, oauth_provider_id = ? WHERE id = ?`,
-		p.ProviderName, p.Issuer, p.oauthID, p.MemberID); db.IsDuplicate(err) {
+	if err := connect(tx, p.MemberID, p.Identity, p.accessChanges, true); errors.Is(err, ErrSomeoneElses) {
 		return ErrPendingGone // Someone else connected it meanwhile.
 	} else if err != nil {
 		return err

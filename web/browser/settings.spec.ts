@@ -1,7 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { adminApi, kid, PASSWORD, pageFor } from './household.ts';
+import { addProvider, adminApi, kid, PASSWORD, pageFor, signInService } from './household.ts';
 
 const menu = (page: Page) => page.getByRole('button', { name: /^Account menu for/ });
+
+const HOME = { provider: 'home', providerName: 'Home login', enabled: true, connectedAt: null, lastUsedAt: null };
+const WORK = { ...HOME, provider: 'work', providerName: 'Work' };
 
 /** A parent of the family, who is not its admin. */
 async function parent(request: Parameters<typeof adminApi>[0], name: string) {
@@ -273,26 +276,26 @@ test('someone who only uses single sign-on can be edited and turned off', async 
   await request.delete(`/api/family/${id}`);
 });
 
-test('an admin disconnects the single sign-on of someone who has a password', async ({ browser, request }) => {
+test('an admin disconnects one provider of someone who has a password', async ({ browser, request }) => {
   await adminApi(request);
   const id = await parent(request, 'Jo');
   const page = await pageFor(browser, 'alex');
   // Linking needs a real provider, so the server's answers are changed to say it happened.
-  let connected = true;
+  let connections = [HOME, WORK];
   let canLogin = false;
-  const asked: string[] = [];
+  const asked: unknown[] = [];
   await page.route('**/api/family', async (route) => {
     const members = await (await request.get('/api/family')).json() as { id: string }[];
-    await route.fulfill({ json: members.map((member) => (member.id === id ? { ...member, canLogin, singleSignOn: connected } : member)) });
+    await route.fulfill({ json: members.map((member) => (member.id === id ? { ...member, canLogin, singleSignOn: connections.length > 0 } : member)) });
   });
   await page.route('**/api/admin/users', async (route) => {
     const users = await (await request.get('/api/admin/users')).json() as { id: string }[];
-    await route.fulfill({ json: users.map((user) => (user.id === id ? { ...user, hasPassword: canLogin, provider: connected ? 'home' : '' } : user)) });
+    await route.fulfill({ json: users.map((user) => (user.id === id ? { ...user, hasPassword: canLogin, connections } : user)) });
   });
   await page.route('**/api/admin/users/*/disconnect', async (route) => {
-    asked.push(new URL(route.request().url()).pathname);
+    asked.push([new URL(route.request().url()).pathname, route.request().postDataJSON()]);
     if (asked.length === 1) return route.fulfill({ status: 500, json: { error: 'could not disconnect it' } });
-    connected = false;
+    connections = [WORK];
     return route.fulfill({ json: { status: 'ok' } });
   });
   // The dashboard's answer has the family too. It comes last here, as it can on a slow server.
@@ -313,23 +316,26 @@ test('an admin disconnects the single sign-on of someone who has a password', as
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Edit Jo' }).click();
   await expect(form.getByText('Set a password first, or they can’t get in')).toBeVisible();
-  await expect(form.getByRole('button', { name: 'Disconnect' })).toBeDisabled();
+  for (const name of ['Home login', 'Work']) await expect(form.getByRole('button', { name: `Disconnect ${name}` })).toBeDisabled();
 
   canLogin = true;
   await page.reload();
   await page.getByRole('button', { name: 'Edit Jo' }).click();
   await form.getByLabel('Name', { exact: true }).fill('Joanna');
-  await form.getByRole('button', { name: 'Disconnect' }).click();
-  const question = page.getByRole('dialog', { name: 'Disconnect single sign-on for Jo?' });
+  await expect(form.getByText('They can also sign in with their password')).toBeVisible();
+  await form.getByRole('button', { name: 'Disconnect Home login' }).click();
+  const question = page.getByRole('dialog', { name: 'Disconnect Home login for Jo?' });
   await expect(question).toContainText('To keep someone out, disable the account instead.');
   await question.getByRole('button', { name: 'Disconnect' }).click();
   await expect(question.getByRole('alert')).toHaveText('could not disconnect it');
   await question.getByRole('button', { name: 'Disconnect' }).click();
   await expect(question).toBeHidden();
-  await expect(form.getByText('Single sign-on', { exact: true })).toHaveCount(0);
+  await expect(form.getByRole('button', { name: /^Disconnect/ })).toHaveCount(1);
+  await expect(form.getByRole('button', { name: 'Disconnect Work' })).toBeVisible();
   // What was typed in the form is still there.
   await expect(form.getByLabel('Name', { exact: true })).toHaveValue('Joanna');
-  expect(asked).toEqual([`/api/admin/users/${id}/disconnect`, `/api/admin/users/${id}/disconnect`]);
+  const once = [`/api/admin/users/${id}/disconnect`, { provider: 'home' }];
+  expect(asked).toEqual([once, once]);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await request.delete(`/api/family/${id}`);
 });
@@ -600,8 +606,7 @@ test('two changes in a row both reach an open screen', async ({ browser, request
 
 test('connecting single sign-on asks for the current password', async ({ browser, request }) => {
   await adminApi(request);
-  const made = await request.post('/api/admin/oauth-providers', { data: { name: 'home', displayName: 'Home login', providerType: 'generic_oidc', clientId: 'c', clientSecret: 's', issuerUrl: 'http://127.0.0.1:1', currentPassword: PASSWORD } });
-  expect(made.ok()).toBeTruthy();
+  const id = await addProvider(request, 'Home login', 'http://127.0.0.1:1');
   const page = await pageFor(browser, 'alex');
   await page.goto('/settings/account');
   await page.getByRole('button', { name: 'Connect Home login' }).click();
@@ -613,7 +618,6 @@ test('connecting single sign-on asks for the current password', async ({ browser
   await dialog.getByRole('button', { name: 'Continue' }).click();
   // Nothing answers at that address, so it goes no further than this.
   await expect(dialog.getByRole('alert')).toHaveText(/unavailable/);
-  const { id } = await made.json() as { id: string };
   expect((await request.delete(`/api/admin/oauth-providers/${id}`)).ok()).toBeTruthy();
 });
 
@@ -622,12 +626,12 @@ test('disconnecting your own single sign-on asks for the current password', asyn
   const page = await pageFor(browser, 'alex');
   await page.route('**/api/account', async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), provider: 'home', providerName: 'Home login' } });
+    await route.fulfill({ response, json: { ...await response.json(), connections: [HOME] } });
   });
   await page.goto('/settings/account');
   await page.getByRole('button', { name: 'Disconnect Home login' }).click();
   const dialog = page.getByRole('dialog', { name: 'Disconnect Home login?' });
-  await expect(dialog).toContainText('You will sign in with your username and password.');
+  await expect(dialog).toContainText('You will sign in with your password or another provider.');
   await dialog.getByLabel('Current password').fill('not this one');
   await dialog.getByRole('button', { name: 'Disconnect', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText(/not your current password/);
@@ -637,6 +641,75 @@ test('disconnecting your own single sign-on asks for the current password', asyn
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
+test('someone connects two providers, signs in with either, and loses one when it is removed', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await parent(request, 'Ray');
+  const [home, work] = [await signInService('ray'), await signInService('ray.at.work')];
+  const added = [await addProvider(request, 'Home login', home.url), await addProvider(request, 'Work', work.url)];
+  const page = await pageFor(browser, 'ray');
+  await page.goto('/settings/account');
+  await expect(page.getByText('You have not connected any yet.')).toBeVisible();
+  const table = page.getByRole('table', { name: 'Single sign-on' });
+  for (const name of ['Home login', 'Work']) {
+    await page.getByRole('button', { name: `Connect ${name}`, exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: `Connect ${name}` });
+    await dialog.getByLabel('Current password').fill(PASSWORD);
+    await dialog.getByRole('button', { name: 'Continue' }).click();
+    await expect(table.getByRole('row').filter({ hasText: name })).toContainText('Not yet');
+  }
+  await expect(page.getByRole('button', { name: /^Connect / })).toHaveCount(0);
+
+  expect((await table.getByRole('button', { name: 'Disconnect Work' }).boundingBox())!.height).toBeLessThan(60);
+
+  // Nothing scrolls sideways on a phone, and each date says what it is.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(table.getByRole('button', { name: 'Disconnect Work' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  const signIn = async (name: string) => {
+    const other = await (await browser.newContext()).newPage();
+    await other.goto('/login');
+    await expect(other.getByRole('button', { name: /^Sign in with/ })).toHaveText(['Sign in with Home login', 'Sign in with Work']);
+    await other.getByRole('button', { name: `Sign in with ${name}` }).click();
+    return other;
+  };
+  for (const name of ['Home login', 'Work']) await expect(menu(await signIn(name))).toBeVisible();
+  await page.reload();
+  await expect(table).not.toContainText('Not yet');
+
+  // A username that is here already proves itself with the password, once.
+  work.person = 'alex';
+  const alex = await signIn('Work');
+  await expect(alex.getByRole('heading', { name: 'Connect your account' })).toBeVisible();
+  await expect(alex.getByText('An account named alex already exists.')).toBeVisible();
+  expect(alex.url()).toMatch(/\/auth\/oauth\/connect$/);
+  await alex.getByLabel('Password').fill(PASSWORD);
+  await alex.getByRole('button', { name: 'Connect account' }).click();
+  await expect(menu(alex)).toBeVisible();
+
+  const admin = await pageFor(browser, 'alex');
+  await admin.goto('/admin/sign-in');
+  const question = admin.getByRole('dialog');
+  await admin.getByRole('button', { name: 'Remove Work' }).click();
+  await expect(question).toContainText('2 people are connected. Their connections are deleted, and they sign in with their password or another provider. Their accounts stay. To pause it, turn it off in Edit.');
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await admin.getByRole('button', { name: 'Remove Home login' }).click();
+  await expect(question).toContainText('1 person is connected.');
+  await question.getByRole('button', { name: 'Remove provider' }).click();
+  await expect(question).toBeHidden();
+  await page.reload();
+  await expect(table.getByRole('button', { name: /^Disconnect/ })).toHaveCount(1);
+  await expect(table.getByRole('button', { name: 'Disconnect Work' })).toBeVisible();
+
+  await request.delete(`/api/admin/oauth-providers/${added[1]}`);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Single sign-on' })).toHaveCount(0);
+  await request.delete(`/api/family/${id}`);
+  home.close();
+  work.close();
+});
+
 test('without a password, Settings says who can set one instead of asking for it', async ({ browser, request }) => {
   await adminApi(request);
   const id = await parent(request, 'Kim');
@@ -644,7 +717,7 @@ test('without a password, Settings says who can set one instead of asking for it
     const page = await pageFor(browser, who);
     await page.route('**/api/account', async (route) => {
       const response = await route.fetch();
-      await route.fulfill({ response, json: { ...await response.json(), hasPassword: false, provider: 'home', providerName: 'Home login' } });
+      await route.fulfill({ response, json: { ...await response.json(), hasPassword: false, connections: [HOME] } });
     });
     await page.goto('/settings/account');
     await expect(page.getByText(advice)).toBeVisible();
@@ -756,8 +829,11 @@ test('a sign-in provider asks for your own password, but not to rename it or tur
   await expect(dialog).toBeHidden();
 
   await page.getByRole('button', { name: 'Edit Home login' }).click();
+  // Who gets an account says nothing about who is an admin.
+  await dialog.getByRole('switch', { name: /^Create accounts/ }).click();
+  await expect(own).toHaveCount(0);
   await dialog.getByRole('switch', { name: /^On/ }).click();
-  await expect(own).toBeVisible();
+  await expect(dialog.getByText('Needed to turn a provider on')).toBeVisible();
   await own.fill(PASSWORD);
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
@@ -780,7 +856,7 @@ test('a sign-in provider asks for your own password, but not to rename it or tur
 
   await page.getByRole('button', { name: 'Remove Home login' }).click();
   await expect(dialog).toContainText('Remove Home login?');
-  await expect(dialog).toContainText('Their accounts stay. To pause it, turn it off in Edit.');
+  await expect(dialog).toContainText('Nobody is connected to it. To pause it, turn it off in Edit.');
   await dialog.getByRole('button', { name: 'Remove provider' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Add an OpenID Connect provider, such as Authentik, Keycloak or Okta')).toBeVisible();

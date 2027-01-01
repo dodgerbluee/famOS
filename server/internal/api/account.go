@@ -22,14 +22,16 @@ type AccountHandler struct {
 }
 
 type accountInfo struct {
-	Name         string `json:"name"`
-	Username     string `json:"username"`
-	Email        string `json:"email"`
-	Color        string `json:"color"`
-	AvatarURL    string `json:"avatarUrl"`
-	HasPassword  bool   `json:"hasPassword"`
-	Provider     string `json:"provider"`
-	ProviderName string `json:"providerName"`
+	Name        string `json:"name"`
+	Username    string `json:"username"`
+	Email       string `json:"email"`
+	Color       string `json:"color"`
+	AvatarURL   string `json:"avatarUrl"`
+	HasPassword bool   `json:"hasPassword"`
+	// Connections are the ways to sign in that they have besides a password, and
+	// NotConnected the providers that they could still connect.
+	Connections  []oauth.Connection     `json:"connections"`
+	NotConnected []oauth.PublicProvider `json:"notConnected"`
 	// SignedInUntil moves on whenever this device is used.
 	SignedInUntil time.Time `json:"signedInUntil"`
 	OtherDevices  int       `json:"otherDevices"`
@@ -37,26 +39,20 @@ type accountInfo struct {
 
 func (h *AccountHandler) Get(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
-	var issuer string
 	info := accountInfo{SignedInUntil: user.SignedInUntil().UTC()}
 	err := h.family.db.QueryRowContext(r.Context(), `SELECT name, COALESCE(username, ''), email, color, COALESCE(avatar_url, ''),
-			COALESCE(password_hash, '') != '', COALESCE(oauth_provider, ''), oauth_issuer,
+			COALESCE(password_hash, '') != '',
 			(SELECT COUNT(*) FROM sessions WHERE member_id = m.id AND id != ?)
 		FROM family_members m WHERE id = ?`, user.SessionID, user.MemberID).
-		Scan(&info.Name, &info.Username, &info.Email, &info.Color, &info.AvatarURL, &info.HasPassword, &info.Provider, &issuer, &info.OtherDevices)
-	if err != nil {
+		Scan(&info.Name, &info.Username, &info.Email, &info.Color, &info.AvatarURL, &info.HasPassword, &info.OtherDevices)
+	connections, connectionsErr := h.registry.Connections(h.family.db, user.MemberID)
+	if err := errors.Join(err, connectionsErr); err != nil {
 		logs.Errorf("read account: %v", err)
 		writeError(w, http.StatusInternalServerError, "could not load your account")
 		return
 	}
-	if provider := h.registry.VouchesFor(info.Provider, issuer); provider != nil {
-		info.ProviderName = provider.DisplayName()
-	} else if h.registry.Get(info.Provider) != nil {
-		// Its address changed, so they have to connect again.
-		info.Provider = ""
-	} else {
-		info.ProviderName = info.Provider
-	}
+	info.Connections = append([]oauth.Connection{}, connections[user.MemberID]...)
+	info.NotConnected = h.registry.NotConnected(info.Connections)
 	writeJSON(w, http.StatusOK, info)
 }
 
@@ -117,21 +113,31 @@ func (h *AccountHandler) SignOutOthers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// Disconnect removes single sign-on from the account, which then needs a password.
+// Disconnect takes one provider off the account, which then needs a password.
 func (h *AccountHandler) Disconnect(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		Provider        string `json:"provider"`
 		CurrentPassword string `json:"currentPassword"`
 	}
 	if readJSON(r, &req) != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if req.Provider == "" {
+		writeError(w, http.StatusBadRequest, "say which provider to disconnect")
+		return
+	}
 	if !confirmsThemselves(w, r, h.family.db, h.logins, req.CurrentPassword) {
 		return
 	}
-	if err := oauth.UnlinkMember(h.family.db, auth.UserFromContext(r.Context()).MemberID); err != nil {
+	user := auth.UserFromContext(r.Context())
+	done, err := oauth.Disconnect(h.family.db, user.MemberID, req.Provider)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not disconnect it")
 		return
+	}
+	if done {
+		logs.Infof("%s disconnected a single sign-on of their own", user.Name)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }

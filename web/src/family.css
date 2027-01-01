@@ -127,6 +127,20 @@
   .hz-row-copy > b { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-weight: 600; overflow-wrap: anywhere; }
   .hz-row-copy > p, .hz-row-copy > span { color: var(--color-ink-muted); overflow-wrap: anywhere; }
   .hz-row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; }
+  .hz-connections { width: 100%; border-collapse: collapse; text-align: left; overflow-wrap: anywhere; }
+  .hz-connections th { padding: 0.35rem 1rem 0.35rem 0; color: var(--color-ink-muted); font-size: 0.875rem; font-weight: 500; }
+  .hz-connections td { padding: 0.5rem 1rem 0.5rem 0; border-top: 1px solid var(--color-border-subtle); }
+  .hz-connections :is(th, td):last-child { padding-right: 0; }
+  .hz-connections td:last-child:has(button) { width: 1%; text-align: right; white-space: nowrap; overflow-wrap: normal; }
+  @media (max-width: 39.99rem) {
+    .hz-connections :is(tbody, tr, td), .hz-connections { display: block; }
+    .hz-connections thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .hz-connections tr { padding-block: 0.7rem; border-top: 1px solid var(--color-border-subtle); }
+    .hz-connections td { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.5rem; padding: 0.2rem 0; border: 0; }
+    .hz-connections td::before { content: attr(data-label); color: var(--color-ink-muted); }
+    .hz-connections td:last-child:has(button) { display: block; width: auto; padding-top: 0.5rem; text-align: left; }
+    .hz-connections td:last-child:has(button)::before { content: none; }
+  }
   .hz-badge { padding: 0.1rem 0.6rem; border-radius: 999px; background: var(--color-panel-hover); color: var(--color-ink-muted); font-size: max(0.8125rem, var(--smallest-text)); font-weight: 600; white-space: nowrap; }
   .hz-badge[data-tone='on'] { background: color-mix(in srgb, var(--color-positive) 18%, transparent); color: var(--color-positive); }
   .hz-badge[data-tone='error'] { background: color-mix(in srgb, var(--color-negative) 18%, transparent); color: var(--color-negative); }

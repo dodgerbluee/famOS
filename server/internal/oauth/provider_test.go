@@ -169,12 +169,8 @@ func TestProvidersComeFromSettingsAndTheEnvironment(t *testing.T) {
 
 func TestNamesOfNewProviders(t *testing.T) {
 	database := testDB(t)
-	familyID := seedFamily(t, database)
 	registry := NewRegistry(database, &config.Config{OAuthProvider: "authentik"})
-	if _, err := database.Exec(`INSERT INTO oauth_providers (id, name, display_name, provider_type, client_id, client_secret, issuer_url) VALUES ('1', 'home-login', 'x', 'generic_oidc', 'c', 's', 'https://a.example.com');
-		INSERT INTO family_members (id, name, role, color, family_id, oauth_provider, oauth_issuer, oauth_provider_id) VALUES
-			('old', 'Old', 'parent', '#fff', '` + familyID + `', 'work', '', '1'),
-			('known', 'Known', 'parent', '#fff', '` + familyID + `', 'school', 'https://s.example.com', '1')`); err != nil {
+	if _, err := database.Exec(`INSERT INTO oauth_providers (id, name, display_name, provider_type, client_id, client_secret, issuer_url) VALUES ('1', 'home-login', 'x', 'generic_oidc', 'c', 's', 'https://a.example.com')`); err != nil {
 		t.Fatal(err)
 	}
 	for button, want := range map[string]string{
@@ -182,46 +178,34 @@ func TestNamesOfNewProviders(t *testing.T) {
 		"  Été & Co. ":            "t-co",
 		"家":                       "sso",
 		"Home login":              "home-login-2",
-		"Authentik":               "authentik-2", // the environment has that one
-		"Work":                    "work-2",      // nobody knows which server its account was from
-		"School":                  "school",      // that account is tied to its own server
+		"Authentik!":              "authentik-2", // the environment has that one
 		strings.Repeat("ab ", 30): strings.Repeat("ab-", 13) + "a",
 	} {
-		if got, err := registry.NewName(button); err != nil || got != want {
+		if got, err := registry.NewName(database, "", button); err != nil || got != want {
 			t.Errorf("%q is called %q, want %q (%v)", button, got, want, err)
 		}
 	}
 }
 
-// Before issuers were stored, an account was tied to the name of its provider.
-func TestOlderAccountsGetTheIssuerOfTheirProvider(t *testing.T) {
+func TestProvidersShareNoNames(t *testing.T) {
 	database := testDB(t)
-	familyID := seedFamily(t, database)
-	if _, err := database.Exec(`INSERT INTO oauth_providers (id, name, display_name, provider_type, client_id, client_secret, issuer_url, enabled) VALUES ('1', 'home', 'x', 'generic_oidc', 'c', 's', 'https://a.example.com/', 0);
-		INSERT INTO family_members (id, name, role, color, family_id, oauth_provider, oauth_provider_id) VALUES
-			('dad', 'Dad', 'parent', '#fff', '` + familyID + `', 'home', '7'), ('aunt', 'Aunt', 'parent', '#fff', '` + familyID + `', 'authentik', '7'),
-			('gone', 'Gone', 'parent', '#fff', '` + familyID + `', 'removed', '7')`); err != nil {
+	registry := NewRegistry(database, &config.Config{OAuthProvider: "authentik"})
+	if _, err := database.Exec(`INSERT INTO oauth_providers (id, name, display_name, provider_type, client_id, client_secret, issuer_url) VALUES
+		('1', 'home', 'Home login', 'generic_oidc', 'c', 's', 'https://a.example.com'), ('2', 'work', 'Work', 'generic_oidc', 'c', 's', 'https://a.example.com')`); err != nil {
 		t.Fatal(err)
 	}
-	registry := NewRegistry(database, &config.Config{OAuthProvider: "authentik", OAuthIssuerURL: "https://env.example.com"})
-	registry.Load()
-	who := func(provider, issuer string) string {
-		member, err := GetMemberByIdentity(database, Identity{provider, issuer, "7"})
-		if err != nil {
-			t.Fatal(err)
+	for _, step := range []struct {
+		name, button string
+		want         error
+	}{{"", "HOME login", ErrButtonNameTaken}, {"", "authentik", ErrButtonNameTaken}, {"Home", "Other", ErrNameTaken}, {"authentik", "Other", ErrNameTaken}, {"other", "Other", nil}} {
+		if _, err := registry.NewName(database, step.name, step.button); err != step.want {
+			t.Errorf("%q with %q: %v", step.name, step.button, err)
 		}
-		if member == nil {
-			return ""
-		}
-		return member.ID
 	}
-	if who("home", "https://a.example.com") != "dad" || who("authentik", "https://env.example.com") != "aunt" || who("removed", "") != "" {
-		t.Fatal("accounts are tied to the wrong server")
+	if err := registry.CheckButtonName(database, "1", "work"); err != ErrButtonNameTaken {
+		t.Errorf("another name: %v", err)
 	}
-	// A new address does not take them along.
-	database.Exec(`UPDATE oauth_providers SET issuer_url = 'https://b.example.com'`)
-	registry.Reload()
-	if who("home", "https://b.example.com") != "" || who("any-name", "https://a.example.com") != "dad" {
-		t.Fatal("accounts moved to another server")
+	if err := registry.CheckButtonName(database, "1", "home login"); err != nil {
+		t.Errorf("its own name: %v", err)
 	}
 }

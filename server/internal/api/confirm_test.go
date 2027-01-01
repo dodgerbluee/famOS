@@ -28,7 +28,6 @@ var lasting = map[string]struct {
 	"another client":            {"PUT", "/api/admin/oauth-providers/off", `"clientId":"thief"`, 200},
 	"another client secret":     {"PUT", "/api/admin/oauth-providers/off", `"clientSecret":"thief"`, 200},
 	"another kind of provider":  {"PUT", "/api/admin/oauth-providers/off", `"providerType":"authentik"`, 200},
-	"let anyone join":           {"PUT", "/api/admin/oauth-providers/off", `"autoRegister":true`, 200},
 	"turn a provider on":        {"PUT", "/api/admin/oauth-providers/off", `"displayName":"Other","enabled":true`, 200},
 	"give a kid a first one":    {"PUT", "/api/family/robin", `"username":"robin","password":"kids"`, 200},
 }
@@ -140,6 +139,7 @@ func TestEverydayChangesToPeopleNeedNoPassword(t *testing.T) {
 		// As the form sends it, with everything that stays as it was.
 		{"PUT", "/api/admin/oauth-providers/off", `{"displayName":"Renamed","providerType":"generic_oidc","clientId":"c","issuerUrl":"https://old.example.com","scopes":"openid,email","autoRegister":true,"enabled":true}`, 200},
 		{"PUT", "/api/admin/oauth-providers/off", `{"autoRegister":false}`, 200},
+		{"PUT", "/api/admin/oauth-providers/off", `{"autoRegister":true}`, 200},
 		{"PUT", "/api/admin/oauth-providers/off", `{"enabled":false}`, 200},
 		{"DELETE", "/api/admin/oauth-providers/off", "", 200},
 	} {
@@ -184,7 +184,7 @@ func TestWrongTriesCountForOneSession(t *testing.T) {
 		"own username":      {"PUT", "/api/family/mom", `{"username":"mum",`},
 		"own email":         {"PUT", "/api/family/mom", `{"email":"mum@example.com",`},
 		"connect":           {"POST", "/api/account/connect", `{"provider":"old",`},
-		"disconnect":        {"POST", "/api/account/disconnect", `{`},
+		"disconnect":        {"POST", "/api/account/disconnect", `{"provider":"off",`},
 		"delete":            {"POST", "/api/account/delete", `{`},
 		"someone's":         {"PUT", "/api/family/sam", `{"username":"sam","password":"kids",`},
 		"a new admin":       {"PUT", "/api/family/dad", `{"role":"admin",`},
@@ -201,7 +201,7 @@ func TestWrongTriesCountForOneSession(t *testing.T) {
 			expect(t, send(router, other[0], other[1], other[2]+right, stolen), 429, what+", then "+next)
 		}
 		// Not for another one of the same person, nor for anyone else.
-		expect(t, send(router, "POST", "/api/account/disconnect", `{`+right, session("mom")), 200, what+", from another device")
-		expect(t, send(router, "POST", "/api/account/disconnect", `{`+right, session("dad")), 200, what+", by someone else")
+		expect(t, send(router, "POST", "/api/account/disconnect", `{"provider":"off",`+right, session("mom")), 200, what+", from another device")
+		expect(t, send(router, "POST", "/api/account/disconnect", `{"provider":"off",`+right, session("dad")), 200, what+", by someone else")
 	}
 }

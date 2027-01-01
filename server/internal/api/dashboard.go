@@ -11,12 +11,14 @@ import (
 	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/oauth"
 	"github.com/dodgerbluee/famOS/server/internal/service"
 	"golang.org/x/sync/errgroup"
 )
 
 type DashboardHandler struct {
 	db       *db.DB
+	registry *oauth.Registry
 	cash     *service.CashService
 	cal      *service.CalendarService
 	chores   *service.ChoreTemplateService
@@ -162,7 +164,7 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	})
 
 	g.Go(func() error {
-		members, err := listFamilyMembers(h.db)
+		members, err := listFamilyMembers(h.db, h.registry)
 		if err != nil {
 			setErr("family", err)
 			return nil
@@ -262,7 +264,11 @@ func (h *DashboardHandler) Get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func listFamilyMembers(database *db.DB) ([]FamilyMember, error) {
+func listFamilyMembers(database *db.DB, registry *oauth.Registry) ([]FamilyMember, error) {
+	connections, err := registry.Connections(database, "")
+	if err != nil {
+		return nil, err
+	}
 	rows, err := database.Query(`SELECT ` + familyMemberColumns + ` FROM family_members WHERE role != 'kiosk' ORDER BY sort_order, name`)
 	if err != nil {
 		return nil, err
@@ -275,6 +281,7 @@ func listFamilyMembers(database *db.DB) ([]FamilyMember, error) {
 		if err := rows.Scan(m.fields()...); err != nil {
 			return nil, err
 		}
+		m.SingleSignOn = new(len(connections[m.ID]) > 0)
 		members = append(members, m)
 	}
 	return members, rows.Err()

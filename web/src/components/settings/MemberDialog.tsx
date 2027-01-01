@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, type FamilyMember } from '../../api/client';
+import { api, type Connection, type FamilyMember } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
-import { refreshFamily, REMOVAL, shortestPassword, showMember } from '../../lib/family';
+import { refreshFamily, REMOVAL, shortestPassword, showMember, type AdminUser } from '../../lib/family';
 import { ageOn } from '../../lib/people';
+import { useQuery } from '../../lib/query';
 import { toast } from '../../lib/toast';
 import { useToday } from '../../hooks/useNow';
 import { Avatar } from '../ui/Avatar';
@@ -11,8 +12,8 @@ import { ColorChoice, FIRST_COLOR } from '../ui/ColorChoice';
 import { FormDialog } from '../ui/FormDialog';
 import { Dialog } from '../ui/Dialog';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
-import { Badge, SettingRow } from '../ui/SettingRow';
 import { AvatarPhotoPicker } from './AvatarPhotoPicker';
+import { ConnectionsTable } from './ConnectionsTable';
 import { MemberPermissions } from './MemberPermissions';
 import { useOwnPassword } from './ownPassword';
 
@@ -49,10 +50,11 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const self = member.id === user?.memberId;
-  const [connected, setConnected] = useState(Boolean(member.singleSignOn));
+  const { data: users } = useQuery<AdminUser[]>(isAdmin && !self ? '/api/admin/users' : null, () => api.get('/api/admin/users'));
+  const connections = users?.find(({ id }) => id === member.id)?.connections;
   const [adjusting, setAdjusting] = useState(false);
-  const [disconnecting, setDisconnecting] = useState(false);
-  const signsIn = member.canLogin || connected;
+  const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
+  const signsIn = member.canLogin || Boolean(member.singleSignOn);
   const isAdult = member.role !== 'kid';
   const [form, setForm] = useState({
     name: member.name, color: member.color, birthday: member.birthday || '', avatarUrl: member.avatarUrl || '',
@@ -80,11 +82,10 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
     refreshFamily();
   };
 
-  const disconnect = async () => {
-    await api.post(`/api/admin/users/${member.id}/disconnect`, {});
-    setConnected(false);
-    showMember(member.id, { provider: '' });
-    toast(`Single sign-on is disconnected for ${member.name}`, 'success');
+  const disconnect = async ({ provider, providerName }: Connection) => {
+    await api.post(`/api/admin/users/${member.id}/disconnect`, { provider });
+    showMember(member.id, { connections: connections?.filter((connection) => connection.provider !== provider) });
+    toast(`${providerName} is disconnected for ${member.name}`, 'success');
     refreshFamily();
   };
 
@@ -110,12 +111,14 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
           ? <p className="text-ink-muted">Your username, email and password are in <Link className="text-brand-soft underline" to="/settings/account">Account</Link>.</p>
           : <>
             {isAdult && <label className="hz-field">Email<input type="email" className="hz-input" autoComplete="off" value={form.email} onChange={(event) => set({ email: event.target.value })} /></label>}
-            <SignInFields role={member.role} known={member.canLogin} singleSignOn={connected} username={form.username} password={form.password} onChange={set} />
+            <SignInFields role={member.role} known={member.canLogin} singleSignOn={member.singleSignOn} username={form.username} password={form.password} onChange={set} />
           </>}
-        {isAdmin && !self && connected && (
-          <SettingRow title="Single sign-on" badge={<Badge status="on">Connected</Badge>} about={member.canLogin ? 'They can also sign in with their password' : 'Set a password first, or they can’t get in'}>
-            <button type="button" className="hz-button" disabled={!member.canLogin} onClick={() => setDisconnecting(true)}>Disconnect</button>
-          </SettingRow>
+        {Boolean(connections?.length) && (
+          <section>
+            <h3 className="font-semibold">Single sign-on</h3>
+            <p className="pb-2 text-ink-muted">{member.canLogin ? 'They can also sign in with their password' : 'Set a password first, or they can’t get in'}</p>
+            <ConnectionsTable connections={connections!} disabled={!member.canLogin} onDisconnect={setDisconnecting} />
+          </section>
         )}
         {isAdmin && !self && (
           <fieldset>
@@ -128,10 +131,10 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
       </FormDialog>
       {disconnecting && (
         <ConfirmDialog
-          danger title={`Disconnect single sign-on for ${member.name}?`} action="Disconnect"
+          danger title={`Disconnect ${disconnecting.providerName} for ${member.name}?`} action="Disconnect"
           message="They are signed out and sign in with their password. They can connect again with that password. To keep someone out, disable the account instead."
-          onConfirm={disconnect}
-          onClose={() => setDisconnecting(false)}
+          onConfirm={() => disconnect(disconnecting)}
+          onClose={() => setDisconnecting(null)}
         />
       )}
     </>

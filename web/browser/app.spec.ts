@@ -335,6 +335,28 @@ test('display choices reach every open screen', async ({ browser, request }) => 
   await expect(clock).toHaveText(/[AP]M/);
 });
 
+test('what is typed while a display change draws the page again is kept', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  const slow = await page.context().newCDPSession(page);
+  const save = async (data: Record<string, string>) => expect((await request.put('/api/settings', { data })).ok()).toBeTruthy();
+  try {
+    for (let round = 0; round < 8; round++) {
+      await save({ display_clock: '', display_currency_symbol: '' });
+      await slow.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      await page.goto('/settings?section=display');
+      await expect(page.getByLabel('Currency symbol')).toHaveValue('$');
+      await slow.send('Emulation.setCPUThrottlingRate', { rate: 4 + round });
+      await page.getByRole('group', { name: 'Clock' }).getByRole('button', { name: '13:30' }).click();
+      await page.getByLabel('Currency symbol').fill('€');
+      await page.keyboard.press('Enter');
+      await expect.poll(async () => (await (await request.get('/api/config')).json()).currencySymbol).toBe('€');
+    }
+  } finally {
+    await save({ display_clock: '', display_currency_symbol: '' });
+  }
+});
+
 test('an open screen gets display choices when answers are slow or lost', async ({ browser, request }) => {
   await adminApi(request);
   const page = await pageFor(browser, 'alex');

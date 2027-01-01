@@ -150,7 +150,7 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 		return ask("POST", `{"password":"`+password+`"}`, pending)
 	}
 	identity := func() (id string) {
-		database.QueryRow(`SELECT COALESCE(oauth_provider_id, '') FROM family_members WHERE id = 'mom'`).Scan(&id)
+		database.QueryRow(`SELECT subject FROM oauth_connections WHERE member_id = 'mom'`).Scan(&id)
 		return id
 	}
 	offered()
@@ -171,7 +171,7 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 	expect(t, ask("DELETE", "", pending), 200, "cancel")
 	expect(t, link("pw"), 409, "link after cancelling")
 	offered()
-	database.Exec(`UPDATE family_members SET oauth_provider = 'home', oauth_issuer = ?, oauth_provider_id = 'other' WHERE id = 'mom'`, service.URL)
+	database.Exec(`INSERT INTO oauth_connections (id, member_id, provider_id, issuer, subject) SELECT 'other', 'mom', id, ?, 'other' FROM oauth_providers WHERE name = 'home'`, service.URL)
 	expect(t, link("pw"), 409, "link an account that was connected to something else meanwhile")
 	if got, rec := signIn("mom", nil); !strings.Contains(got.Get("error"), "already connected") || sessionOf(rec) != "" {
 		t.Fatalf("an account that has another identity: %v", got)
@@ -179,14 +179,15 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 	if identity() != "other" {
 		t.Fatalf("the identity was replaced by %q", identity())
 	}
-	database.Exec(`UPDATE family_members SET oauth_provider = '', oauth_provider_id = '' WHERE id = 'mom'`)
+	database.Exec(`DELETE FROM oauth_connections`)
 	offered()
 	if done := link("pw"); done.Code != 200 || sessionOf(done) == "" || identity() != "id-mom" {
 		t.Fatalf("link: %d %s, connected to %q", done.Code, done.Body, identity())
 	}
-	database.Exec(`UPDATE family_members SET oauth_provider = '', oauth_provider_id = '' WHERE id = 'mom'`)
+	database.Exec(`DELETE FROM oauth_connections`)
 	expect(t, link("pw"), 409, "link twice")
-	database.Exec(`UPDATE family_members SET oauth_provider = 'home', oauth_provider_id = 'id-mom' WHERE id = 'mom'`)
+	offered()
+	expect(t, link("pw"), 200, "link again")
 	if got, rec := signIn("mom", nil); got.Get("error") != "" || sessionOf(rec) == "" {
 		t.Fatalf("sign-in after linking: %v", got)
 	}
@@ -195,9 +196,12 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 		t.Fatalf("sign-in that began in another browser: %v", got)
 	}
 	otherBrowser = false
-	database.Exec(`UPDATE family_members SET password_hash = '', oauth_issuer = ?, oauth_provider_id = 'someone-before' WHERE id = 'mom'`, service.URL)
-	if got, rec := signIn("mom", nil); !strings.Contains(got.Get("error"), "already connected") || sessionOf(rec) != "" {
-		t.Fatalf("a reused username took over an account: %v", got)
+	database.Exec(`UPDATE oauth_connections SET subject = 'someone-before'`)
+	for _, password := range []string{"", hash} {
+		database.Exec(`UPDATE family_members SET password_hash = ? WHERE id = 'mom'`, password)
+		if got, rec := signIn("mom", nil); !strings.Contains(got.Get("error"), "already connected to someone else") || sessionOf(rec) != "" {
+			t.Fatalf("a reused username took over an account: %v", got)
+		}
 	}
 	// Neither does one that was never used with single sign-on, although whoever is
 	// signed in to it stays so.
@@ -205,7 +209,7 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	database.Exec(`UPDATE family_members SET oauth_provider = '', oauth_provider_id = '' WHERE id = 'mom'`)
+	database.Exec(`UPDATE family_members SET password_hash = '' WHERE id = 'mom'; DELETE FROM oauth_connections`)
 	if got, rec := signIn("mom", nil); !strings.Contains(got.Get("error"), "Ask an admin to set one") || sessionOf(rec) != "" {
 		t.Fatalf("an account without a password: %v", got)
 	}
@@ -284,7 +288,7 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 		t.Fatalf("after connecting: %s", to)
 	}
 	var connected string
-	if database.QueryRow(`SELECT oauth_provider_id FROM family_members WHERE id = 'mom'`).Scan(&connected); connected != "id-mom-at-work" {
+	if database.QueryRow(`SELECT subject FROM oauth_connections WHERE member_id = 'mom'`).Scan(&connected); connected != "id-mom-at-work" {
 		t.Fatalf("connected %q", connected)
 	}
 

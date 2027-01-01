@@ -14,7 +14,7 @@ export function UsersTab() {
   const { data: members } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'));
   const [open, setOpen] = useState<FamilyMember | 'add' | null>(null);
   const signIn = (user: AdminUser) => {
-    if (!user.hasPassword && !user.provider) return 'does not sign in';
+    if (!user.hasPassword && !user.connections.length) return 'does not sign in';
     return user.lastSignInAt ? `last signed in ${formatDate(new Date(user.lastSignInAt), timezone, { month: 'short', day: 'numeric', year: 'numeric' })}` : 'no sign-in recorded yet';
   };
 
@@ -28,7 +28,7 @@ export function UsersTab() {
           return (
             <button
               key={user.id} type="button" className="hz-row hz-row--press" disabled={!member}
-              onClick={() => { if (member) setOpen({ ...member, ...user, canLogin: user.hasPassword, singleSignOn: Boolean(user.provider) }); }}
+              onClick={() => { if (member) setOpen({ ...member, ...user, canLogin: user.hasPassword, singleSignOn: user.connections.length > 0 }); }}
             >
               <Avatar name={user.name} color={user.color} photo={user.avatarUrl} size={44} />
               <span className="hz-row-copy">

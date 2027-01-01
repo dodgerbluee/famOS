@@ -1,3 +1,4 @@
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { expect, type APIRequestContext, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
 
@@ -40,4 +41,43 @@ export async function calendarFeed(title: string, day: string): Promise<{ url: s
   const server = createServer((_, response) => response.end(body));
   await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
   return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}/family.ics`, server };
+}
+
+/** A sign-in service that lets everyone in as `person`, without asking anything. */
+export async function signInService(person: string) {
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const nonces = new Map<string, string>();
+  const service = { person, url: '', close: () => { server.closeAllConnections(); server.close(); } };
+  const server = createServer((request, response) => {
+    const { pathname, searchParams } = new URL(request.url!, service.url);
+    const answer = (value: unknown) => response.setHeader('Content-Type', 'application/json').end(JSON.stringify(value));
+    const who = { sub: `id-${service.person}`, preferred_username: service.person, name: service.person };
+    if (pathname === '/authorize') {
+      const code = randomUUID();
+      nonces.set(code, searchParams.get('nonce')!);
+      const back = new URL(searchParams.get('redirect_uri')!);
+      back.search = new URLSearchParams({ code, state: searchParams.get('state')! }).toString();
+      response.writeHead(302, { Location: back.href }).end();
+    } else if (pathname === '/token') {
+      let body = '';
+      request.on('data', (chunk) => { body += chunk; }).on('end', () => {
+        const now = Math.floor(Date.now() / 1000);
+        const signed = `${part({ alg: 'RS256', kid: 'k' })}.${part({ ...who, iss: service.url, aud: 'c', nonce: nonces.get(new URLSearchParams(body).get('code')!), iat: now, exp: now + 60 })}`;
+        answer({ access_token: 'a', token_type: 'Bearer', id_token: `${signed}.${sign('sha256', Buffer.from(signed), privateKey).toString('base64url')}` });
+      });
+    } else if (pathname === '/keys') answer({ keys: [{ ...publicKey.export({ format: 'jwk' }), alg: 'RS256', use: 'sig', kid: 'k' }] });
+    else if (pathname === '/me') answer(who);
+    else answer({ issuer: service.url, authorization_endpoint: `${service.url}/authorize`, token_endpoint: `${service.url}/token`, jwks_uri: `${service.url}/keys`, userinfo_endpoint: `${service.url}/me`, id_token_signing_alg_values_supported: ['RS256'] });
+  });
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+  service.url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  return service;
+}
+
+/** Adds a sign-in provider as the admin. Its client ID is the one that signInService knows. */
+export async function addProvider(request: APIRequestContext, displayName: string, issuerUrl: string) {
+  const response = await request.post('/api/admin/oauth-providers', { data: { displayName, clientId: 'c', clientSecret: 's', issuerUrl, currentPassword: PASSWORD } });
+  expect(response.ok()).toBeTruthy();
+  return (await response.json()).id as string;
 }
