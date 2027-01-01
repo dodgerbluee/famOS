@@ -235,10 +235,10 @@ test('logs can be read and filtered by an admin', async ({ browser, request }) =
   await adminApi(request);
   const page = await pageFor(browser, 'alex');
   await page.goto('/admin/logs');
-  await expect(page.getByText(/Horizon is listening/)).toBeVisible();
+  await expect(page.getByText(/alex signed in from/).first()).toBeVisible();
   await page.getByRole('button', { name: /^Show/ }).click();
   await page.getByRole('option', { name: 'Errors', exact: true }).click();
-  await expect(page.getByText(/Horizon is listening/)).toHaveCount(0);
+  await expect(page.getByText(/alex signed in from/)).toHaveCount(0);
 });
 
 test('someone who only uses single sign-on can be edited and turned off', async ({ browser, request }) => {
