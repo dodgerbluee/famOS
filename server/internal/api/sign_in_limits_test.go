@@ -45,6 +45,9 @@ func TestHugeSignInsAreRefusedFirst(t *testing.T) {
 	}
 	admin := sessionOf(signInFrom(router, "192.0.2.1", "mom", "right-one-1"))
 	expect(t, send(router, "POST", "/api/family", `{"name":"X","role":"kid","color":"#fff","username":"`+long+`","password":"long-enough"}`, admin), 400, "choose a long name")
+	for _, name := range []string{`a\nb`, `a\u0007b`, `a\u0085b`} {
+		expect(t, send(router, "POST", "/api/family", `{"name":"X","role":"kid","color":"#fff","username":"`+name+`","password":"long-enough"}`, admin), 400, "choose a name with a control character")
+	}
 }
 
 type countingBody struct {

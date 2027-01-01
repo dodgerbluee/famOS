@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/sandershome/server/internal/auth"
+	"github.com/sandershome/server/internal/config"
 )
 
 func TestWhatSomeoneBeganEndsWhenTheirAccountChanges(t *testing.T) {
@@ -91,4 +93,28 @@ func TestKnownBrowsersAreForgottenWhenTheAccountChanges(t *testing.T) {
 	}
 	expect(t, signInFrom(router, "192.0.2.50", "mom", "right-one-1", known), 429, "a browser known from before")
 	expect(t, signInFrom(router, "192.0.2.1", "mom", "right-one-1"), 429, "an address known from before")
+}
+
+func TestKnownBrowserCookies(t *testing.T) {
+	router, database := buildTestRouter(t)
+	send(router, "POST", "/api/setup", newFamily, "")
+	limiter := newSignInLimiter(&config.Config{SessionSecret: "s"}, database)
+	since := limiter.since("mom")
+	cookie := func(expires time.Time) string {
+		return fmt.Sprintf("b.%d.%s", expires.Unix(), limiter.sign("b", expires.Unix(), since))
+	}
+	later := time.Now().Add(time.Hour)
+	if _, ok := limiter.knownBrowser(cookie(later), since); !ok {
+		t.Error("a good cookie is refused")
+	}
+	if _, ok := limiter.knownBrowser(cookie(time.Now().Add(-time.Hour)), since); ok {
+		t.Error("a cookie works after its time")
+	}
+	if _, ok := limiter.knownBrowser(strings.Replace(cookie(later), fmt.Sprint(later.Unix()), fmt.Sprint(later.Unix()+9), 1), since); ok {
+		t.Error("its time can be changed")
+	}
+	database.Exec(`UPDATE family_members SET password_hash = 'another' WHERE username = 'mom'`)
+	if limiter.since("mom") == since {
+		t.Error("a cookie outlives the password")
+	}
 }
