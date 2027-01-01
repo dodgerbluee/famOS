@@ -45,7 +45,9 @@ func setupOAuthAPI(t *testing.T, cfg *config.Config) (*db.DB, http.Handler, *oau
 	r.Get("/api/auth/oauth/providers", h.Providers)
 	r.Get("/api/auth/oauth/login", h.Login)
 	r.Get("/api/auth/oauth/callback", h.Callback)
+	r.Get("/api/auth/oauth/link", h.Pending)
 	r.Post("/api/auth/oauth/link", h.Link)
+	r.Delete("/api/auth/oauth/link", h.CancelLink)
 	r.With(auth.AuthMiddleware(database, cfg.SessionSecret)).Post("/api/account/connect", h.Connect)
 	r.Get("/api/admin/oauth-providers", admin.List)
 	r.Post("/api/admin/oauth-providers", admin.Create)
@@ -145,25 +147,5 @@ func TestOAuthLoginRequiresProvider(t *testing.T) {
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/auth/oauth/login", nil))
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status %d", w.Code)
-	}
-}
-
-func TestOAuthLinkToken(t *testing.T) {
-	token, err := auth.SignOAuthLink("secret", auth.OAuthLinkClaims{
-		ProviderName:   "authentik",
-		OAuthID:        "sub",
-		OAuthUsername:  "alex",
-		TargetMemberID: "m1",
-		TargetUsername: "alex",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	claims, err := auth.VerifyOAuthLink("secret", token)
-	if err != nil || claims.TargetMemberID != "m1" {
-		t.Fatalf("%v %+v", err, claims)
-	}
-	if _, err := auth.VerifyOAuthLink("other", token); err == nil {
-		t.Fatal("expected invalid signature")
 	}
 }

@@ -58,6 +58,20 @@ CREATE TABLE IF NOT EXISTS oauth_states (
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Someone who signed in and still has to type the password of the account it belongs to.
+CREATE TABLE IF NOT EXISTS oauth_pending_links (
+	token_hash TEXT PRIMARY KEY,
+	member_id TEXT NOT NULL REFERENCES family_members(id) ON DELETE CASCADE,
+	username TEXT NOT NULL,
+	access_changes INTEGER NOT NULL,
+	provider_name TEXT NOT NULL,
+	issuer TEXT NOT NULL,
+	oauth_id TEXT NOT NULL,
+	-- What the account was connected to then, which no longer exists.
+	replaces TEXT NOT NULL,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS oauth_providers (
 	id TEXT PRIMARY KEY,
 	name TEXT NOT NULL UNIQUE,

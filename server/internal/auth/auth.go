@@ -340,6 +340,7 @@ func EndConnecting(tx execer, memberID string) error {
 	for _, statement := range []string{
 		`UPDATE family_members SET access_changes = access_changes + 1 WHERE id = ?`,
 		`DELETE FROM oauth_states WHERE member_id = ?`,
+		`DELETE FROM oauth_pending_links WHERE member_id = ?`,
 	} {
 		if _, err := tx.Exec(statement, memberID); err != nil {
 			return err

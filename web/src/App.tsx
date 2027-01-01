@@ -57,6 +57,7 @@ const PairKiosk = lazyPage(() => import('./pages/PairKiosk').then((m) => ({ defa
 const SetupKiosk = lazyPage(() => import('./pages/SetupKiosk').then((m) => ({ default: m.SetupKiosk })));
 const ApproveKiosk = lazyPage(() => import('./pages/ApproveKiosk').then((m) => ({ default: m.ApproveKiosk })));
 const OAuthComplete = lazyPage(() => import('./pages/OAuthComplete').then((m) => ({ default: m.OAuthComplete })));
+const OAuthConnect = lazyPage(() => import('./pages/OAuthConnect').then((m) => ({ default: m.OAuthConnect })));
 
 function RouteFallback() {
   return (
@@ -231,6 +232,7 @@ function Pages() {
             <Routes>
               <Route path="/login" element={<Login />} />
               <Route path="/auth/oauth/complete" element={<OAuthComplete />} />
+              <Route path="/auth/oauth/connect" element={<OAuthConnect />} />
               <Route path="/setup" element={<Setup />} />
               <Route path="/join/:token" element={<JoinFamily />} />
               <Route path="/kiosk/setup" element={<SetupKiosk />} />

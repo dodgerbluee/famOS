@@ -74,7 +74,7 @@ func TestResolveLinkedOAuthID(t *testing.T) {
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash, oauth_provider, oauth_issuer, oauth_provider_id)
 		VALUES (?, 'Alex', 'admin', '#89b4fa', ?, 'alex', 'hash', 'authentik', 'https://id.example.com', 'sub-1')`, id, familyID)
 
-	member, created, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-1"}, NormalizedUser{ID: "sub-1", Username: "alex"}, false)
+	member, created, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-1"}, NormalizedUser{ID: "sub-1", Username: "alex"}, false, everything)
 	if err != nil || created || member == nil || member.ID != id {
 		t.Fatalf("got member=%v created=%v err=%v", member, created, err)
 	}
@@ -87,7 +87,7 @@ func TestResolveUsernameWithPasswordRequiresLink(t *testing.T) {
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash)
 		VALUES (?, 'Alex', 'admin', '#89b4fa', ?, 'alex', 'hashed')`, id, familyID)
 
-	_, _, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-9"}, NormalizedUser{ID: "sub-9", Username: "Alex"}, true)
+	_, _, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-9"}, NormalizedUser{ID: "sub-9", Username: "Alex"}, true, everything)
 	var linkErr *LinkRequiredError
 	if !errors.As(err, &linkErr) || linkErr.MemberID != id {
 		t.Fatalf("want link required, got %v", err)
@@ -101,12 +101,12 @@ func TestResolveUsernameNeverLinksWithoutPassword(t *testing.T) {
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash)
 		VALUES (?, 'Alex', 'parent', '#89b4fa', ?, 'alex', '')`, id, familyID)
 
-	member, created, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-2"}, NormalizedUser{ID: "sub-2", Username: "alex"}, false)
+	member, created, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-2"}, NormalizedUser{ID: "sub-2", Username: "alex"}, false, everything)
 	if !errors.Is(err, ErrPasswordFirst) || created || member != nil {
 		t.Fatalf("got %+v created=%v err=%v", member, created, err)
 	}
 	// Not even when anyone may join.
-	if _, created, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-2"}, NormalizedUser{ID: "sub-2", Username: "ALEX"}, true); !errors.Is(err, ErrPasswordFirst) || created {
+	if _, created, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-2"}, NormalizedUser{ID: "sub-2", Username: "ALEX"}, true, everything); !errors.Is(err, ErrPasswordFirst) || created {
 		t.Fatalf("with automatic accounts: created=%v err=%v", created, err)
 	}
 	var linked string
@@ -121,7 +121,7 @@ func TestResolveSkipsKioskUsername(t *testing.T) {
 	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username)
 		VALUES (?, 'Kitchen', 'kiosk', '#89b4fa', ?, 'alex')`, uuid.New().String(), familyID)
 
-	_, _, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-3"}, NormalizedUser{ID: "sub-3", Username: "alex"}, false)
+	_, _, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-3"}, NormalizedUser{ID: "sub-3", Username: "alex"}, false, everything)
 	if !errors.Is(err, ErrNoAccount) {
 		t.Fatalf("want no account (kiosk ignored), got %v", err)
 	}
@@ -131,7 +131,7 @@ func TestResolveAutoRegister(t *testing.T) {
 	database := testDB(t)
 	familyID := seedFamily(t, database)
 
-	member, created, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-4"}, NormalizedUser{ID: "sub-4", Username: "alex", DisplayName: "Alex"}, true)
+	member, created, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-4"}, NormalizedUser{ID: "sub-4", Username: "alex", DisplayName: "Alex"}, true, everything)
 	if err != nil || !created || member == nil {
 		t.Fatalf("got %+v created=%v err=%v", member, created, err)
 	}
@@ -143,7 +143,7 @@ func TestResolveAutoRegister(t *testing.T) {
 func TestResolveAutoRegisterDisabled(t *testing.T) {
 	database := testDB(t)
 	seedFamily(t, database)
-	_, _, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-5"}, NormalizedUser{ID: "sub-5", Username: "alex"}, false)
+	_, _, err := ResolveUser(database, Identity{"authentik", "https://id.example.com", "sub-5"}, NormalizedUser{ID: "sub-5", Username: "alex"}, false, everything)
 	if !errors.Is(err, ErrNoAccount) {
 		t.Fatalf("got %v", err)
 	}
@@ -177,4 +177,41 @@ func seedFamily(t *testing.T, database *db.DB) string {
 		t.Fatal(err)
 	}
 	return id
+}
+
+func everything(string) bool { return true }
+
+func TestOnlyAConnectionThatStillWorksIsInTheWay(t *testing.T) {
+	database := testDB(t)
+	familyID := seedFamily(t, database)
+	database.Exec(`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash, oauth_provider, oauth_issuer, oauth_provider_id)
+		VALUES ('alex', 'Alex', 'admin', '#89b4fa', ?, 'alex', 'hash', 'home', 'https://old.example.com', '1')`, familyID)
+	registry := NewRegistry(database, nil)
+	elsewhere := Identity{"home", "https://new.example.com", "1"}
+	if member, _, err := ResolveUser(database, elsewhere, NormalizedUser{ID: "1", Username: "robin"}, false, registry.Configured); !errors.Is(err, ErrNoAccount) {
+		t.Fatalf("number 1 of another issuer got in as %+v (%v)", member, err)
+	}
+	// Alex moves along with the password, now that the old one is gone.
+	var link *LinkRequiredError
+	if _, _, err := ResolveUser(database, elsewhere, NormalizedUser{ID: "1", Username: "alex"}, false, registry.Configured); !errors.As(err, &link) {
+		t.Fatalf("want link required, got %v", err)
+	}
+	token, err := CreatePending(database, link, elsewhere)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := FinishPending(database, token); err != nil {
+		t.Fatal(err)
+	}
+	if member, _, err := ResolveUser(database, elsewhere, NormalizedUser{ID: "1", Username: "alex"}, false, registry.Configured); err != nil || member.ID != "alex" {
+		t.Fatalf("after connecting again: %+v, %v", member, err)
+	}
+	// Not while it exists, even turned off, and neither at the same provider nor at another.
+	database.Exec(`INSERT INTO oauth_providers (id, name, display_name, provider_type, client_id, client_secret, issuer_url, scopes, enabled, created_at, updated_at)
+		VALUES ('p', 'home', 'Home', 'generic_oidc', 'c', 's', 'https://new.example.com/', '', 0, '', '')`)
+	for _, other := range []Identity{{"work", "https://work.example.com", "9"}, {"home", "https://new.example.com", "2"}} {
+		if _, _, err := ResolveUser(database, other, NormalizedUser{ID: other.Subject, Username: "alex"}, false, registry.Configured); !errors.Is(err, ErrOtherIdentity) {
+			t.Fatalf("%+v: want another identity, got %v", other, err)
+		}
+	}
 }

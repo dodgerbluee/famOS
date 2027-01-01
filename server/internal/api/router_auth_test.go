@@ -108,7 +108,7 @@ func TestAppRoutesRequireSession(t *testing.T) {
 		"GET /api/setup/status": true, "POST /api/setup": true,
 		"POST /api/auth/login": true, "GET /api/auth/oauth/providers": true,
 		"GET /api/auth/oauth/login": true, "GET /api/auth/oauth/callback": true,
-		"POST /api/auth/oauth/link": true, "POST /api/invites/accept": true,
+		"GET /api/auth/oauth/link": true, "POST /api/auth/oauth/link": true, "DELETE /api/auth/oauth/link": true, "POST /api/invites/accept": true,
 		"POST /api/kiosks/pending": true, "GET /api/kiosks/pending/{token}": true, "POST /api/kiosks/claim": true,
 	}
 	parameters := regexp.MustCompile(`\{[^}]+\}`)

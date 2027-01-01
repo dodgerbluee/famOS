@@ -78,6 +78,17 @@ func (r *Registry) VouchesFor(name, issuer string) *Provider {
 	return nil
 }
 
+// Configured says whether a provider with this address exists, also one that is turned
+// off. Someone connected to one that is gone, or that leads elsewhere, can connect again.
+func (r *Registry) Configured(issuer string) bool {
+	if r.VouchesFor("", issuer) != nil {
+		return true
+	}
+	var found bool
+	err := r.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM oauth_providers WHERE RTRIM(TRIM(issuer_url), '/') = ?)`, issuer).Scan(&found)
+	return err != nil || found
+}
+
 var notInName = regexp.MustCompile(`[^a-z0-9]+`)
 
 // NewName makes the name that links use from the one on the button. It leaves out the
