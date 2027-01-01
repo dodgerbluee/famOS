@@ -15,8 +15,8 @@ warn() { echo "WARNING: $*" >&2; }
 own_files() {
   dir=$1; shift
   if [ -L "$dir" ] || [ ! -d "$dir" ] || [ -e "$dir/PG_VERSION" ]; then return 0; fi
-  for name; do
-    find "$dir" -xdev -mindepth 1 -maxdepth 1 -type f -user 0 -name "$name" \
+  for pattern; do # Not "name": the script keeps the name of the database there.
+    find "$dir" -xdev -mindepth 1 -maxdepth 1 -type f -user 0 -name "$pattern" \
       -exec chown -h "$app_user:$app_user" {} + 2>/dev/null || true
   done
 }

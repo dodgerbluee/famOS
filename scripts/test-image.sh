@@ -69,6 +69,15 @@ check "a shared folder of user 1000" 10001 0
 [ "$(docker exec "$name" stat -c %u /data /data/mine | tr '\n' ' ')" = "1000 1000 " ] || { failed=1; echo "FAILED: took over a shared folder"; }
 docker restart "$name" >/dev/null; check "a shared folder of user 1000, again" 10001 0
 
+# Files that are neither root's nor open to Horizon keep their owner, and the server keeps
+# the rights it needs to read them.
+for file in famos.db encryption-key session-secret; do
+  prepare root; in_volume "chown 1000:1000 /data/$file; chmod 600 /data/$file"; start "$image"
+  check "$file of user 1000, mode 600" 0 1
+  docker logs "$name" 2>&1 | grep -q "^WARNING: /data/$file cannot be used" || { failed=1; echo "FAILED: the warning does not name $file"; }
+  [ "$(in_volume "stat -c '%u %a' /data/$file")" = "1000 600" ] || { failed=1; echo "FAILED: changed $file"; }
+done
+
 # A database from before it was called famos is used under its old name, also by commands
 # and when DATABASE_PATH still says so.
 for setting in "" /data/sandershome.db; do

@@ -72,6 +72,13 @@ func becomeOwner(database string) error {
 	if os.Geteuid() != 0 || !ok || owner.Uid == 0 {
 		return nil
 	}
+	// Only the server's user can read the key. When that is not who owns the database,
+	// neither can open both, so the server runs as root and so does this.
+	if key, err := os.Stat(filepath.Join(filepath.Dir(database), "encryption-key")); err == nil {
+		if reader, ok := key.Sys().(*syscall.Stat_t); ok && reader.Uid != owner.Uid {
+			return nil
+		}
+	}
 	if err := syscall.Setgroups([]int{int(owner.Gid)}); errors.Is(err, syscall.EPERM) {
 		return nil // This container may not change user, so the server did not either.
 	} else if err != nil {
