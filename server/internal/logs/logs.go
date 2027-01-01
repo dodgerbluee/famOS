@@ -23,13 +23,14 @@ type Entry struct {
 
 const limit = 500
 
+// Warnings are kept apart as well, so that a busy day does not push them out.
 var kept struct {
 	sync.Mutex
-	entries []Entry
+	entries, problems []Entry
 }
 
 // Start makes this the log of the whole program. Messages below Info, such as one
-// per request, go to stdout only: a wall screen asks for something all day.
+// per page that is looked at, go to stdout only: a wall screen asks for something all day.
 func Start() {
 	slog.SetDefault(slog.New(&handler{Handler: slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug})}))
 }
@@ -38,10 +39,14 @@ func Start() {
 func Recent(level slog.Level) []Entry {
 	kept.Lock()
 	defer kept.Unlock()
-	found := make([]Entry, 0, len(kept.entries))
-	for i := len(kept.entries) - 1; i >= 0; i-- {
-		if kept.entries[i].level >= level {
-			found = append(found, kept.entries[i])
+	entries := kept.entries
+	if level >= slog.LevelWarn {
+		entries = kept.problems
+	}
+	found := make([]Entry, 0, len(entries))
+	for i := len(entries) - 1; i >= 0; i-- {
+		if entries[i].level >= level {
+			found = append(found, entries[i])
 		}
 	}
 	return found
@@ -94,8 +99,15 @@ func (h *handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 func keep(entry Entry) {
 	kept.Lock()
 	defer kept.Unlock()
-	kept.entries = append(kept.entries, entry)
-	if len(kept.entries) > limit {
-		kept.entries = append([]Entry(nil), kept.entries[len(kept.entries)-limit:]...)
+	kept.entries = newest(append(kept.entries, entry))
+	if entry.level >= slog.LevelWarn {
+		kept.problems = newest(append(kept.problems, entry))
 	}
+}
+
+func newest(entries []Entry) []Entry {
+	if len(entries) <= limit {
+		return entries
+	}
+	return append([]Entry(nil), entries[len(entries)-limit:]...)
 }

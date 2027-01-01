@@ -199,7 +199,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	// App data is available only to authenticated family and kiosk sessions.
 
 	r.Group(func(r chi.Router) {
-		r.Use(authMw)
+		r.Use(authMw, noteWho)
 		r.With(announceSettings(hub, "/api/smart/connection")).Route("/api/smart", smartRoutes(database))
 		r.With(auth.RequirePermission("dashboard.view")).Route("/api/christmas", christmasRoutes(database, hub))
 		// music.view is what puts the Music dock entry on screen, so the routes

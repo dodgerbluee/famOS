@@ -273,7 +273,7 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		ensureTaskList(r.Context(), h.db, h.vikunja, member.ID, member.Name, member.Role)
 	}
 
-	if err := h.issueSession(w, r, member.ID); err != nil {
+	if err := h.issueSession(w, r, member.ID, member.Username, provider.DisplayName()); err != nil {
 		redirectError("Authentication failed. Please try again or contact your administrator.")
 		return
 	}
@@ -349,7 +349,7 @@ func (h *OAuthHandler) Link(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "a password is required")
 		return
 	}
-	member, _, token := h.pending(w, r)
+	member, provider, token := h.pending(w, r)
 	if member == nil {
 		return
 	}
@@ -367,6 +367,7 @@ func (h *OAuthHandler) Link(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !right {
+		logs.Warnf("connecting single sign-on failed from %s: wrong password", clientIP(r, h.cfg.TrustedProxies))
 		writeError(w, http.StatusUnauthorized, "Incorrect password")
 		return
 	}
@@ -377,7 +378,8 @@ func (h *OAuthHandler) Link(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setPendingCookie(w, r, "", -1)
-	if err := h.issueSession(w, r, member.MemberID); err != nil {
+	logs.Infof("%s connected %s", member.Username, provider.DisplayName())
+	if err := h.issueSession(w, r, member.MemberID, member.Username, provider.DisplayName()); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -398,11 +400,12 @@ func (h *OAuthHandler) signedIn(r *http.Request) *auth.UserInfo {
 	return user
 }
 
-func (h *OAuthHandler) issueSession(w http.ResponseWriter, r *http.Request, memberID string) error {
+func (h *OAuthHandler) issueSession(w http.ResponseWriter, r *http.Request, memberID, username, provider string) error {
 	token, err := auth.CreateSession(h.db, h.cfg.SessionSecret, memberID, "user")
 	if err != nil {
 		return err
 	}
 	auth.SetSessionCookie(w, r, token, "")
+	logs.Infof("%s signed in with %s from %s", username, provider, clientIP(r, h.cfg.TrustedProxies))
 	return nil
 }
