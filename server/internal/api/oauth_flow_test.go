@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/config"
 )
 
 // fakeSignInService is a small OpenID Connect provider. person is who signs in
@@ -118,22 +118,75 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 		t.Fatalf("replayed token: %v", got)
 	}
 
-	// The username matches an account with a password, so it must be proven once.
-	got, rec := signIn("mom", nil)
-	if got.Get("linkRequired") != "true" || sessionOf(rec) != "" {
-		t.Fatalf("first sign-in: %v", got)
+	// The username matches an account with a password, so it must be proven once, in the
+	// browser that signed in. The address must not say anything that could be passed on.
+	var pending *http.Cookie
+	offered := func() {
+		t.Helper()
+		_, rec := signIn("mom", nil)
+		if to := rec.Header().Get("Location"); to != "http://example.com/auth/oauth/connect" || sessionOf(rec) != "" {
+			t.Fatalf("first sign-in went to %s", to)
+		}
+		pending = nil
+		for _, cookie := range rec.Result().Cookies() {
+			if cookie.Name == pendingCookie {
+				pending = cookie
+			}
+		}
+		if pending == nil || !pending.HttpOnly || pending.SameSite != http.SameSiteStrictMode || pending.MaxAge != 600 {
+			t.Fatalf("cookie: %v", pending)
+		}
+	}
+	ask := func(method, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/api/auth/oauth/link", strings.NewReader(body))
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
 	}
 	link := func(password string) *httptest.ResponseRecorder {
-		body, _ := json.Marshal(map[string]string{"linkToken": got.Get("linkToken"), "password": password})
-		return send(router, "POST", "/api/auth/oauth/link", string(body), "")
+		return ask("POST", `{"password":"`+password+`"}`, pending)
 	}
+	identity := func() (id string) {
+		database.QueryRow(`SELECT COALESCE(oauth_provider_id, '') FROM family_members WHERE id = 'mom'`).Scan(&id)
+		return id
+	}
+	offered()
+	if shown := ask("GET", "", pending); shown.Code != 200 || !strings.Contains(shown.Body.String(), `"username":"mom"`) {
+		t.Fatalf("what is connected: %d %s", shown.Code, shown.Body)
+	}
+	expect(t, ask("GET", "", nil), 409, "another browser asks what is connected")
+	expect(t, ask("POST", `{"password":"pw"}`, nil), 409, "the right password in another browser")
 	expect(t, link("wrong"), 401, "link with a wrong password")
 	if err := auth.EndUnfinished(database, "mom"); err != nil {
 		t.Fatal(err)
 	}
 	expect(t, link("pw"), 409, "link after a change of the account")
-	got, _ = signIn("mom", nil)
-	expect(t, link("pw"), 200, "link")
+	offered()
+	database.Exec(`UPDATE oauth_pending_links SET created_at = datetime('now', '-11 minutes')`)
+	expect(t, link("pw"), 409, "link after ten minutes")
+	offered()
+	expect(t, ask("DELETE", "", pending), 200, "cancel")
+	expect(t, link("pw"), 409, "link after cancelling")
+	offered()
+	database.Exec(`UPDATE family_members SET oauth_provider = 'home', oauth_issuer = ?, oauth_provider_id = 'other' WHERE id = 'mom'`, service.URL)
+	expect(t, link("pw"), 409, "link an account that was connected to something else meanwhile")
+	if got, rec := signIn("mom", nil); !strings.Contains(got.Get("error"), "already connected") || sessionOf(rec) != "" {
+		t.Fatalf("an account that has another identity: %v", got)
+	}
+	if identity() != "other" {
+		t.Fatalf("the identity was replaced by %q", identity())
+	}
+	database.Exec(`UPDATE family_members SET oauth_provider = '', oauth_provider_id = '' WHERE id = 'mom'`)
+	offered()
+	if done := link("pw"); done.Code != 200 || sessionOf(done) == "" || identity() != "id-mom" {
+		t.Fatalf("link: %d %s, connected to %q", done.Code, done.Body, identity())
+	}
+	database.Exec(`UPDATE family_members SET oauth_provider = '', oauth_provider_id = '' WHERE id = 'mom'`)
+	expect(t, link("pw"), 409, "link twice")
+	database.Exec(`UPDATE family_members SET oauth_provider = 'home', oauth_provider_id = 'id-mom' WHERE id = 'mom'`)
 	if got, rec := signIn("mom", nil); got.Get("error") != "" || sessionOf(rec) == "" {
 		t.Fatalf("sign-in after linking: %v", got)
 	}
@@ -142,8 +195,8 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 		t.Fatalf("sign-in that began in another browser: %v", got)
 	}
 	otherBrowser = false
-	database.Exec(`UPDATE family_members SET password_hash = '', oauth_provider_id = 'someone-before' WHERE id = 'mom'`)
-	if got, rec := signIn("mom", nil); !strings.Contains(got.Get("error"), "another sign-in") || sessionOf(rec) != "" {
+	database.Exec(`UPDATE family_members SET password_hash = '', oauth_issuer = ?, oauth_provider_id = 'someone-before' WHERE id = 'mom'`, service.URL)
+	if got, rec := signIn("mom", nil); !strings.Contains(got.Get("error"), "already connected") || sessionOf(rec) != "" {
 		t.Fatalf("a reused username took over an account: %v", got)
 	}
 	// Neither does one that was never used with single sign-on, although whoever is
@@ -160,6 +213,7 @@ func TestSingleSignOnFromStartToFinish(t *testing.T) {
 		t.Fatalf("signed out: %v", err)
 	}
 	database.Exec(`UPDATE family_members SET password_hash = ? WHERE id = 'mom'`, hash)
+	offered()
 	for range 8 {
 		link("wrong")
 	}

@@ -7,17 +7,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sandershome/server/internal/ai"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
-	"github.com/sandershome/server/internal/service"
+	"github.com/dodgerbluee/famOS/server/internal/ai"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"golang.org/x/sync/errgroup"
 )
 
 type DashboardHandler struct {
 	db       *db.DB
-	cash     *service.SandersCashService
+	cash     *service.CashService
 	cal      *service.CalendarService
 	chores   *service.ChoreTemplateService
 	weather  *service.WeatherService

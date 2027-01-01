@@ -5,7 +5,7 @@ import { useQuery } from '../../lib/query';
 import { formatDate, useTimezone } from '../../lib/timezone';
 import { AddMemberDialog, MemberDialog } from '../settings/MemberDialog';
 import { Avatar } from '../ui/Avatar';
-import { Badge, Section, SettingRow } from '../ui/SettingRow';
+import { Badge, Section } from '../ui/SettingRow';
 import { LoadError, LoadingRows } from '../ui/States';
 
 export function UsersTab() {
@@ -24,16 +24,19 @@ export function UsersTab() {
       {!users && !error && <LoadingRows label="Loading users" />}
       <div className="hz-rows">
         {users?.map((user) => {
-          const member = members?.find(({ id }) => id === user.id);
+          const member = members?.find((one) => one.id === user.id);
           return (
-            <div key={user.id} className="flex items-center gap-3">
+            <button
+              key={user.id} type="button" className="hz-row hz-row--press" disabled={!member}
+              onClick={() => { if (member) setOpen({ ...member, ...user, canLogin: user.hasPassword, singleSignOn: Boolean(user.provider) }); }}
+            >
               <Avatar name={user.name} color={user.color} photo={user.avatarUrl} size={44} />
-              <div className="min-w-0 flex-1">
-                <SettingRow title={user.name} badge={user.disabled && <Badge status="off">Disabled</Badge>} about={[ROLES[user.role], user.username, user.email, signIn(user)].filter(Boolean).join(' · ')}>
-                  {member && <button type="button" className="hz-button" aria-label={`Edit ${user.name}`} onClick={() => setOpen({ ...member, ...user, canLogin: user.hasPassword, singleSignOn: Boolean(user.provider) })}>Edit</button>}
-                </SettingRow>
-              </div>
-            </div>
+              <span className="hz-row-copy">
+                <b><span><span className="sr-only">Edit </span>{user.name}</span><Badge status="off">{user.role === 'admin' ? 'Instance admin' : ROLES[user.role]}</Badge>{user.disabled && <Badge status="error">Disabled</Badge>}</b>
+                <span>{[user.username, user.email, signIn(user)].filter(Boolean).join(' · ')}</span>
+              </span>
+              <svg aria-hidden="true" className="size-4 shrink-0 text-ink-muted" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m7.5 5 5 5-5 5" /></svg>
+            </button>
           );
         })}
       </div>

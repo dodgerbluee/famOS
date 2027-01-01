@@ -7,12 +7,12 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
-	"github.com/sandershome/server/internal/oauth"
-	"github.com/sandershome/server/internal/service"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/oauth"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 )
 
 type OAuthHandler struct {
@@ -239,34 +239,19 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	member, created, err := oauth.ResolveUser(h.db, identity, normalized, provider.AutoRegister())
+	member, created, err := oauth.ResolveUser(h.db, identity, normalized, provider.AutoRegister(), h.registry.Configured)
 	if err != nil {
 		var linkErr *oauth.LinkRequiredError
 		if errors.As(err, &linkErr) {
-			accessChanges, countErr := auth.AccessChanges(h.db, linkErr.MemberID)
-			if countErr != nil {
+			token, err := oauth.CreatePending(h.db, linkErr, identity)
+			if err != nil {
+				logs.Errorf("keep a single sign-on connection: %v", err)
 				redirectError("Authentication failed. Please try again or contact your administrator.")
 				return
 			}
-			token, signErr := auth.SignOAuthLink(h.cfg.SessionSecret, auth.OAuthLinkClaims{
-				ProviderName:   stored.ProviderName,
-				Issuer:         identity.Issuer,
-				OAuthID:        identity.Subject,
-				OAuthUsername:  normalized.Username,
-				TargetMemberID: linkErr.MemberID,
-				TargetUsername: linkErr.Username,
-				AccessChanges:  accessChanges,
-			})
-			if signErr != nil {
-				redirectError("Authentication failed. Please try again or contact your administrator.")
-				return
-			}
-			params := url.Values{
-				"linkRequired": {"true"},
-				"linkToken":    {token},
-				"username":     {linkErr.Username},
-			}
-			http.Redirect(w, r, completeURL+"?"+params.Encode(), http.StatusFound)
+			// The address says nothing about it: only this browser can go on.
+			setPendingCookie(w, r, token, 600)
+			http.Redirect(w, r, origin+"/auth/oauth/connect", http.StatusFound)
 			return
 		}
 		raw := err.Error()
@@ -276,7 +261,7 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 			redirectError("No account found for this identity. Please contact your administrator to create an account.")
 		case errors.Is(err, oauth.ErrNeedsSetup):
 			redirectError("Complete household setup before using SSO.")
-		case errors.Is(err, oauth.ErrDisabled), errors.Is(err, oauth.ErrPasswordFirst), errors.Is(err, oauth.ErrUsernameTaken), errors.Is(err, oauth.ErrLinkedOther), errors.Is(err, oauth.ErrOtherIdentity):
+		case errors.Is(err, oauth.ErrDisabled), errors.Is(err, oauth.ErrPasswordFirst), errors.Is(err, oauth.ErrUsernameTaken), errors.Is(err, oauth.ErrOtherIdentity):
 			redirectError(raw)
 		default:
 			redirectError("Authentication failed. Please try again or contact your administrator.")
@@ -288,40 +273,84 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		ensureTaskList(r.Context(), h.db, h.vikunja, member.ID, member.Name, member.Role)
 	}
 
-	if err := h.issueSession(w, r, member.ID); err != nil {
+	if err := h.issueSession(w, r, member.ID, member.Username, provider.DisplayName()); err != nil {
 		redirectError("Authentication failed. Please try again or contact your administrator.")
 		return
 	}
 	http.Redirect(w, r, completeURL, http.StatusFound)
 }
 
+const pendingCookie = "oauth_connect"
+
+// setPendingCookie holds what finishes a connection. No page can read it, and no other
+// site can make the browser send it.
+func setPendingCookie(w http.ResponseWriter, r *http.Request, token string, seconds int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: pendingCookie, Value: token, Path: "/api/auth/oauth", MaxAge: seconds,
+		HttpOnly: true, Secure: auth.IsHTTPS(r), SameSite: http.SameSiteStrictMode,
+	})
+}
+
+// pending finds the connection that this browser can finish, or answers the request itself.
+func (h *OAuthHandler) pending(w http.ResponseWriter, r *http.Request) (link *oauth.PendingLink, provider *oauth.Provider, token string) {
+	w.Header().Set("Cache-Control", "no-store")
+	if cookie, err := r.Cookie(pendingCookie); err == nil {
+		token = cookie.Value
+	}
+	link, err := oauth.FindPending(h.db, token)
+	if err == nil {
+		if provider = h.registry.Get(link.ProviderName); provider == nil || provider.Identity("").Issuer != link.Issuer {
+			err = oauth.ErrPendingGone // An admin turned it off or changed where it leads.
+		}
+	}
+	if err != nil {
+		h.pendingFailed(w, r, err)
+		return nil, nil, ""
+	}
+	return link, provider, token
+}
+
+func (h *OAuthHandler) pendingFailed(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, oauth.ErrPendingGone) {
+		setPendingCookie(w, r, "", -1)
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	logs.Errorf("connect single sign-on: %v", err)
+	writeError(w, http.StatusInternalServerError, "could not connect it. Try again")
+}
+
+// Pending says which account this browser is about to connect.
+func (h *OAuthHandler) Pending(w http.ResponseWriter, r *http.Request) {
+	if link, provider, _ := h.pending(w, r); link != nil {
+		writeJSON(w, http.StatusOK, map[string]string{"username": link.Username, "provider": provider.DisplayName()})
+	}
+}
+
+// CancelLink forgets the connection of this browser.
+func (h *OAuthHandler) CancelLink(w http.ResponseWriter, r *http.Request) {
+	if cookie, err := r.Cookie(pendingCookie); err == nil {
+		if err := oauth.CancelPending(h.db, cookie.Value); err != nil {
+			h.pendingFailed(w, r, err)
+			return
+		}
+	}
+	setPendingCookie(w, r, "", -1)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// Link connects the account of this browser's sign-in, once its password is right. A
+// wrong one counts as at the sign-in page, so this is no second way to guess.
 func (h *OAuthHandler) Link(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		LinkToken string `json:"linkToken"`
-		Password  string `json:"password"`
+		Password string `json:"password"`
 	}
-	if err := readSmallJSON(r, &req); err != nil || req.LinkToken == "" || req.Password == "" {
-		writeError(w, http.StatusBadRequest, "Link token and password are required")
+	if err := readSmallJSON(r, &req); err != nil || req.Password == "" {
+		writeError(w, http.StatusBadRequest, "a password is required")
 		return
 	}
-
-	claims, err := auth.VerifyOAuthLink(h.cfg.SessionSecret, req.LinkToken)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	member, err := oauth.GetMemberByUsername(h.db, claims.TargetUsername)
-	if err != nil || member == nil || member.ID != claims.TargetMemberID {
-		writeError(w, http.StatusBadRequest, "User account not found")
-		return
-	}
-	if member.Disabled {
-		writeError(w, http.StatusForbidden, oauth.ErrDisabled.Error())
-		return
-	}
-	if member.PasswordHash == "" {
-		writeError(w, http.StatusBadRequest, "Account cannot be linked: no password is set")
+	member, provider, token := h.pending(w, r)
+	if member == nil {
 		return
 	}
 	if tooBusy(w) {
@@ -338,34 +367,24 @@ func (h *OAuthHandler) Link(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !right {
+		logs.Warnf("connecting single sign-on failed from %s: wrong password", clientIP(r, h.cfg.TrustedProxies))
 		writeError(w, http.StatusUnauthorized, "Incorrect password")
 		return
 	}
 	h.logins.reset(r, account)
 
-	linked, err := oauth.LinkUnchangedMember(h.db, member.ID, oauth.Identity{Provider: claims.ProviderName, Issuer: claims.Issuer, Subject: claims.OAuthID}, claims.AccessChanges)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to link account")
+	if err := oauth.FinishPending(h.db, token); err != nil {
+		h.pendingFailed(w, r, err)
 		return
 	}
-	if !linked {
-		writeError(w, http.StatusConflict, "This account changed in the meantime. Start again from the sign-in page.")
-		return
-	}
-	if err := h.issueSession(w, r, member.ID); err != nil {
+	setPendingCookie(w, r, "", -1)
+	logs.Infof("%s connected %s", member.Username, provider.DisplayName())
+	if err := h.issueSession(w, r, member.MemberID, member.Username, provider.DisplayName()); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"memberId":    member.ID,
-		"name":        member.Name,
-		"role":        member.Role,
-		"familyId":    member.FamilyID,
-		"color":       member.Color,
-		"username":    member.Username,
-		"permissions": auth.ResolvePermissions(member.Role, nil),
-	})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 // signedIn is who the browser is signed in as, on addresses that also work without.
@@ -381,11 +400,12 @@ func (h *OAuthHandler) signedIn(r *http.Request) *auth.UserInfo {
 	return user
 }
 
-func (h *OAuthHandler) issueSession(w http.ResponseWriter, r *http.Request, memberID string) error {
+func (h *OAuthHandler) issueSession(w http.ResponseWriter, r *http.Request, memberID, username, provider string) error {
 	token, err := auth.CreateSession(h.db, h.cfg.SessionSecret, memberID, "user")
 	if err != nil {
 		return err
 	}
 	auth.SetSessionCookie(w, r, token, "")
+	logs.Infof("%s signed in with %s from %s", username, provider, clientIP(r, h.cfg.TrustedProxies))
 	return nil
 }

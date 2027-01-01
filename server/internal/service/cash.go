@@ -8,16 +8,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/db"
 )
 
-type SandersCashService struct {
+type CashService struct {
 	db *db.DB
 }
 
-func NewSandersCashService(database *db.DB) *SandersCashService {
-	return &SandersCashService{db: database}
+func NewCashService(database *db.DB) *CashService {
+	return &CashService{db: database}
 }
 
 type Account struct {
@@ -63,7 +63,7 @@ func parsePhotoURLs(raw string) (string, []string) {
 	return raw, []string{raw}
 }
 
-func (s *SandersCashService) ListAccounts() ([]AccountWithMember, error) {
+func (s *CashService) ListAccounts() ([]AccountWithMember, error) {
 	rows, err := s.db.Query(`
 		SELECT a.id, a.member_id, a.balance, m.name, m.color
 		FROM sanders_cash_accounts a
@@ -87,7 +87,7 @@ func (s *SandersCashService) ListAccounts() ([]AccountWithMember, error) {
 	return accounts, rows.Err()
 }
 
-func (s *SandersCashService) GetAccount(memberID string) (*AccountWithMember, error) {
+func (s *CashService) GetAccount(memberID string) (*AccountWithMember, error) {
 	var a AccountWithMember
 	err := s.db.QueryRow(`
 		SELECT a.id, a.member_id, a.balance, m.name, m.color
@@ -102,7 +102,7 @@ func (s *SandersCashService) GetAccount(memberID string) (*AccountWithMember, er
 }
 
 // CreateTransaction books an amount now, or at the time given for an earlier day.
-func (s *SandersCashService) CreateTransaction(accountID string, amount int, txType, reason, awardedBy, photoURL string, day time.Time) (*Transaction, error) {
+func (s *CashService) CreateTransaction(accountID string, amount int, txType, reason, awardedBy, photoURL string, day time.Time) (*Transaction, error) {
 	if txType == "spend" && amount > 0 {
 		amount = -amount
 	}
@@ -154,7 +154,7 @@ func (s *SandersCashService) CreateTransaction(accountID string, amount int, txT
 	return &t, err
 }
 
-func (s *SandersCashService) DeleteTransaction(id string) error {
+func (s *CashService) DeleteTransaction(id string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -174,7 +174,7 @@ func (s *SandersCashService) DeleteTransaction(id string) error {
 	return tx.Commit()
 }
 
-func (s *SandersCashService) UpdateTransaction(id string, amount *int, reason *string, photoURL *string) (*Transaction, error) {
+func (s *CashService) UpdateTransaction(id string, amount *int, reason *string, photoURL *string) (*Transaction, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
@@ -226,7 +226,7 @@ func (s *SandersCashService) UpdateTransaction(id string, amount *int, reason *s
 	return &t, err
 }
 
-func (s *SandersCashService) GetTransactions(accountID string, limit int) ([]TransactionWithNames, error) {
+func (s *CashService) GetTransactions(accountID string, limit int) ([]TransactionWithNames, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -257,7 +257,7 @@ func (s *SandersCashService) GetTransactions(accountID string, limit int) ([]Tra
 	return txns, rows.Err()
 }
 
-func (s *SandersCashService) GetAccountByMemberID(memberID string) (*Account, error) {
+func (s *CashService) GetAccountByMemberID(memberID string) (*Account, error) {
 	var a Account
 	err := s.db.QueryRow(`SELECT a.id, a.member_id, a.balance FROM sanders_cash_accounts a JOIN family_members m ON m.id = a.member_id WHERE a.member_id = ? AND m.cash_enabled = TRUE`, memberID).
 		Scan(&a.ID, &a.MemberID, &a.Balance)

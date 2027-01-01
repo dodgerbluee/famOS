@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/caldav"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/caldav"
-	"github.com/sandershome/server/internal/db"
 )
 
 func setupCalendarTest(t *testing.T) (*CalendarService, *db.DB, *time.Location) {

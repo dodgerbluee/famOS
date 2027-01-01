@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 type mockCompletedTaskFetcher struct {
@@ -35,14 +35,14 @@ func setupPollerTest(t *testing.T) (*ChorePollerService, *mockCompletedTaskFetch
 		VALUES ('tmpl1', 'Make your bed', '🛏️', 'daily', 5, FALSE, '["kid1"]', 'template:tmpl1', TRUE)`)
 
 	mock := &mockCompletedTaskFetcher{tasksByProject: map[int64][]CompletedTask{}}
-	cashSvc := NewSandersCashService(database)
+	cashSvc := NewCashService(database)
 	svc := NewChorePollerService(database, mock, cashSvc)
 
 	t.Cleanup(func() { database.Close() })
 	return svc, mock, database
 }
 
-func TestPoller_AwardsSandersCashOnCompletion(t *testing.T) {
+func TestPoller_AwardsCashOnCompletion(t *testing.T) {
 	svc, mock, database := setupPollerTest(t)
 
 	mock.tasksByProject[100] = []CompletedTask{
@@ -112,7 +112,7 @@ func TestPoller_DoesNotDeadlockWhenFetcherReadsDB(t *testing.T) {
 	mock.tasksByProject[100] = []CompletedTask{
 		{ID: 10, Title: "Make your bed", DoneAt: "2026-08-08T10:00:00Z", ProjectID: 100, Labels: []string{"template:tmpl1"}},
 	}
-	cashSvc := NewSandersCashService(database)
+	cashSvc := NewCashService(database)
 	svc := NewChorePollerService(database, &dbTouchingCompletedFetcher{db: database, inner: mock}, cashSvc)
 
 	done := make(chan error, 1)

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sandershome/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"golang.org/x/crypto/bcrypt"
 )
 

@@ -23,7 +23,11 @@ func refuseOtherSites(ownAddresses ...string) func(http.Handler) http.Handler {
 
 func fromOwnPage(r *http.Request, ownAddresses []string) bool {
 	origin := r.Header.Get("Origin")
-	if origin == "" || r.Header.Get("Sec-Fetch-Site") == "same-origin" {
+	from := r.Header.Get("Sec-Fetch-Site")
+	if origin == "" {
+		return from == "" || from == "same-origin" || from == "none" // Only browsers send this, and name what asks.
+	}
+	if from == "same-origin" {
 		return true
 	}
 	page, err := url.Parse(origin)

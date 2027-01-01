@@ -15,7 +15,7 @@ export function LogsTab() {
   const [level, setLevel] = useState('');
   const [paused, setPaused] = useState(false);
   const path = `/api/admin/logs${level ? `?level=${level}` : ''}`;
-  const { data: lines, error, refetch } = useQuery<Line[]>(path, () => api.get(path), { refetchInterval: paused ? 0 : 5000 });
+  const { data: lines, error, refetch } = useQuery<Line[]>(path, () => api.get(path), { refetchInterval: paused ? 0 : 2000 });
   const copy = async () => {
     const text = (lines ?? []).map((line) => [line.time, line.level, line.message, line.detail].filter(Boolean).join(' ')).join('\n');
     if (await copyText(text)) toast('Copied', 'success');
@@ -24,11 +24,11 @@ export function LogsTab() {
   return (
     <Section
       title="Logs"
-      intro="The latest lines since the server started, newest first. Keys and passwords are left out."
+      intro="Sign-ins, changes, refused requests and problems since the server started, newest first. Keys and passwords are left out."
       action={<div className="flex flex-wrap gap-2">
         <Select aria-label="Show" value={level} onValueChange={setLevel} className="hz-input w-48">
           <option value="">Everything</option>
-          <option value="warn">Warnings and errors</option>
+          <option value="warn">Warnings</option>
           <option value="error">Errors</option>
         </Select>
         <button type="button" className="hz-button" onClick={() => { if (paused) refetch(); setPaused(!paused); }}>{paused ? 'Resume' : 'Pause'}</button>
@@ -37,7 +37,7 @@ export function LogsTab() {
     >
       {error && <LoadError what="the logs" onRetry={refetch} shown={Boolean(lines)} />}
       {!lines && !error && <LoadingRows label="Loading the logs" />}
-      {lines?.length === 0 && <p className="py-3 text-ink-muted">Nothing here.</p>}
+      {lines?.length === 0 && <p className="py-3 text-ink-muted">No {{ warn: 'warnings', error: 'errors' }[level] ?? 'messages'} since the server started.</p>}
       <ol className="hz-rows">
         {lines?.map((line, i) => (
           <li key={`${line.time}-${i}`} className="py-2 [overflow-wrap:anywhere]">

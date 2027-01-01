@@ -61,7 +61,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
   const save = async () => {
     const photoUrls: string[] = [];
     for (const p of photos) photoUrls.push((await api.upload('/api/uploads', p.file)).url);
-    await api.post('/api/sanders-cash/transactions', {
+    await api.post('/api/cash/transactions', {
       accountId: selectedAccount!.id,
       amount: subtract ? -effectiveAmount : effectiveAmount,
       type: subtract ? 'adjust' : 'earn',

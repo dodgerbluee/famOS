@@ -2,7 +2,9 @@ package api
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
+	"hash/crc32"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -138,6 +140,42 @@ func TestUploadHEICExtension_Rejected(t *testing.T) {
 	w := postPhoto(t, handler, "IMG_0001.HEIC", heicNamedJPEG)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// claimed is a picture that says it is that large, with nothing behind it.
+func claimed(kind string, width, height int) []byte {
+	b32, le16 := binary.BigEndian.AppendUint32, binary.LittleEndian.AppendUint16
+	le24 := func(n int) []byte { return []byte{byte(n), byte(n >> 8), byte(n >> 16)} }
+	riff := func(chunk string, rest []byte) []byte {
+		return append([]byte("RIFF\x40\x00\x00\x00WEBP"+chunk+"\x20\x00\x00\x00"), append(rest, make([]byte, 30)...)...)
+	}
+	switch kind {
+	case "png":
+		header := append(b32(b32([]byte("IHDR"), uint32(width)), uint32(height)), 8, 2, 0, 0, 0)
+		return b32(append([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0d"), header...), crc32.ChecksumIEEE(header))
+	case "gif":
+		return append(le16(le16([]byte("GIF89a"), uint16(width)), uint16(height)), 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0)
+	case "webp":
+		return riff("VP8 ", le16(le16([]byte{0, 0, 0, 0x9d, 1, 0x2a}, uint16(width)), uint16(height)))
+	case "webp lossless":
+		return riff("VP8L", binary.LittleEndian.AppendUint32([]byte{0x2f}, uint32(width-1)|uint32(height-1)<<14))
+	}
+	return riff("VP8X", append([]byte{0, 0, 0, 0}, append(le24(width-1), le24(height-1)...)...))
+}
+
+func TestHugePicturesAreRefused(t *testing.T) {
+	handler := setupUploads(t)
+	for _, kind := range []string{"png", "gif", "webp", "webp lossless", "webp extended"} {
+		for _, size := range []struct{ width, height, want int }{{2048, 1000, 201}, {4096, 4096, 201}, {12000, 10, 400}, {10, 12000, 400}} {
+			rec := postPhoto(t, handler, "photo", claimed(kind, size.width, size.height))
+			if rec.Code != size.want || (size.want == 400 && !strings.Contains(rec.Body.String(), "too large")) {
+				t.Errorf("%s of %dx%d: %d %s", kind, size.width, size.height, rec.Code, rec.Body)
+			}
+		}
+	}
+	if rec := postPhoto(t, handler, "photo.png", []byte("\x89PNG\r\n\x1a\nnothing else")); rec.Code != 400 {
+		t.Errorf("half a picture: %d", rec.Code)
 	}
 }
 

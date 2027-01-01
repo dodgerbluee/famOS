@@ -3,7 +3,7 @@ package service
 import (
 	"testing"
 
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 func setupCurrencyTest(t *testing.T) (*CurrencyService, *db.DB) {

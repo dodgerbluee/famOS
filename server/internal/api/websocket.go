@@ -8,7 +8,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/sandershome/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 )
 
 // Gorilla checks that browser WebSocket origins match the request host.
@@ -27,12 +27,12 @@ type outgoing struct {
 
 // Messages that carry private data. The rest only say that something changed.
 var messagePermissions = map[string]string{
-	"sanders_cash_accounts":    "sanders_cash.view",
-	"sanders_cash_transaction": "sanders_cash.view",
-	"chore_templates_updated":  "chores.view",
-	"motion_alert":             "cameras.view",
-	"calendar_synced":          "calendar.view",
-	"calendar_sync_error":      "calendar.edit",
+	"cash_accounts":           "sanders_cash.view",
+	"cash_transaction":        "sanders_cash.view",
+	"chore_templates_updated": "chores.view",
+	"motion_alert":            "cameras.view",
+	"calendar_synced":         "calendar.view",
+	"calendar_sync_error":     "calendar.edit",
 }
 
 type Client struct {

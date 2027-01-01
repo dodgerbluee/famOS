@@ -5,12 +5,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
-	"github.com/sandershome/server/internal/service"
 )
 
 type AuthHandler struct {
@@ -125,6 +125,7 @@ func (h *AuthHandler) Setup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	auth.SetSessionCookie(w, r, token, "")
+	logs.Infof("%s set up the household from %s", req.Username, clientIP(r, h.cfg.TrustedProxies))
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"memberId": memberID,
@@ -186,6 +187,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	auth.SetSessionCookie(w, r, token, "")
+	logs.Infof("%s signed in from %s", account, clientIP(r, h.cfg.TrustedProxies))
 
 	var name, role, familyID, color, username string
 	h.db.QueryRow(`SELECT name, role, family_id, color, COALESCE(username, '') FROM family_members WHERE id = ?`, memberID).

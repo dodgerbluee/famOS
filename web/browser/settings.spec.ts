@@ -235,10 +235,10 @@ test('logs can be read and filtered by an admin', async ({ browser, request }) =
   await adminApi(request);
   const page = await pageFor(browser, 'alex');
   await page.goto('/admin/logs');
-  await expect(page.getByText(/Horizon is listening/)).toBeVisible();
+  await expect(page.getByText(/alex signed in from/).first()).toBeVisible();
   await page.getByRole('button', { name: /^Show/ }).click();
   await page.getByRole('option', { name: 'Errors', exact: true }).click();
-  await expect(page.getByText(/Horizon is listening/)).toHaveCount(0);
+  await expect(page.getByText(/alex signed in from/)).toHaveCount(0);
 });
 
 test('someone who only uses single sign-on can be edited and turned off', async ({ browser, request }) => {
@@ -346,6 +346,97 @@ test('editing someone under People keeps their email and leaves them turned off'
   await expect(page.getByRole('dialog')).toBeHidden();
   expect(await (await request.get(`/api/family/${id}`)).json()).toMatchObject({ name: 'Louis', email: 'lou@example.com', disabled: true });
   await request.delete(`/api/family/${id}`);
+});
+
+test('a username is changed in the profile, with the current password', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await parent(request, 'Ray');
+  const page = await pageFor(browser, 'ray');
+  await page.goto('/settings/account');
+  await page.getByRole('button', { name: 'Edit profile' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Username').fill('raymond');
+  await dialog.getByLabel('Current password').fill('not this one');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(/not your current password/);
+  await dialog.getByLabel('Current password').fill(PASSWORD);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('main')).toContainText('raymond');
+  await request.delete(`/api/family/${id}`);
+});
+
+test('a photo is cropped in the form itself, which asks before it is thrown away', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/settings/account');
+  await page.getByRole('button', { name: 'Edit profile' }).click();
+  const form = page.getByRole('dialog', { name: 'Edit profile' });
+  const picture = Buffer.from(await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 300;
+    canvas.height = 200;
+    canvas.getContext('2d')!.fillRect(0, 0, 300, 200);
+    return canvas.toDataURL('image/png').split(',')[1];
+  }), 'base64');
+  const choose = () => form.locator('input[type=file]').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: picture });
+  await choose();
+  const crop = form.getByRole('group', { name: 'Adjust photo' });
+  await expect(crop).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(form.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Keep editing' }).click();
+  await crop.getByRole('button', { name: 'Use photo' }).click();
+  await expect(crop).toBeHidden();
+  await expect(form.getByRole('button', { name: 'Remove photo' })).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Save' })).toBeEnabled();
+});
+
+test('a service is tested with what is typed, and nothing is saved', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/integrations/gatus');
+  const main = page.getByRole('main');
+  await main.getByLabel('Address').fill('http://127.0.0.1:1');
+  await main.getByRole('button', { name: 'Test connection' }).click();
+  await expect(main.getByText('Gatus is not answering')).toBeVisible();
+  await expect(main.getByLabel('Address')).toHaveValue('http://127.0.0.1:1');
+  expect((await (await request.get('/api/settings')).json()).gatus_url).toBeFalsy();
+});
+
+test('Home Assistant is on the Integrations page, for an admin', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await parent(request, 'Max');
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/integrations/home-assistant');
+  const main = page.getByRole('main');
+  await main.getByLabel('Address').fill('http://127.0.0.1:1');
+  await main.getByLabel('Access token').fill('made-up');
+  await main.getByRole('button', { name: 'Test connection' }).click();
+  await expect(main.getByText(/Could not read Home Assistant areas/)).toBeVisible();
+  const other = await pageFor(browser, 'max');
+  await other.goto('/integrations/home-assistant');
+  await expect(other).toHaveURL('/integrations/weather');
+  await expect(other.getByRole('link', { name: 'Home Assistant' })).toHaveCount(0);
+  await request.delete(`/api/family/${id}`);
+});
+
+test('connecting an account after single sign-on asks for its password', async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  const sent: unknown[] = [];
+  await page.route('**/api/auth/oauth/link', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { username: 'alex', provider: 'Home login' } });
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 401, json: { error: 'wrong password' } });
+  });
+  await page.goto('/auth/oauth/connect');
+  await expect(page.getByText('An account named alex already exists. Enter its password to connect it.')).toBeVisible();
+  await page.getByLabel('Password').fill('a-guess');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  expect(sent).toEqual([{ password: 'a-guess' }]);
+  expect(new URL(page.url()).search).toBe('');
 });
 
 test('a new email asks for the current password', async ({ browser, request }) => {
@@ -458,13 +549,13 @@ test('an old answer that comes in late does not replace newer news', async ({ br
     await held;
     await route.fulfill({ response: answer });
   }, { times: 1 });
-  const cents = async () => ((await (await request.get('/api/sanders-cash/accounts')).json()) as { memberId: string; balance: number }[]).find((account) => account.memberId === id)!.balance;
+  const cents = async () => ((await (await request.get('/api/cash/accounts')).json()) as { memberId: string; balance: number }[]).find((account) => account.memberId === id)!.balance;
   const socket = page.waitForEvent('websocket');
   await page.goto('/', { waitUntil: 'commit' });
   await asked;
-  const told = (await socket).waitForEvent('framereceived', { predicate: ({ payload }) => String(payload).includes('sanders_cash_accounts') });
+  const told = (await socket).waitForEvent('framereceived', { predicate: ({ payload }) => String(payload).includes('cash_accounts') });
   await expect.poll(() => page.evaluate(() => document.readyState)).toBe('complete');
-  expect((await request.post(`/api/sanders-cash/quick-award/${id}`, { data: { amount: 125, reason: 'Helping' } })).ok()).toBeTruthy();
+  expect((await request.post(`/api/cash/quick-award/${id}`, { data: { amount: 125, reason: 'Helping' } })).ok()).toBeTruthy();
   await told;
   letGo();
   await expect(page.locator('.fixed-horizon-cash')).toContainText(((await cents()) / 100).toFixed(2));

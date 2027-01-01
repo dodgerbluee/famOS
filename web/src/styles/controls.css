@@ -133,6 +133,6 @@ button.horizon-select > span { display: block; overflow: hidden; text-overflow: 
   border-radius: 0.45rem;
   text-align: left;
 }
-.horizon-select-options button[aria-selected='true'] { background: rgb(162 138 255 / 0.13); color: var(--color-brand-soft); }
+.horizon-select-options button[aria-selected='true'] { background: rgb(var(--brand-rgb) / 0.13); color: var(--color-brand-soft); }
 .horizon-select-options button:is(:hover, :focus-visible) { background: var(--color-panel-hover); outline-offset: -2px; }
 .horizon-select-options button:disabled { opacity: 0.5; }

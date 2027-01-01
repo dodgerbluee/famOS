@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 func AuthMiddleware(database *db.DB, secret string) func(http.Handler) http.Handler {

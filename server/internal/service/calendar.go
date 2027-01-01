@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/caldav"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/caldav"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
 )
 
 // LocalCalendar is a calendar kept in this app, for households that have no other.

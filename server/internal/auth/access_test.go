@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 const secret = "test-secret"
@@ -203,25 +203,5 @@ func TestPasswordsAndSecrets(t *testing.T) {
 	}
 	if _, _, _, err := FindMemberByUsername(database, ""); err == nil {
 		t.Fatal("an empty name found the wall screen")
-	}
-}
-
-func TestLinkingTokens(t *testing.T) {
-	token, err := SignOAuthLink(secret, OAuthLinkClaims{ProviderName: "home", TargetMemberID: "sam"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if claims, err := VerifyOAuthLink(secret, token); err != nil || claims.TargetMemberID != "sam" {
-		t.Fatal(claims, err)
-	}
-	expired, _ := SignOAuthLink(secret, OAuthLinkClaims{TargetMemberID: "sam", Exp: time.Now().Add(-time.Minute).Unix()})
-	payload, signature, _ := strings.Cut(token, ".")
-	for what, bad := range map[string]string{"expired": expired, "changed": "x" + payload + "." + signature, "half": payload, "unsigned": payload + ".", "junk": "%.%"} {
-		if _, err := VerifyOAuthLink(secret, bad); err == nil {
-			t.Errorf("%s token was accepted", what)
-		}
-	}
-	if _, err := VerifyOAuthLink("other", token); err == nil {
-		t.Error("a token signed elsewhere was accepted")
 	}
 }

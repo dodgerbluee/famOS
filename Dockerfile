@@ -19,21 +19,23 @@ ARG TARGETOS TARGETARCH
 ARG VERSION=dev
 ARG APP_VERSION=
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
-    -ldflags "-s -w -X github.com/sandershome/server/internal/version.number=$VERSION -X github.com/sandershome/server/internal/version.older=$APP_VERSION" \
-    -o sandershome ./cmd/sandershome/
+    -ldflags "-s -w -X github.com/dodgerbluee/famOS/server/internal/version.number=$VERSION -X github.com/dodgerbluee/famOS/server/internal/version.older=$APP_VERSION" \
+    -o famos ./cmd/famos/
 
 # --- Stage 3: Runtime ---
 FROM alpine:3.25
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates tzdata su-exec \
     && adduser -D -H -u 10001 app && mkdir /data
 WORKDIR /app
-COPY --from=backend /app/server/sandershome .
+COPY --from=backend /app/server/famos .
+# The older name of the program, for commands people wrote down.
+RUN ln -s famos sandershome
 COPY --from=frontend /app/web/dist ./web/dist
 COPY LICENSE NOTICE ./
 COPY docker-entrypoint.sh /usr/local/bin/
 
 ENV PORT=8080 \
-    DATABASE_PATH=/data/sandershome.db \
+    DATABASE_PATH=/data/famos.db \
     STATIC_DIR=/app/web/dist \
     TZ=UTC
 

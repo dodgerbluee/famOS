@@ -5,18 +5,18 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/go-chi/chi/v5"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/service"
 )
 
 type RewardsHandler struct {
 	svc  *service.RewardsService
-	cash *service.SandersCashService
+	cash *service.CashService
 	hub  *Hub
 }
 
-func NewRewardsHandler(svc *service.RewardsService, cash *service.SandersCashService, hub *Hub) *RewardsHandler {
+func NewRewardsHandler(svc *service.RewardsService, cash *service.CashService, hub *Hub) *RewardsHandler {
 	return &RewardsHandler{svc: svc, cash: cash, hub: hub}
 }
 

@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/ai"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/service"
+	"github.com/dodgerbluee/famOS/server/internal/ai"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 )
 
 func TestSchedulerDoesItsFirstRoundAndStops(t *testing.T) {
@@ -42,7 +42,7 @@ func TestSchedulerDoesItsFirstRoundAndStops(t *testing.T) {
 	}
 	cfg := &config.Config{Timezone: "UTC", OllamaURL: "http://127.0.0.1:1"}
 	batch := service.NewBatchService(database)
-	scheduler := NewScheduler(service.NewCalendarService(database, time.UTC), service.NewWeatherService(database, 0, 0, "UTC"), service.NewSandersCashService(database),
+	scheduler := NewScheduler(service.NewCalendarService(database, time.UTC), service.NewWeatherService(database, 0, 0, "UTC"), service.NewCashService(database),
 		ai.NewEngine(cfg, database), batch, nil, nil, nil, database, func(kind string, _ any) {
 			mu.Lock()
 			sent = append(sent, kind)

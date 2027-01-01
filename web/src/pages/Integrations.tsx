@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { AIProviderSettings } from '../components/settings/AIProviderSettings';
 import { ImmichSourcesSettings } from '../components/settings/ImmichSourcesSettings';
 import { FrigateForm, GatusForm, MqttForm, SeerrForm, VikunjaForm, WeatherForm } from '../components/settings/integrations/sections';
+import { HomeAssistantForm } from '../components/settings/integrations/HomeAssistantForm';
 import { KidParticipation } from '../components/settings/KidParticipation';
 import { MusicSettings } from '../components/settings/MusicSettings';
 import { ReportedPhotos } from '../components/settings/ReportedPhotos';
@@ -23,6 +24,7 @@ export function Integrations() {
     { id: 'weather', label: 'Weather', page: <WeatherForm /> },
     { id: 'frigate', label: 'Frigate', page: <FrigateForm /> },
     { id: 'mqtt', label: 'MQTT', page: <MqttForm /> },
+    ...(user?.role === 'admin' ? [{ id: 'home-assistant', label: 'Home Assistant', page: <HomeAssistantForm /> }] : []),
     { id: 'music', label: 'Music', page: <Section title="Music Assistant" intro="Speakers that people can play music on."><MusicSettings /></Section> },
     {
       id: 'immich', label: 'Photos', page: <>

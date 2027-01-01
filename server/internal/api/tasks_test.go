@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/service"
 )
 
 func TestChoreCompletionDeadlineAllowsThreeHoursAfterDueDay(t *testing.T) {

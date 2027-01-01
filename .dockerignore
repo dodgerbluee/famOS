@@ -9,7 +9,7 @@ work
 docs
 specs
 server/data
-server/sandershome
+server/famos
 *.db
 **/*.db
 web/node_modules

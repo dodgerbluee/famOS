@@ -6,13 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
-	"github.com/sandershome/server/internal/ai"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
-	"github.com/sandershome/server/internal/service"
+	"github.com/dodgerbluee/famOS/server/internal/ai"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 )
 
 type BroadcastFunc func(msgType string, payload any)
@@ -20,7 +21,7 @@ type BroadcastFunc func(msgType string, payload any)
 type Scheduler struct {
 	calendar    *service.CalendarService
 	weather     *service.WeatherService
-	cash        *service.SandersCashService
+	cash        *service.CashService
 	engine      *ai.Engine
 	batch       *service.BatchService
 	chorePoller *service.ChorePollerService
@@ -34,7 +35,7 @@ type Scheduler struct {
 func NewScheduler(
 	calendar *service.CalendarService,
 	weather *service.WeatherService,
-	cash *service.SandersCashService,
+	cash *service.CashService,
 	engine *ai.Engine,
 	batch *service.BatchService,
 	chorePoller *service.ChorePollerService,
@@ -97,8 +98,12 @@ func (s *Scheduler) runWeatherRefresh(ctx context.Context) {
 // its copy. BACKUP_DAYS=0 turns this off.
 func (s *Scheduler) runDailyBackup(ctx context.Context) {
 	days := 7
-	if value, err := strconv.Atoi(os.Getenv("BACKUP_DAYS")); err == nil {
-		days = value
+	if given := strings.TrimSpace(os.Getenv("BACKUP_DAYS")); given != "" {
+		if value, err := strconv.Atoi(given); err == nil {
+			days = value
+		} else {
+			logs.Warnf("BACKUP_DAYS=%q is not a number, so %d copies are kept", given, days)
+		}
 	}
 	if days <= 0 || s.db.Dir() == "" {
 		return
@@ -189,7 +194,7 @@ func (s *Scheduler) pollChores(ctx context.Context) {
 		return
 	}
 	if accounts, err := s.cash.ListAccounts(); err == nil {
-		s.broadcast("sanders_cash_accounts", accounts)
+		s.broadcast("cash_accounts", accounts)
 	}
 }
 

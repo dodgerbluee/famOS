@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"github.com/sandershome/server/internal/service"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 )
 
 type VikunjaHandler struct {

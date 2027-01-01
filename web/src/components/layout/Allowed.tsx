@@ -9,7 +9,7 @@ export function Allowed({ to, children }: { to: string; children: ReactNode }) {
   if (hasPermission(to)) return children;
   return (
     <div className="p-[var(--page-gutter)]">
-      <EmptyState icon="🔒" title="This page is not turned on for you">
+      <EmptyState icon="lock" title="This page is not turned on for you">
         <p>Ask a grown-up who runs Horizon if you need it.</p>
         <Link to="/" className="hz-button mt-3">Go Home</Link>
       </EmptyState>

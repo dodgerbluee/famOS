@@ -16,7 +16,7 @@ import (
 	"github.com/emersion/go-webdav/caldav"
 	"github.com/google/uuid"
 
-	"github.com/sandershome/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 )
 
 type CalDAVClient struct {

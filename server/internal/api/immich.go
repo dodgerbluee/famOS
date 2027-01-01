@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/service"
 )
 
 const immichKeyMask = "••••••••"

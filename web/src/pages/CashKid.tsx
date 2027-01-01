@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, type CashGoal, type TransactionWithNames } from '../api/client';
-import { AwardModal } from '../components/sanders-cash/AwardModal';
-import { EarningsBars } from '../components/sanders-cash/EarningsBars';
-import { GoalDialog, GoalProgress } from '../components/sanders-cash/Goals';
-import { PhotoViewer } from '../components/sanders-cash/PhotoViewer';
-import { RewardRequests } from '../components/sanders-cash/RewardRequests';
+import { AwardModal } from '../components/cash/AwardModal';
+import { EarningsBars } from '../components/cash/EarningsBars';
+import { GoalDialog, GoalProgress } from '../components/cash/Goals';
+import { PhotoViewer } from '../components/cash/PhotoViewer';
+import { RewardRequests } from '../components/cash/RewardRequests';
 import { getPhotos } from '../lib/transactionPhotos';
-import { TransactionDialog } from '../components/sanders-cash/TransactionDialog';
-import { refreshCash, useCanActFor, useCash } from '../components/sanders-cash/useCash';
+import { TransactionDialog } from '../components/cash/TransactionDialog';
+import { refreshCash, useCanActFor, useCash } from '../components/cash/useCash';
 import { Avatar } from '../components/ui/Avatar';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { Icon } from '../components/ui/Icon';
 import { EmptyState, LoadError, LoadingRows } from '../components/ui/States';
 import { useAuth } from '../contexts/AuthContext';
 import { useCurrencyName } from '../hooks/useCurrencyName';
@@ -23,7 +24,7 @@ import { formatDate, getDateKey, useTimezone } from '../lib/timezone';
 type View = 'all' | 'earned' | 'spent' | 'photos';
 const VIEWS: { id: View; label: string }[] = [{ id: 'all', label: 'Everything' }, { id: 'earned', label: 'Earned' }, { id: 'spent', label: 'Spent' }, { id: 'photos', label: 'Photos' }];
 
-export function SandersCashKid() {
+export function CashKid() {
   const { memberId } = useParams<{ memberId: string }>();
   const { hasPermission } = useAuth();
   const timezone = useTimezone();
@@ -33,7 +34,7 @@ export function SandersCashKid() {
   const canAward = hasPermission('sanders_cash.award');
   const { kids, requests, loading, error, refetch } = useCash();
   const kid = kids.find((item) => item.account.memberId === memberId);
-  const historyPath = kid ? `/api/sanders-cash/transactions/${kid.account.id}?limit=500` : null;
+  const historyPath = kid ? `/api/cash/transactions/${kid.account.id}?limit=500` : null;
   const history = useQuery<TransactionWithNames[]>(historyPath, () => api.get(historyPath!));
   const [view, setView] = useState<View>('all');
   const [selected, setSelected] = useState<TransactionWithNames | null>(null);
@@ -42,12 +43,12 @@ export function SandersCashKid() {
   const [addingGoal, setAddingGoal] = useState(false);
   const [removingGoal, setRemovingGoal] = useState<CashGoal | null>(null);
 
-  const back = <Link to="/sanders-cash" className="inline-flex min-h-11 items-center text-sm text-brand-soft">← {currencyName}</Link>;
+  const back = <Link to="/cash" className="inline-flex min-h-11 items-center text-sm text-brand-soft">← {currencyName}</Link>;
   if (!kid) {
     return (
       <div className="space-y-4 px-[var(--page-gutter)] py-3">
         {back}
-        {error ? <LoadError what="this account" onRetry={refetch} /> : loading ? <LoadingRows label="Loading account" /> : <EmptyState icon="🐷" title="This account is not available" />}
+        {error ? <LoadError what="this account" onRetry={refetch} /> : loading ? <LoadingRows label="Loading account" /> : <EmptyState icon="wallet" title="This account is not available" />}
       </div>
     );
   }
@@ -74,7 +75,7 @@ export function SandersCashKid() {
           <p className="text-3xl font-bold tabular-nums text-positive">{formatMoney(account.balance)}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {hasPermission('rewards.view') && <Link to={`/sanders-cash/store?kid=${encodeURIComponent(account.memberId)}`} className="hz-button">🎁 Reward store</Link>}
+          {hasPermission('rewards.view') && <Link to={`/cash/store?kid=${encodeURIComponent(account.memberId)}`} className="hz-button"><Icon name="gift" />Reward store</Link>}
           {canAward && <button type="button" className="hz-button hz-button--primary" onClick={() => setAwarding(true)}>Give or take cash</button>}
         </div>
       </header>
@@ -143,7 +144,7 @@ export function SandersCashKid() {
       {addingGoal && <GoalDialog memberId={account.memberId} name={account.memberName} onClose={() => setAddingGoal(false)} />}
       {removingGoal && (
         <ConfirmDialog title={`Remove ${removingGoal.name}?`} message="Only the goal goes away. The cash stays." action="Remove goal"
-          onConfirm={async () => { await api.delete(`/api/sanders-cash/goals/${removingGoal.id}`); refreshCash(); }} onClose={() => setRemovingGoal(null)} />
+          onConfirm={async () => { await api.delete(`/api/cash/goals/${removingGoal.id}`); refreshCash(); }} onClose={() => setRemovingGoal(null)} />
       )}
       {selected && <TransactionDialog txn={selected} canEdit={canAward} onClose={() => setSelected(null)} onUpdated={refreshCash} />}
       {photo !== null && <PhotoViewer photos={photos} startIndex={photo} onClose={() => setPhoto(null)} />}

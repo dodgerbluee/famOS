@@ -10,18 +10,18 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
-	"github.com/sandershome/server/internal/service"
 )
 
 type FamilyHandler struct {
 	db             *db.DB
 	hub            *Hub
-	cash           *service.SandersCashService
+	cash           *service.CashService
 	vikunja        *service.VikunjaService
 	choreTemplates *service.ChoreTemplateService
 	logins         *signInLimiter
@@ -152,7 +152,7 @@ func (h *FamilyHandler) UpdateParticipation(w http.ResponseWriter, r *http.Reque
 			if accounts == nil {
 				accounts = []service.AccountWithMember{}
 			}
-			h.hub.Broadcast("sanders_cash_accounts", accounts)
+			h.hub.Broadcast("cash_accounts", accounts)
 		}
 	}
 	h.Get(w, r)
@@ -349,7 +349,7 @@ func (h *FamilyHandler) Create(w http.ResponseWriter, r *http.Request) {
 		accountID := uuid.New().String()
 		_, err = tx.Exec(`INSERT INTO sanders_cash_accounts (id, member_id, balance) VALUES (?, ?, 0)`, accountID, id)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create sanders cash account")
+			writeError(w, http.StatusInternalServerError, "failed to create the cash account")
 			return
 		}
 	}

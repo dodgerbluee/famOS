@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/oauth"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/oauth"
 )
 
 // checkedProvider knows one client, and keeps every secret that it was sent.
@@ -163,9 +163,9 @@ func TestAnAdminDisconnectsSingleSignOn(t *testing.T) {
 	if kept != 2 {
 		t.Fatal("his invite or wall screen code stopped working")
 	}
-	// A link token that is waiting for his password and a browser that he used before carry the old count.
+	// A connection that is waiting for his password and a browser that he used before carry the old count.
 	if after, _ := auth.AccessChanges(database, "dad"); after == before {
-		t.Fatal("a waiting link token or a known browser still counts")
+		t.Fatal("a waiting connection or a known browser still counts")
 	}
 	if sessions("mom") != 1 || sessions("sam") != 1 || sessions("wall") != 1 || link("sam") != "home:id-sam" {
 		t.Fatal("someone else was touched")
@@ -203,7 +203,7 @@ func TestDisconnectedSingleSignOnConnectsAgainWithThePassword(t *testing.T) {
 	}
 	done := httptest.NewRecorder()
 	router.ServeHTTP(done, back)
-	if to := done.Header().Get("Location"); !strings.Contains(to, "linkRequired=true") || sessionOf(done) != "" {
+	if to := done.Header().Get("Location"); !strings.HasSuffix(to, "/auth/oauth/connect") || sessionOf(done) != "" {
 		t.Fatalf("landed on %s", to)
 	}
 }
@@ -280,7 +280,7 @@ func TestANewAddressDisconnectsEveryone(t *testing.T) {
 	}
 	expect(t, change(`"issuerUrl":"`+old.URL+`/path"`), 400, "another path on the same server")
 	expect(t, change(`"issuerUrl":"`+other.URL+`","clientSecret":"secret"`), 200, "with the secret")
-	if to := signIn("home", other); !strings.Contains(to, "linkRequired=true") {
+	if to := signIn("home", other); !strings.HasSuffix(to, "/auth/oauth/connect") {
 		t.Fatalf("the same person ID at another server: %s", to)
 	}
 	if !strings.Contains(account(), `"provider":""`) {

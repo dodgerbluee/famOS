@@ -44,7 +44,7 @@ function EditTransaction({ txn, onClose, onUpdated }: TxnPopupProps) {
   const [uploading, setUploading] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
-  const path = `/api/sanders-cash/transactions/${txn.id}`;
+  const path = `/api/cash/transactions/${txn.id}`;
 
   const addPhoto = async (file: File) => {
     setUploading(true);

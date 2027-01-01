@@ -3,7 +3,8 @@ import { useUnsavedForm } from '../../lib/unsaved';
 import { temperatureSensors } from './readings';
 import { DeviceSettings } from './DeviceSettings';
 import { RoomSettings } from './RoomSettings';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Dialog } from '../ui/Dialog';
 import { ChristmasArtwork } from '../christmas/ChristmasArtwork';
 import { api } from '../../api/client';
@@ -51,14 +52,12 @@ export function SmartSettings({
         ? 'Rooms'
         : settings.connected
           ? 'Devices'
-          : 'Connection',
+          : 'Setup',
   );
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [bindings, setBindings] = useState(settings.bindings);
   const [mode, setMode] = useState(settings.mode);
-  const [url, setUrl] = useState(settings.url);
-  const [token, setToken] = useState('');
   const [query, setQuery] = useState(initialRoom ?? '');
   const [filter, setFilter] = useState(initialPanel === 'hidden' ? 'Hidden' : 'All');
   const profile = settings.profile;
@@ -69,8 +68,7 @@ export function SmartSettings({
     Object.keys(bindings).length !== Object.keys(settings.bindings).length ||
     Object.entries(bindings).some(([key, value]) => settings.bindings[key] !== value);
   const dirty = changed || settings.mode !== mode;
-  const unsaved = dirty || Boolean(token) || url !== settings.url;
-  useUnsavedForm(unsaved);
+  useUnsavedForm(dirty);
   const update = (key: string, value?: string) => {
     setBindings((current) => {
       const next = { ...current };
@@ -85,7 +83,6 @@ export function SmartSettings({
     setFeedback('');
     try {
       await action();
-      setToken('');
       await reload();
       setFeedback(success);
     } catch (error) {
@@ -99,13 +96,6 @@ export function SmartSettings({
       if (changed) await api.put('/api/smart/bindings', bindings);
       if (settings.mode !== mode) await api.put('/api/smart/access', { mode });
     }, 'Changes saved.');
-  }
-  function connect(e: FormEvent) {
-    e.preventDefault();
-    void run(async () => {
-      await api.put('/api/smart/connection', { url, token });
-      if (url.replace(/\/+$/, '') !== settings.url) setBindings({});
-    }, 'Home Assistant connected.');
   }
   const sourceRooms = new Map(
     areas.map((a) => [a.id, names.filter((name) => matchArea(name, areas, bindings)?.id === a.id)]),
@@ -137,13 +127,13 @@ export function SmartSettings({
       .includes(query.toLowerCase());
   });
   async function dismiss() {
-    if (!busy && (!unsaved || (await askDiscard()))) close();
+    if (!busy && (!dirty || (await askDiscard()))) close();
   }
   return (
     <Dialog title="Smart settings" onClose={dismiss} size="wide" busy={busy} className="smart-dialog">
       <fieldset disabled={busy} className="smart-form">
         <nav>
-          {['Devices', 'Rooms', 'Access', 'Connection'].map((section) => (
+          {['Devices', 'Rooms', 'Access', 'Setup'].map((section) => (
             <button
               key={section}
               aria-pressed={tab === section}
@@ -230,55 +220,15 @@ export function SmartSettings({
               ))}
             </>
           )}
-          {tab === 'Connection' && (
+          {tab === 'Setup' && (
             <>
               <h3>Home Assistant</h3>
               <p>
-                Use the address reachable from the Horizon server and a long-lived access token from your Home
-                Assistant profile.
+                {settings.connected ? 'Connected. ' : 'Not connected yet. '}
+                <Link className="text-brand-soft underline" to="/integrations/home-assistant">
+                  {settings.connected ? 'Change its address or token' : 'Connect it'} under Integrations
+                </Link>
               </p>
-              <form onSubmit={connect}>
-                <label>
-                  Server URL
-                  <input
-                    type="url"
-                    required
-                    placeholder="https://home.example.org"
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Access token
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder={settings.connected ? 'Saved. Enter a new one to replace it.' : ''}
-                    required
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                  />
-                </label>
-                <button disabled={dirty} type="submit">
-                  Test and connect
-                </button>
-                {settings.connected && (
-                  <button
-                    disabled={dirty}
-                    type="button"
-                    onClick={async () => {
-                      if (await askConfirm('Disconnect Home Assistant?', 'Disconnect', { message: 'Its address and token, and the rooms and names you gave to devices, are deleted. Nothing changes in Home Assistant.' }))
-                        void run(async () => {
-                          await api.delete('/api/smart/connection');
-                          setUrl('');
-                          setBindings({});
-                        }, 'Disconnected.');
-                    }}
-                  >
-                    Disconnect
-                  </button>
-                )}
-              </form>
               <ChristmasArtwork disabled={dirty} />
               <h3>Private floor plan</h3>
               <p>

@@ -9,7 +9,7 @@ services:
     volumes:
       - ./data:/data
     environment:
-      - DATABASE_PATH=/data/sandershome.db
+      - DATABASE_PATH=/data/famos.db
       - PORT=8080
       - AI_PROVIDER=${AI_PROVIDER:-ollama}
       # Inside a container, localhost is not this machine. Another address can be

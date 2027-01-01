@@ -3,7 +3,7 @@ import { setQueryData } from './query';
 
 export function seedDashboard(data: DashboardPayload) {
   setQueryData('/api/settings', data.settings);
-  setQueryData('/api/sanders-cash/accounts', data.accounts);
+  setQueryData('/api/cash/accounts', data.accounts);
   setQueryData('/api/chore-templates', data.choreTemplates);
   setQueryData('/api/family', data.family);
   if (data.weather) setQueryData('/api/weather', data.weather);

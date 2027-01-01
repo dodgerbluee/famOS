@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { changeSetting, saveSettings, useSettings } from '../../hooks/useSettingsDraft';
 import { display } from '../../lib/display';
 import { parseMoney } from '../../lib/money';
-import type { RewardPreset } from '../sanders-cash/AwardModal';
+import type { RewardPreset } from '../cash/AwardModal';
 import { FormDialog } from '../ui/FormDialog';
 import { MoneyInput } from '../ui/MoneyInput';
 import { Section, SettingRow } from '../ui/SettingRow';

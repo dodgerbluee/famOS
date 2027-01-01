@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/maphash"
@@ -11,15 +12,17 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
 )
 
 // attemptLimiter slows password and PIN guessing. It counts failures only, so
@@ -129,8 +132,7 @@ func newSignInLimiter(cfg *config.Config, database *db.DB) *signInLimiter {
 func (l *signInLimiter) source(r *http.Request, account string) (source, mark string, known bool) {
 	since := l.since(account)
 	for _, cookie := range r.CookiesNamed(deviceCookie) {
-		id, signature, _ := strings.Cut(cookie.Value, ".")
-		if hmac.Equal([]byte(signature), []byte(l.sign(id, account, since))) {
+		if id, ok := l.knownBrowser(cookie.Value, since); ok {
 			source = "device " + id + "|" + account
 			return source, source + since, true
 		}
@@ -139,10 +141,12 @@ func (l *signInLimiter) source(r *http.Request, account string) (source, mark st
 	return source, source + since, l.trusted.has(source + since)
 }
 
+// since changes with the person, the password, the role and the enabled state.
 func (l *signInLimiter) since(account string) string {
+	var id, hash string
 	var changes int64
-	_ = l.db.QueryRow(`SELECT access_changes FROM family_members WHERE LOWER(username) = LOWER(?) AND username != ''`, account).Scan(&changes)
-	return fmt.Sprintf("\n%d", changes)
+	_ = l.db.QueryRow(`SELECT id, COALESCE(password_hash, ''), access_changes FROM family_members WHERE LOWER(username) = LOWER(?) AND username != ''`, account).Scan(&id, &hash, &changes)
+	return fmt.Sprintf("\n%s %s %d", id, auth.HashSecret(hash)[:16], changes)
 }
 
 // network is what one visitor can pick addresses from: with IPv6 that is a whole /64.
@@ -158,20 +162,39 @@ func network(address string) string {
 	return prefix.String()
 }
 
-func (l *signInLimiter) sign(id, account, since string) string {
-	mac := hmac.New(sha256.New, []byte("known device\n"+l.secret))
-	mac.Write([]byte(id + "\n" + account + since))
+const knownFor = 365 * 24 * time.Hour
+
+// sign covers JSON, in which no value can pass for another.
+func (l *signInLimiter) sign(id string, expires int64, since string) string {
+	payload, _ := json.Marshal(struct {
+		Browser string `json:"browser"`
+		Expires int64  `json:"expires"`
+		Since   string `json:"since"`
+	}{id, expires, since})
+	mac := hmac.New(sha256.New, []byte("known browser\n"+l.secret))
+	mac.Write(payload)
 	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// knownBrowser reads the cookie that remember sets.
+func (l *signInLimiter) knownBrowser(cookie, since string) (id string, ok bool) {
+	parts := strings.Split(cookie, ".")
+	if len(parts) != 3 {
+		return "", false
+	}
+	expires, err := strconv.ParseInt(parts[1], 10, 64)
+	return parts[0], err == nil && time.Now().Unix() < expires && hmac.Equal([]byte(parts[2]), []byte(l.sign(parts[0], expires, since)))
 }
 
 // remember is for a browser where the right password was just typed. Its address
 // counts as known from here too.
 func (l *signInLimiter) remember(w http.ResponseWriter, r *http.Request, account string) {
-	l.trusted.add(network(clientIP(r, l.proxies)) + "|" + account + l.since(account))
-	id := uuid.NewString()
+	since := l.since(account)
+	l.trusted.add(network(clientIP(r, l.proxies)) + "|" + account + since)
+	id, expires := uuid.NewString(), time.Now().Add(knownFor).Unix()
 	http.SetCookie(w, &http.Cookie{
-		Name: deviceCookie, Value: id + "." + l.sign(id, account, l.since(account)), Path: "/api/auth", HttpOnly: true,
-		Secure: auth.IsHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: 365 * 24 * 60 * 60,
+		Name: deviceCookie, Value: fmt.Sprintf("%s.%d.%s", id, expires, l.sign(id, expires, since)), Path: "/api/auth", HttpOnly: true,
+		Secure: auth.IsHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: int(knownFor / time.Second),
 	})
 }
 
@@ -242,6 +265,9 @@ const longestUsername = 100
 func checkUsername(username *string) error {
 	if utf8.RuneCountInString(strings.TrimSpace(*username)) > longestUsername {
 		return fmt.Errorf("a username can be at most %d characters", longestUsername)
+	}
+	if strings.ContainsFunc(strings.TrimSpace(*username), unicode.IsControl) {
+		return errors.New("a username cannot have line breaks or other invisible characters")
 	}
 	return cleanTitle(username, "a username")
 }

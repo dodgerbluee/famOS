@@ -13,11 +13,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/logs"
-	"github.com/sandershome/server/internal/service"
 )
 
 // isHEIF reports whether buf starts with an HEIC/HEIF ftyp box.
@@ -127,6 +127,20 @@ func (h *UploadsHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		ext = ".gif"
 	default:
 		writeError(w, http.StatusBadRequest, "unsupported image format")
+		return
+	}
+
+	width, height, err := pictureSize(file)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if width > maxPictureSide || height > maxPictureSide {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("this photo is too large: at most %d by %d pixels", maxPictureSide, maxPictureSide))
+		return
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to process file")
 		return
 	}
 

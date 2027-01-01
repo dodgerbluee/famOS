@@ -1,14 +1,15 @@
 import type { ReactNode } from 'react';
+import { Icon, type IconName } from './Icon';
 
 export function EmptyState({ icon, title, children, page = false }: {
-  icon: string; title: string; children?: ReactNode;
+  icon: IconName; title: string; children?: ReactNode;
   /** The whole page is empty, so this is its heading. */
   page?: boolean;
 }) {
   const Heading = page ? 'h1' : 'h2';
   return (
     <div className="hz-empty">
-      <span aria-hidden="true">{icon}</span>
+      <Icon name={icon} className="mx-auto size-10 text-ink-muted" />
       <Heading>{title}</Heading>
       {children && <div>{children}</div>}
     </div>

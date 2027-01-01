@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/frigate"
 	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
-	"github.com/sandershome/server/internal/frigate"
 )
 
 // fakeFrigate serves the endpoints the stream proxy depends on: the login

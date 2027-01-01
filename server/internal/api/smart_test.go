@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
 )
 
 func TestSmartAccessAndConnection(t *testing.T) {
@@ -43,7 +43,7 @@ func TestSmartAccessAndConnection(t *testing.T) {
 	}
 	request("", "GET", "settings", "", 401)
 	for _, token := range []string{session("admin", "kiosk"), session("parent", "user"), session("kid", "user")} {
-		for _, route := range []string{"GET settings", "PUT profile", "PUT connection", "DELETE connection", "PUT bindings", "POST control", "GET areas"} {
+		for _, route := range []string{"GET settings", "PUT profile", "PUT connection", "POST connection/test", "DELETE connection", "PUT bindings", "POST control", "GET areas"} {
 			method, path, _ := strings.Cut(route, " ")
 			request(token, method, path, "{}", 403)
 		}
@@ -118,7 +118,13 @@ func TestSmartAccessAndConnection(t *testing.T) {
 		}
 	}))
 	defer fake.Close()
+	if body := request(admin, "POST", "connection/test", `{"url":"`+fake.URL+`","token":"private-token"}`, 200); !strings.Contains(body, `"ok":true`) || strings.Contains(request(admin, "GET", "settings", "", 200), fake.URL) {
+		t.Fatalf("test before saving: %s", body)
+	}
 	request(admin, "PUT", "connection", `{"url":"`+fake.URL+`","token":"private-token"}`, 200)
+	request(admin, "PUT", "connection", `{"url":"`+fake.URL+`","token":""}`, 200)
+	request(admin, "PUT", "connection", `{"url":"http://elsewhere.example.com","token":""}`, 400)
+	request(admin, "POST", "connection/test", `{"url":"http://elsewhere.example.com","token":""}`, 400)
 	request(admin, "PUT", "connection", `{"url":"`+fake.URL+`","token":"invalid"}`, 502)
 	request(admin, "PUT", "profile", `{"version":1,"rooms":["Den"],"views":[{}]}`, 200)
 	request(admin, "PUT", "bindings", `{"area:Den":"den"}`, 200)

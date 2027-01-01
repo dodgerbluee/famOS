@@ -40,7 +40,7 @@ func TestDisplayChoices(t *testing.T) {
 	for _, bad := range []string{`{"display_units":"kelvin"}`, `{"display_timezone":"Mars/Base"}`, `{"display_currency_symbol":"dollars"}`} {
 		expect(t, call("mom", "PUT", "/api/settings", bad), 400, bad)
 	}
-	refusal := call("mom", "POST", "/api/sanders-cash/transactions", `{"accountId":"acc-sam","amount":100,"type":"spend","reason":"Toy"}`)
+	refusal := call("mom", "POST", "/api/cash/transactions", `{"accountId":"acc-sam","amount":100,"type":"spend","reason":"Toy"}`)
 	if !strings.Contains(refusal.Body.String(), "€0.00") {
 		t.Fatalf("money in messages: %s", refusal.Body)
 	}
@@ -91,10 +91,10 @@ func TestEditingCashKeepsTheRules(t *testing.T) {
 	entry := func(body string) string {
 		t.Helper()
 		var made struct{ ID string }
-		rec := call("mom", "POST", "/api/sanders-cash/transactions", body)
+		rec := call("mom", "POST", "/api/cash/transactions", body)
 		expect(t, rec, 201, "add an entry")
 		json.Unmarshal(rec.Body.Bytes(), &made)
-		return "/api/sanders-cash/transactions/" + made.ID
+		return "/api/cash/transactions/" + made.ID
 	}
 	earned := entry(`{"accountId":"acc-sam","amount":1000,"type":"earn","reason":"Birthday"}`)
 	spent := entry(`{"accountId":"acc-sam","amount":400,"type":"spend","reason":"Toy"}`)

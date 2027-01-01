@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 )
 
 type Engine struct {
@@ -60,12 +60,12 @@ type EventEnrichment struct {
 }
 
 type DailyBriefing struct {
-	Date               string   `json:"date"`
-	Summary            string   `json:"summary"`
-	Highlights         []string `json:"highlights"`
-	WeatherSummary     string   `json:"weatherSummary"`
-	CalendarSummary    string   `json:"calendarSummary"`
-	SandersCashSummary string   `json:"sandersCashSummary"`
+	Date            string   `json:"date"`
+	Summary         string   `json:"summary"`
+	Highlights      []string `json:"highlights"`
+	WeatherSummary  string   `json:"weatherSummary"`
+	CalendarSummary string   `json:"calendarSummary"`
+	CashSummary     string   `json:"cashSummary"`
 }
 
 type WeatherInsight struct {
@@ -167,7 +167,7 @@ func (e *Engine) GenerateDailyBriefing(ctx context.Context, eventsJSON, weatherJ
 Current local time: %s (%s). The hourly weather timestamps use local time.
 Today's calendar events: %s
 Weather forecast: %s
-Sanders Cash activity: %s
+Cash activity: %s
 
 Return only a JSON object with "date" set to "%s" and "summary" containing at most two short sentences, under 35 words total.
 - If today has a birthday or anniversary, lead with a direct celebration in your own voice. Keep the names from the calendar. Say "Happy anniversary, Aída and Javier!" instead of suggesting a note, gift, or celebration.

@@ -129,12 +129,12 @@ export function Chores() {
       {error && <LoadError what="chores" shown={chores !== undefined} onRetry={refetch} />}
       {loading && <LoadingRows label="Loading chores" />}
       {!loading && kids.length === 0 && (
-        <EmptyState icon="🧒" title="No kids are using chores yet">
+        <EmptyState icon="people" title="No kids are using chores yet">
           {hasPermission('family.manage') ? <Link to="/settings" className="hz-button hz-button--primary mt-3">Set up family members</Link> : 'A parent can turn chores on in Settings.'}
         </EmptyState>
       )}
       {!loading && !error && kids.length > 0 && chores?.length === 0 && (
-        <EmptyState icon={preview ? '🗓️' : '🌤️'} title={preview ? 'No chores on this day' : 'No chores today'}>
+        <EmptyState icon={preview ? 'calendar' : 'sun'} title={preview ? 'No chores on this day' : 'No chores today'}>
           {canManage && !preview && <button type="button" className="hz-button hz-button--primary mt-3" onClick={() => setEditing('new')}>Add the first one</button>}
         </EmptyState>
       )}

@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 )
 
 const (
@@ -302,6 +302,16 @@ func (s *WeatherService) loadCache() (*WeatherData, time.Time, bool) {
 
 func (s *WeatherService) fetch(ctx context.Context) (*WeatherData, error) {
 	lat, lon := s.userLocation()
+	return s.fetchAt(ctx, lat, lon)
+}
+
+// Check asks for the forecast of a place that need not be saved.
+func (s *WeatherService) Check(ctx context.Context, lat, lon float64) error {
+	_, err := s.fetchAt(ctx, lat, lon)
+	return err
+}
+
+func (s *WeatherService) fetchAt(ctx context.Context, lat, lon float64) (*WeatherData, error) {
 	if lat == 0 && lon == 0 {
 		return nil, ErrNoLocation
 	}

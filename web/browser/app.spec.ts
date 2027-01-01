@@ -73,10 +73,10 @@ test('cash given by a parent shows on every open screen, also after leaving Home
   await page.goto('/');
   await expect(money).toContainText('Robin');
   for (const [amount, balance] of [[250, '2.50'], [500, '7.50']] as const) {
-    expect((await request.post(`/api/sanders-cash/quick-award/${id}`, { data: { amount, reason: 'Helping' } })).ok()).toBeTruthy();
+    expect((await request.post(`/api/cash/quick-award/${id}`, { data: { amount, reason: 'Helping' } })).ok()).toBeTruthy();
     await expect(money).toContainText(balance);
   }
-  await page.goto('/sanders-cash');
+  await page.goto('/cash');
   await page.getByRole('link', { name: 'Home', exact: true }).first().click();
   await expect(money).toContainText('7.50');
 });
@@ -86,16 +86,16 @@ test('a kid asks for a reward and an adult approves it', async ({ browser, reque
   await kid(request, 'Robin');
   expect((await request.post('/api/rewards', { data: { name: 'Movie night', cost: 300 } })).ok()).toBeTruthy();
   const kidPage = await pageFor(browser, 'robin');
-  await kidPage.goto('/sanders-cash/store');
+  await kidPage.goto('/cash/store');
   await kidPage.getByRole('button', { name: /Movie night|Ask/ }).first().click();
   const confirm = kidPage.getByRole('dialog').getByRole('button', { name: /ask|yes|request/i });
   if (await confirm.count()) await confirm.first().click();
   await expect.poll(async () => ((await (await request.get('/api/rewards/redemptions')).json()) as { status: string }[])[0]?.status).toBe('pending');
 
   const adult = await pageFor(browser, 'alex');
-  await adult.goto('/sanders-cash');
+  await adult.goto('/cash');
   await adult.getByRole('button', { name: /approve/i }).first().click();
-  await expect.poll(async () => ((await (await request.get('/api/sanders-cash/accounts')).json()) as { balance: number }[])[0].balance).toBe(450);
+  await expect.poll(async () => ((await (await request.get('/api/cash/accounts')).json()) as { balance: number }[])[0].balance).toBe(450);
 });
 
 test('kids see only the pages meant for them, and changes apply at once', async ({ browser, request }) => {
@@ -163,7 +163,7 @@ test('a lost connection is said out loud', async ({ browser, request }) => {
   await expect(page.getByText('No connection. Showing older information.')).toBeHidden({ timeout: 45_000 });
 });
 
-const PAGES = ['/chores/activity', '/chores/manage', '/', '/calendar', '/chores', '/tasks', '/sanders-cash', '/sanders-cash/store', '/notes', '/countdowns', '/weather', '/settings', '/admin', '/homelab', '/music'];
+const PAGES = ['/chores/activity', '/chores/manage', '/', '/calendar', '/chores', '/tasks', '/cash', '/cash/store', '/notes', '/countdowns', '/weather', '/settings', '/admin', '/homelab', '/music'];
 
 /** Picks from this app's own select control. */
 async function choose(scope: Page | Locator, label: string | RegExp, option: string) {
@@ -287,7 +287,7 @@ test('a new household can plan without any other service', async ({ browser, req
 test('a chore can be added and checked off, and pays', async ({ browser, request }) => {
   await adminApi(request);
   const id = await kid(request, 'Robin');
-  const balance = async () => ((await (await request.get('/api/sanders-cash/accounts')).json()) as { memberId: string; balance: number }[]).find((account) => account.memberId === id)!.balance;
+  const balance = async () => ((await (await request.get('/api/cash/accounts')).json()) as { memberId: string; balance: number }[]).find((account) => account.memberId === id)!.balance;
   const before = await balance();
   expect((await request.post('/api/chore-templates', { data: { title: 'Feed the cat', recurrence: 'daily', rewardAmount: 25, assignedMembers: [id] } })).ok()).toBeTruthy();
   const page = await pageFor(browser, 'robin');
@@ -418,7 +418,7 @@ test('forms in dialogs are accessible', async ({ browser, request }) => {
   const found: string[] = [];
   for (const [path, button] of [
     ['/calendar', /add event|new event/i], ['/chores', /add chore/i], ['/settings?section=calendars', /add calendar/i],
-    ['/settings/people', /^edit /i], ['/settings/people', /^add someone/i], ['/integrations/immich', /add album/i], ['/settings/account', /change password/i], ['/admin/sign-in', /add provider/i], ['/tasks', /add task/i], ['/sanders-cash/store', /add reward/i], ['/countdowns', /countdown/i],
+    ['/settings/people', /^edit /i], ['/settings/people', /^add someone/i], ['/integrations/immich', /add album/i], ['/settings/account', /change password/i], ['/admin/sign-in', /add provider/i], ['/tasks', /add task/i], ['/cash/store', /add reward/i], ['/countdowns', /countdown/i],
   ] as const) {
     await page.goto(path);
     await page.getByRole('main').getByRole('button', { name: button }).first().click();

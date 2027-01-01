@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/db"
 )
 
 func boardSession(t *testing.T, database *db.DB, familyID, role string) *http.Cookie {
@@ -297,7 +297,7 @@ func TestKidParticipationPersistsIndependently(t *testing.T) {
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &member) != nil || member.CashEnabled || !member.ChoresEnabled {
 		t.Fatalf("disable Cash: %d %s", rec.Code, rec.Body)
 	}
-	if rec := boardRequest(t, router, admin, http.MethodGet, "/api/sanders-cash/accounts/"+kidID, nil); rec.Code != http.StatusNotFound {
+	if rec := boardRequest(t, router, admin, http.MethodGet, "/api/cash/accounts/"+kidID, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("paused account status: %d", rec.Code)
 	}
 	rec = update(admin, map[string]bool{"cashEnabled": true, "choresEnabled": false})
@@ -305,7 +305,7 @@ func TestKidParticipationPersistsIndependently(t *testing.T) {
 		t.Fatalf("restore Cash and disable chores: %d %s", rec.Code, rec.Body)
 	}
 	var account struct{ Balance int }
-	rec = boardRequest(t, router, admin, http.MethodGet, "/api/sanders-cash/accounts/"+kidID, nil)
+	rec = boardRequest(t, router, admin, http.MethodGet, "/api/cash/accounts/"+kidID, nil)
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &account) != nil || account.Balance != 450 {
 		t.Fatalf("restored account balance: %d %s", rec.Code, rec.Body)
 	}

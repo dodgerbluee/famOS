@@ -2,6 +2,7 @@ import { laundryReadings, reading, roomTemperature, temperatureSensors } from '.
 import { sceneImage } from '../components/smart/daylight';
 import { useDaylight } from '../components/smart/useDaylight';
 import { useCallback, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { christmasEnabled, christmasSource } from '../components/smart/christmas';
 import { SmartTool } from '../components/smart/SmartTool';
 import { FloorCaption, TeslaCharger } from '../components/smart/SmartParts';
@@ -30,6 +31,7 @@ import '../components/smart/styles/stage.css';
 import '../components/smart/styles/screens.css';
 
 export default function Smart() {
+  const navigate = useNavigate();
   const [chargerOpen, setChargerOpen] = useState(true);
   const [decorations, setDecorations] = useState<Record<string, boolean>>({});
   const [placing, setPlacing] = useState(false);
@@ -278,7 +280,7 @@ export default function Smart() {
             <SmartTool
               icon="settings"
               label={settings.connected ? 'Settings' : 'Connect'}
-              onClick={() => setEditing(true)}
+              onClick={() => { if (settings.connected) setEditing(true); else navigate('/integrations/home-assistant'); }}
             />
           )}
         </div>
@@ -443,8 +445,9 @@ export default function Smart() {
                 <p>
                   {admin
                     ? 'Connect Home Assistant and import your private floor plan for the 3D view.'
-                    : 'An admin can set up Home Assistant here.'}
+                    : 'An admin can set up Home Assistant.'}
                 </p>
+                {admin && !settings.connected && <button onClick={() => navigate('/integrations/home-assistant')}>Connect Home Assistant</button>}
                 {admin && <button onClick={() => setEditing(true)}>Smart settings</button>}
               </>
             )}

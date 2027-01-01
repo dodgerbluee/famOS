@@ -10,17 +10,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/background"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/background"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/service"
 )
 
-// buildTestRouter wires the real router the same way cmd/sandershome does,
+// buildTestRouter wires the real router the same way cmd/famos does,
 // against an in-memory database with no Frigate configured.
 func buildTestRouter(t *testing.T) (http.Handler, *db.DB) {
 	t.Helper()
@@ -108,7 +108,7 @@ func TestAppRoutesRequireSession(t *testing.T) {
 		"GET /api/setup/status": true, "POST /api/setup": true,
 		"POST /api/auth/login": true, "GET /api/auth/oauth/providers": true,
 		"GET /api/auth/oauth/login": true, "GET /api/auth/oauth/callback": true,
-		"POST /api/auth/oauth/link": true, "POST /api/invites/accept": true,
+		"GET /api/auth/oauth/link": true, "POST /api/auth/oauth/link": true, "DELETE /api/auth/oauth/link": true, "POST /api/invites/accept": true,
 		"POST /api/kiosks/pending": true, "GET /api/kiosks/pending/{token}": true, "POST /api/kiosks/claim": true,
 	}
 	parameters := regexp.MustCompile(`\{[^}]+\}`)
@@ -223,4 +223,10 @@ func TestWebSocketRequiresSameOriginAndStopsAfterSessionRevoked(t *testing.T) {
 			t.Fatal("revoked socket received private data")
 		}
 	}
+}
+
+func TestTheOldCashAddressStillWorks(t *testing.T) {
+	_, call := household(t)
+	expect(t, call("dad", "GET", "/api/sanders-cash/accounts", ""), 200, "a page from before the update")
+	expect(t, call("", "GET", "/api/sanders-cash/accounts", ""), 401, "the same without a session")
 }

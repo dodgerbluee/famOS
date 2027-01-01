@@ -21,7 +21,7 @@ export default defineConfig({
     { name: 'iphone', testMatch: 'iphone.spec.ts', dependencies: ['chromium'], use: { ...devices['iPhone 14'], serviceWorkers: 'block', timezoneId: 'America/Chicago' } },
   ],
   webServer: {
-    command: `rm -rf ${folder}/data && mkdir -p ${folder}/data && (cd ../server && go build -o ../web/${folder}/horizon ./cmd/sandershome) && ${folder}/horizon`,
+    command: `rm -rf ${folder}/data && mkdir -p ${folder}/data && (cd ../server && go build -o ../web/${folder}/horizon ./cmd/famos) && ${folder}/horizon`,
     url: `http://localhost:${port}/healthz`,
     timeout: 180_000,
     reuseExistingServer: false,

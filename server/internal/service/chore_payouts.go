@@ -29,7 +29,7 @@ type ChorePayout struct {
 // member + task + day, so a daily chore pays every day while a repeated
 // request, or the background poller seeing the same check-off, pays nothing.
 // It returns nil when nothing was owed.
-func (s *SandersCashService) PayChore(ctx context.Context, ref ChoreCompletionRef) (*ChorePayout, error) {
+func (s *CashService) PayChore(ctx context.Context, ref ChoreCompletionRef) (*ChorePayout, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -89,7 +89,7 @@ func (s *SandersCashService) PayChore(ctx context.Context, ref ChoreCompletionRe
 
 // ChorePayoutSpent says whether taking this chore's reward back would leave the
 // kid below zero.
-func (s *SandersCashService) ChorePayoutSpent(ctx context.Context, ref ChoreCompletionRef) (bool, error) {
+func (s *CashService) ChorePayoutSpent(ctx context.Context, ref ChoreCompletionRef) (bool, error) {
 	var spent bool
 	err := s.db.QueryRowContext(ctx, `SELECT paid.amount > 0 AND account.balance < paid.amount
 		FROM chore_payouts p JOIN sanders_cash_transactions paid ON paid.id = p.transaction_id
@@ -104,7 +104,7 @@ func (s *SandersCashService) ChorePayoutSpent(ctx context.Context, ref ChoreComp
 
 // ReverseChorePayout takes back what a check-off paid when it is undone. Rewards
 // paid before the ledger existed have no row here and are left alone.
-func (s *SandersCashService) ReverseChorePayout(ctx context.Context, ref ChoreCompletionRef) (int, error) {
+func (s *CashService) ReverseChorePayout(ctx context.Context, ref ChoreCompletionRef) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err

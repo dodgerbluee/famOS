@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 // The proxy asks with the family's key, so it may only reach photos in the album.

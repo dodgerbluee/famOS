@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/go-chi/chi/v5"
-	"github.com/sandershome/server/internal/db"
 )
 
 func TestAnAdminInviteIsReadableOnce(t *testing.T) {

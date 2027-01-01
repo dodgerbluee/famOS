@@ -2,11 +2,11 @@
 
 ## Problem Statement
 
-FamOS currently maintains a self-contained chores system in SQLite alongside a read-only Vikunja integration. This means two parallel task systems with no connection between them. Adults have no task management at all. Chores only apply to kids, and there's no way to organize tasks per family member in a structured project hierarchy. Additionally, "Sanders Cash" is hardcoded throughout the app, making it inflexible for other families.
+FamOS currently maintains a self-contained chores system in SQLite alongside a read-only Vikunja integration. This means two parallel task systems with no connection between them. Adults have no task management at all. Chores only apply to kids, and there's no way to organize tasks per family member in a structured project hierarchy. Additionally, "Cash" is hardcoded throughout the app, making it inflexible for other families.
 
 ## Solution
 
-Replace the existing chores system with Vikunja as the source of truth for all task and chore data. FamOS becomes a UI layer over Vikunja — creating projects and tasks via its API, reading them back for display, and layering on famOS-specific concerns (Sanders Cash rewards, kid-friendly chore UI). Each family member gets their own Vikunja sub-project. Adults get a new simple `/tasks` page. The currency name becomes dynamic based on the family name, with an optional custom override.
+Replace the existing chores system with Vikunja as the source of truth for all task and chore data. FamOS becomes a UI layer over Vikunja — creating projects and tasks via its API, reading them back for display, and layering on famOS-specific concerns (Cash rewards, kid-friendly chore UI). Each family member gets their own Vikunja sub-project. Adults get a new simple `/tasks` page. The currency name becomes dynamic based on the family name, with an optional custom override.
 
 ## User Stories
 
@@ -15,10 +15,10 @@ Replace the existing chores system with Vikunja as the source of truth for all t
 3. As an admin, I want to create a chore and assign it to one or more kids, so that each kid sees it in their own project.
 4. As an admin, I want shared chores to create independent task copies in each assigned kid's project, so that each kid is individually responsible.
 5. As an admin, I want to set a chore as daily or weekly, so that Vikunja handles the recurrence automatically.
-6. As an admin, I want to set a Sanders Cash reward amount on a chore, so that kids are automatically paid when they complete it.
+6. As an admin, I want to set a Cash reward amount on a chore, so that kids are automatically paid when they complete it.
 7. As an admin, I want to delete a family member and have their Vikunja project cleaned up, so that no orphaned data remains.
 8. As a kid, I want to see my chores on the `/chores` page with completion toggles, so that I can check off what I've done.
-9. As a kid, I want to earn Sanders Cash automatically when I complete a chore, so that I don't have to wait for a parent to manually award it.
+9. As a kid, I want to earn Cash automatically when I complete a chore, so that I don't have to wait for a parent to manually award it.
 10. As a kid, I want each chore completion to be independent from other kids, so that I'm responsible for my own tasks regardless of what siblings do.
 11. As a kid, I want to see which chores are shared vs. personal, so that I understand what's expected of me.
 12. As a kid, I want to see my reward amount on each chore, so that I know what I'll earn.
@@ -69,16 +69,16 @@ CREATE TABLE IF NOT EXISTS chore_templates (
 - When a chore template is created with multiple assigned members, an independent Vikunja task is created in each member's sub-project.
 - Each task is tagged with a `shared` label in addition to the template label.
 - Completing one kid's copy does not affect any other kid's copy.
-- Each kid earns their own Sanders Cash reward independently upon completion.
+- Each kid earns their own Cash reward independently upon completion.
 
 ### Recurrence
 - Vikunja's native recurring task feature is used. FamOS sets `repeat_after` on the Vikunja task: 86400 seconds for daily, 604800 for weekly. `once` tasks have no repeat.
 - The existing `date_key`-based recurrence logic in the old chores service is not carried forward.
 
-### Sanders Cash integration
+### Cash integration
 - Rewards are kids-only. Adults do not earn currency for task completion.
 - A background poller runs every 2 minutes via the existing scheduler.
-- The poller fetches recently-completed tasks from Vikunja, matches them to `chore_templates` via the `vikunja_label`, and awards Sanders Cash to the completing member.
+- The poller fetches recently-completed tasks from Vikunja, matches them to `chore_templates` via the `vikunja_label`, and awards Cash to the completing member.
 - A tracking mechanism (e.g. storing processed Vikunja task IDs or completion timestamps) prevents double-awarding.
 - When a chore template's `assigned_members` is updated to remove a member, their Vikunja task for that template is deleted.
 
@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS chore_templates (
 - All Vikunja interactions continue to go through this single service.
 
 ### Family member lifecycle changes
-- `api/family.go` Create handler: after inserting the member, call Vikunja API to create a sub-project under "Family", store the returned project ID on the member row. (Extends the existing pattern of creating a Sanders Cash account for kids.)
+- `api/family.go` Create handler: after inserting the member, call Vikunja API to create a sub-project under "Family", store the returned project ID on the member row. (Extends the existing pattern of creating a Cash account for kids.)
 - `api/family.go` Delete handler: delete the member's Vikunja sub-project, update any `chore_templates` that referenced the member in `assigned_members`.
 
 ### Pages and routing
@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS chore_templates (
 ### Dynamic currency name
 - Resolution order: (1) `app_settings` key `currency_name` if set, use it exactly; (2) otherwise, `families.name` + " Cash".
 - A new API endpoint (or extension of existing settings endpoint) returns the resolved currency name.
-- All hardcoded "Sanders Cash" references in the frontend are replaced with the dynamic value. This includes: nav items, page titles, transaction labels, reward store references, chore reward badges.
+- All hardcoded "Cash" references in the frontend are replaced with the dynamic value. This includes: nav items, page titles, transaction labels, reward store references, chore reward badges.
 - The Settings UI gets a new "Family" section at the top with: Family Name (text input, from `families.name`) and Currency Name (text input, optional, placeholder shows auto-derived name).
 
 ### Settings UI
@@ -110,7 +110,7 @@ CREATE TABLE IF NOT EXISTS chore_templates (
 
 - No existing test suite in the codebase. Tests are out of scope for this spec but the following seams are well-suited for future testing:
   - Vikunja service methods — mock the HTTP client, verify correct API calls are made for project/task CRUD.
-  - Background poller — verify that completed tasks are matched to templates and Sanders Cash is awarded exactly once.
+  - Background poller — verify that completed tasks are matched to templates and Cash is awarded exactly once.
   - Currency name resolution — verify the fallback chain (custom override → family name + "Cash").
   - Chore template assignment logic — verify shared chores create the right number of Vikunja tasks and that member removal cleans up correctly.
 

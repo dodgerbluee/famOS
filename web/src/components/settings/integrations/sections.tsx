@@ -69,7 +69,7 @@ export function FrigateForm() {
 }
 
 export function MqttForm() {
-  const draft = useSettingsDraft({ mqtt_port: '1883', mqtt_client_id: 'sandershome', mqtt_base_topic: 'frigate', mqtt_discovery_prefix: 'homeassistant' });
+  const draft = useSettingsDraft({ mqtt_port: '1883', mqtt_client_id: 'famos', mqtt_base_topic: 'frigate', mqtt_discovery_prefix: 'homeassistant' });
   return (
     <SettingsForm title="MQTT" on={Boolean(draft.saved('mqtt_host'))} draft={draft} about="Carries motion alerts from Frigate." test={() => api.post('/api/settings/mqtt/test', {
       host: draft.value('mqtt_host'), port: draft.value('mqtt_port'), username: draft.value('mqtt_username'), password: draft.value('mqtt_password'), clientId: draft.value('mqtt_client_id'),

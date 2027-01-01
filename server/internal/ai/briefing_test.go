@@ -13,8 +13,8 @@ func TestParseDailyBriefingValidJSON(t *testing.T) {
 	if got.Summary != "A calm Sunday." {
 		t.Fatalf("summary = %q", got.Summary)
 	}
-	if got.SandersCashSummary != "No recent activity." {
-		t.Fatalf("legacy Sanders Cash note was not preserved: %q", got.SandersCashSummary)
+	if got.CashSummary != "No recent activity." {
+		t.Fatalf("legacy Cash note was not preserved: %q", got.CashSummary)
 	}
 }
 

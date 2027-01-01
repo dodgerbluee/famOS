@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/sandershome/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"golang.org/x/sync/errgroup"
 )
 

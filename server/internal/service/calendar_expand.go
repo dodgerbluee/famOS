@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sandershome/server/internal/caldav"
+	"github.com/dodgerbluee/famOS/server/internal/caldav"
 )
 
 type storedCalendarEvent struct {

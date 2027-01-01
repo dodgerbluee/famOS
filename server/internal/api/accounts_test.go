@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"github.com/gorilla/websocket"
-	"github.com/sandershome/server/internal/auth"
 )
 
 // send makes a request without a session, or with the given one.
@@ -212,7 +212,7 @@ func TestLiveMessagesSkipPeopleWithoutPermission(t *testing.T) {
 			case <-stop:
 				return
 			case <-time.After(10 * time.Millisecond):
-				hub.Broadcast("sanders_cash_accounts", "private")
+				hub.Broadcast("cash_accounts", "private")
 				hub.Broadcast("notes_updated", nil)
 			}
 		}
@@ -230,11 +230,11 @@ func TestLiveMessagesSkipPeopleWithoutPermission(t *testing.T) {
 
 func TestCorrectingACashEntryMovesTheBalance(t *testing.T) {
 	database, call := household(t)
-	created := call("dad", "POST", "/api/sanders-cash/transactions", `{"accountId":"acc-sam","amount":1000,"type":"earn","reason":"Lawn"}`)
+	created := call("dad", "POST", "/api/cash/transactions", `{"accountId":"acc-sam","amount":1000,"type":"earn","reason":"Lawn"}`)
 	expect(t, created, 201, "award")
 	var entry struct{ ID string }
 	json.Unmarshal(created.Body.Bytes(), &entry)
-	path := "/api/sanders-cash/transactions/" + entry.ID
+	path := "/api/cash/transactions/" + entry.ID
 	balance := func(want int, what string) {
 		t.Helper()
 		var got int

@@ -1,14 +1,14 @@
 package api
 
 import (
-	"github.com/sandershome/server/internal/service"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"net/http"
 
+	"github.com/dodgerbluee/famOS/server/internal/ai"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/ai"
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
 )
 
 type AIProvidersHandler struct {

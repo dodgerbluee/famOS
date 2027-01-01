@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 func newLocalTasks(t *testing.T) (*VikunjaService, *db.DB) {

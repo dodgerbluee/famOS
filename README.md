@@ -40,7 +40,7 @@ volumes:
   horizon:
 ```
 
-The image runs on Intel/AMD and ARM (a Raspberry Pi 4 or 5) and reports its health at `/healthz`. It starts as root only to give the data folder to its own user (10001), then runs without root. With `user: "1000:1000"` it runs as that user from the start, who must then be able to write to the folder. For a folder that another user owns, stop Horizon and run this once first:
+The image runs on Intel/AMD and ARM (a Raspberry Pi 4 or 5) and reports its health at `/healthz`. It starts as root only to give its own files in the data folder to its own user (10001), then runs without root. Anything else you keep in that folder stays as it is. With `user: "1000:1000"` it runs as that user from the start, who must then be able to write to the folder. For a folder that another user owns, stop Horizon and run this once first:
 
 ```sh
 docker compose run --rm --user root --entrypoint sh horizon -c 'mkdir -p /data/backups && chown -hR 1000:1000 /data'
@@ -62,7 +62,7 @@ Where the container may not change owners or users, as with `cap_drop: ALL`, Hor
 | **Settings > Family** | Family name, screensaver, clock, units, first day of the week, currency symbol, timezone |
 | **Settings > Cash**, **Friends and family**, **Kiosks**, **Calendars** | Each part of the app |
 | **Settings > People** | Family members, what they can do, invites |
-| **Settings > Integrations** | Weather, Frigate, MQTT, Vikunja, Gatus, Overseerr, Immich, Music Assistant, AI. Test, change or disconnect each one |
+| **Settings > Integrations** | Weather, Frigate, MQTT, Vikunja, Gatus, Overseerr, Immich, Music Assistant, AI, and Home Assistant for an admin. Test, change or disconnect each one |
 | **Settings > Appearance** | Light, dark, or as the device does. A wall screen starts dark |
 | **Settings > Account**, **Your data** | Profile, password, single sign-on, other devices; download or delete what is yours |
 | **Admin** | Users, sign-in providers, server logs, background jobs |
@@ -75,7 +75,7 @@ These can also be set as env vars (useful for Docker). In-app settings override 
 
 | Variable | Default | Description |
 |---|---|---|
-| `DATABASE_PATH` | `./data/sandershome.db` | Path to SQLite database |
+| `DATABASE_PATH` | `./data/famos.db` | Path to SQLite database (`/data/famos.db` in the image). One that is called `sandershome.db`, as in earlier versions, keeps that name and is found by itself |
 | `PORT` | `8080` | API server port |
 | `SESSION_SECRET` | made by the server | Signs session cookies. Without one, the server makes a random one on first start and keeps it in `session-secret` beside the database. Changing it signs everyone out |
 | `TRUSTED_PROXIES` | this machine and `172.16.0.0/12` | Addresses or networks, separated by commas, whose `X-Forwarded-For` is believed when counting failed sign-ins. Set it if your reverse proxy runs on another machine |
@@ -95,6 +95,8 @@ These can also be set as env vars (useful for Docker). In-app settings override 
 | `LOCATION_LAT` | `0` | Default latitude |
 | `LOCATION_LON` | `0` | Default longitude |
 | `TZ` | `UTC` | Timezone (IANA name like `America/New_York`). The first account sets it from the browser, and Settings > Family changes it at any time; both win over this |
+
+The `OAUTH_*`, AI and location variables are kept for installs that already use them. In a new one, set these in the app: single sign-on under **Admin > Sign-in**, AI and weather under **Integrations**. `OAUTH_ALLOW_LOCAL_LOGIN` is the one choice without a setting in the app. A `PORT` that is not a port number stops the start; other values that cannot be read are named in the log and their default is used.
 
 Frigate and MQTT are set only under **Settings > Integrations**, and Cameras stays out of the menu until Frigate has an address. If an older setup used `FRIGATE_URL` or `MQTT_*` variables, the first start after updating copies them into the settings that are still empty. After that they are ignored and can be deleted.
 
@@ -120,7 +122,7 @@ Setting someone else's password, adding, making or inviting an admin, and adding
 If the only admin forgot theirs or never had one, run this on the server. The username is under **Settings > Account**. It prints a new password and signs them out everywhere:
 
 ```bash
-docker compose exec horizon ./sandershome reset-password <username>
+docker compose exec horizon ./famos reset-password <username>
 ```
 
 ## Backup and upgrade
@@ -128,7 +130,7 @@ docker compose exec horizon ./sandershome reset-password <username>
 Horizon copies its database to `data/backups/daily-<date>.db` once a day and keeps the last 7. These copies are on the same disk, so also copy them somewhere else now and then. To make one yourself:
 
 ```bash
-docker compose exec horizon ./sandershome backup
+docker compose exec horizon ./famos backup
 ```
 
 This writes a complete copy of the database to `data/backups/`, also while Horizon is running. Don't copy the database file itself while it runs: recent changes live in a second file next to it. Uploaded photos are in `data/uploads`; copy that folder too. A photo that nothing shows any more moves to `data/uploads/removed` and is deleted 30 days later. Photos can take 5 GB in all, and one person can add 200 MB a day.
@@ -154,15 +156,15 @@ Prerequisites: Go 1.26+, Node 24+
 
 ```bash
 cd server
-go build -o sandershome ./cmd/sandershome/
-DATABASE_PATH=../data/sandershome.db \
+go build -o famos ./cmd/famos/
+DATABASE_PATH=../data/famos.db \
   PORT=8080 \
   SESSION_SECRET=dev-secret \
   FRONTEND_URL=http://localhost:5173 \
   AI_PROVIDER=ollama \
   OLLAMA_URL=http://localhost:11434 \
   OLLAMA_MODEL=llama3.1 \
-  ./sandershome
+  ./famos
 ```
 
 **2. Start the frontend dev server (separate terminal):**
@@ -193,7 +195,7 @@ Pull requests run the same checks, and an image is published only after they pas
 
 ```
 server/          Go backend (chi router, SQLite, WebSocket)
-  cmd/sandershome/   Entrypoint
+  cmd/famos/   Entrypoint
   internal/          Business logic (api, service, caldav, frigate, ai)
 web/             React frontend (Vite, TypeScript, Tailwind)
   src/components/    UI components

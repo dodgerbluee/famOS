@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 )
 
 // UploadsDir is where uploaded photos are kept.

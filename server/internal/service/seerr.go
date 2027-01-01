@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 )
 
 type SeerrService struct {
@@ -86,6 +86,12 @@ func (s *SeerrService) GetRequests(ctx context.Context) (*SeerrStatus, error) {
 		return nil, err
 	}
 	return s.cache.Get(ctx, cfg.URL+" "+cfg.APIKey, func(ctx context.Context) (*SeerrStatus, error) { return s.fetch(ctx, cfg) })
+}
+
+// Check asks a media server that need not be saved.
+func (s *SeerrService) Check(ctx context.Context, address, key string) error {
+	_, err := s.fetchRequests(ctx, &SeerrConfig{URL: address, APIKey: key}, "pending")
+	return err
 }
 
 func (s *SeerrService) fetch(ctx context.Context, cfg *SeerrConfig) (*SeerrStatus, error) {

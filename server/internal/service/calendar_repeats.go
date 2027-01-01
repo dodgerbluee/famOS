@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sandershome/server/internal/caldav"
+	"github.com/dodgerbluee/famOS/server/internal/caldav"
 )
 
 var repeatRules = map[string]string{

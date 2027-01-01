@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sandershome/server/internal/config"
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/config"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 // The first account brings its timezone. Changing it later works without a

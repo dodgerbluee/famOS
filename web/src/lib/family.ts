@@ -15,7 +15,7 @@ export function showMember(id: string, change: Partial<AdminUser>) {
 
 /** After someone was added, changed or removed. */
 export function refreshFamily() {
-  for (const path of ['/api/family', '/api/admin/users', '/api/countdowns', '/api/dashboard', '/api/sanders-cash', '/api/friends-and-family', '/api/account']) invalidateQueriesWithPrefix(path);
+  for (const path of ['/api/family', '/api/admin/users', '/api/countdowns', '/api/dashboard', '/api/cash', '/api/friends-and-family', '/api/account']) invalidateQueriesWithPrefix(path);
 }
 
 export const ROLES: Record<string, string> = { admin: 'Admin', parent: 'Parent', kid: 'Kid', kiosk: 'Wall screen' };

@@ -1,15 +1,20 @@
-import { Dialog } from '../ui/Dialog';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 const PREVIEW_SIZE = 300;
 const OUTPUT_SIZE = 256;
 const MAX_ZOOM = 6;
 
-export function AvatarPhotoPicker({ children, onCropped }: { children: ReactNode; onCropped: (file: File) => Promise<void> | void }) {
+/** Chooses a photo and crops it in the form that it is part of. */
+export function AvatarPhotoPicker({ children, onCropped, onAdjusting }: { children: ReactNode; onCropped: (file: File) => Promise<void> | void; /** One was chosen, and not used or cancelled yet. */ onAdjusting?: (now: boolean) => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  const adjust = (next: HTMLImageElement | null) => {
+    setImage(next);
+    onAdjusting?.(Boolean(next));
+  };
 
   function selectPhoto(file: File) {
     setError('');
@@ -25,7 +30,7 @@ export function AvatarPhotoPicker({ children, onCropped }: { children: ReactNode
       selected.src = reader.result;
       try {
         await selected.decode();
-        setImage(selected);
+        adjust(selected);
       } catch {
         setError('Could not read this photo. Try a JPEG or PNG.');
       }
@@ -38,7 +43,7 @@ export function AvatarPhotoPicker({ children, onCropped }: { children: ReactNode
     setError('');
     try {
       await onCropped(new File([blob], 'avatar.jpg', { type: 'image/jpeg' }));
-      setImage(null);
+      adjust(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save photo.');
     } finally {
@@ -47,7 +52,7 @@ export function AvatarPhotoPicker({ children, onCropped }: { children: ReactNode
   }
 
   const close = () => {
-    if (!saving) setImage(null);
+    if (!saving) adjust(null);
   };
 
   return (
@@ -62,7 +67,7 @@ export function AvatarPhotoPicker({ children, onCropped }: { children: ReactNode
         <span className="absolute inset-0 grid place-items-center rounded-full bg-black/45 text-xs font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">Photo</span>
       </button>
       {image ? (
-        <AvatarCropModal imageSrc={image.src} imageEl={image} onUpload={save} onClose={close} uploading={saving} error={error} />
+        <AvatarCrop imageSrc={image.src} imageEl={image} onUpload={save} onClose={close} uploading={saving} error={error} />
       ) : error && <p role="alert" className="text-sm text-negative">{error}</p>}
     </>
   );
@@ -111,7 +116,7 @@ function previewStyle(rect: PreviewRect) {
   };
 }
 
-interface CropModalProps {
+interface CropProps {
   imageSrc: string;
   imageEl: HTMLImageElement;
   onUpload: (blob: Blob) => Promise<void>;
@@ -120,11 +125,13 @@ interface CropModalProps {
   error: string;
 }
 
-function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading, error }: CropModalProps) {
+function AvatarCrop({ imageSrc, imageEl, onUpload, onClose, uploading, error }: CropProps) {
   const [{ zoom, pan }, setTransform] = useState({ zoom: 1, pan: { x: 0, y: 0 } });
   const [dragging, setDragging] = useState(false);
   const pointer = useRef<(Point & { id: number }) | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => { panel.current?.focus(); panel.current?.scrollIntoView({ block: 'nearest' }); }, []);
   const zoomId = useId();
 
   const fit = PREVIEW_SIZE / Math.max(imageEl.naturalWidth, imageEl.naturalHeight);
@@ -209,8 +216,7 @@ function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading, erro
   };
 
   return (
-    <Dialog title="Adjust photo" busy={uploading} onClose={onClose}>
-      <div className="space-y-4">
+    <div ref={panel} role="group" aria-label="Adjust photo" tabIndex={-1} className="w-full space-y-4 rounded-card border border-border-subtle p-4 outline-none">
         <div
           ref={containerRef}
           className="relative mx-auto aspect-square max-w-full touch-none select-none overflow-hidden rounded-xl bg-black/30"
@@ -263,10 +269,9 @@ function AvatarCropModal({ imageSrc, imageEl, onUpload, onClose, uploading, erro
 
         {error && <p role="alert" className="text-sm text-negative">{error}</p>}
         <div className="hz-dialog-actions">
-          <button type="button" onClick={onClose} disabled={uploading} className="hz-button">Cancel</button>
+          <button type="button" onClick={onClose} disabled={uploading} className="hz-button">Cancel photo</button>
           <button type="button" onClick={handleSave} disabled={uploading} className="hz-button hz-button--primary">{uploading ? 'Uploading…' : 'Use photo'}</button>
         </div>
-      </div>
-    </Dialog>
+    </div>
   );
 }

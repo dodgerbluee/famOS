@@ -3,21 +3,19 @@ package oauth
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"strings"
 
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"github.com/google/uuid"
-	"github.com/sandershome/server/internal/db"
 )
 
 var (
 	ErrNoAccount     = errors.New("no account found for this identity")
 	ErrNeedsSetup    = errors.New("complete household setup before using SSO")
-	ErrLinkedOther   = errors.New("already linked to a different SSO provider")
-	ErrOtherIdentity = errors.New("this username is linked to another sign-in. An admin can set a password for it in Settings, which allows linking it again")
+	ErrOtherIdentity = errors.New("this account is already connected to another sign-in. Sign in with its password and disconnect that one under Settings > Account, or ask an admin for help")
 	ErrPasswordFirst = errors.New("this account has no password yet, so it cannot be connected. Ask an admin to set one under Admin > Users, then sign in here again")
 	ErrDisabled      = errors.New("this account is turned off. Ask an admin to turn it on")
-	ErrUsernameTaken = errors.New("an account with this username already exists and is linked to a different SSO provider")
+	ErrUsernameTaken = errors.New("an account with this username already exists")
 )
 
 type LinkRequiredError struct {
@@ -36,6 +34,7 @@ type Member struct {
 	Username        string
 	PasswordHash    string
 	OAuthProvider   string
+	OAuthIssuer     string
 	OAuthProviderID string
 	Disabled        bool
 }
@@ -58,7 +57,7 @@ func SameIssuer(address string) string {
 func GetMemberByIdentity(database *db.DB, identity Identity) (*Member, error) {
 	return scanMember(database.QueryRow(`
 		SELECT id, name, role, family_id, color, COALESCE(username, ''), COALESCE(password_hash, ''),
-		       COALESCE(oauth_provider, ''), COALESCE(oauth_provider_id, ''), disabled
+		       COALESCE(oauth_provider, ''), oauth_issuer, COALESCE(oauth_provider_id, ''), disabled
 		FROM family_members
 		WHERE oauth_issuer = ? AND oauth_issuer != '' AND oauth_provider_id = ? AND `+adultRolesClause()+`
 		ORDER BY oauth_provider = ? DESC, created_at LIMIT 1`,
@@ -68,7 +67,7 @@ func GetMemberByIdentity(database *db.DB, identity Identity) (*Member, error) {
 func GetMemberByUsername(database *db.DB, username string) (*Member, error) {
 	return scanMember(database.QueryRow(`
 		SELECT id, name, role, family_id, color, COALESCE(username, ''), COALESCE(password_hash, ''),
-		       COALESCE(oauth_provider, ''), COALESCE(oauth_provider_id, ''), disabled
+		       COALESCE(oauth_provider, ''), oauth_issuer, COALESCE(oauth_provider_id, ''), disabled
 		FROM family_members
 		WHERE LOWER(username) = LOWER(?) AND `+adultRolesClause(),
 		username))
@@ -121,6 +120,7 @@ func CreateOAuthMember(database *db.DB, familyID string, user NormalizedUser, id
 		Color:           color,
 		Username:        user.Username,
 		OAuthProvider:   identity.Provider,
+		OAuthIssuer:     identity.Issuer,
 		OAuthProviderID: identity.Subject,
 	}, nil
 }
@@ -134,7 +134,9 @@ func FirstFamilyID(database *db.DB) (string, error) {
 	return id, err
 }
 
-func ResolveUser(database *db.DB, identity Identity, user NormalizedUser, autoRegister bool) (*Member, bool, error) {
+// ResolveUser finds or makes the account of someone who signed in at a provider.
+// configured says whether a provider with an address still exists.
+func ResolveUser(database *db.DB, identity Identity, user NormalizedUser, autoRegister bool, configured func(issuer string) bool) (*Member, bool, error) {
 	existing, err := GetMemberByIdentity(database, identity)
 	if err != nil {
 		return nil, false, err
@@ -154,15 +156,12 @@ func ResolveUser(database *db.DB, identity Identity, user NormalizedUser, autoRe
 		if byUsername.Disabled {
 			return nil, false, ErrDisabled
 		}
-		if byUsername.PasswordHash != "" {
-			return nil, false, &LinkRequiredError{MemberID: byUsername.ID, Username: byUsername.Username}
-		}
-		if byUsername.OAuthProvider != "" && byUsername.OAuthProvider != identity.Provider {
-			return nil, false, fmt.Errorf("%w (%s)", ErrUsernameTaken, byUsername.OAuthProvider)
-		}
-		if byUsername.OAuthProviderID != "" {
+		if byUsername.OAuthProviderID != "" && configured(byUsername.OAuthIssuer) {
 			// Someone else can hold this username at the provider by now.
 			return nil, false, ErrOtherIdentity
+		}
+		if byUsername.PasswordHash != "" {
+			return nil, false, &LinkRequiredError{MemberID: byUsername.ID, Username: byUsername.Username}
 		}
 		// Anyone can pick a username at the provider, so it proves nothing by itself.
 		return nil, false, ErrPasswordFirst
@@ -189,7 +188,7 @@ func ResolveUser(database *db.DB, identity Identity, user NormalizedUser, autoRe
 
 func scanMember(row *sql.Row) (*Member, error) {
 	var m Member
-	err := row.Scan(&m.ID, &m.Name, &m.Role, &m.FamilyID, &m.Color, &m.Username, &m.PasswordHash, &m.OAuthProvider, &m.OAuthProviderID, &m.Disabled)
+	err := row.Scan(&m.ID, &m.Name, &m.Role, &m.FamilyID, &m.Color, &m.Username, &m.PasswordHash, &m.OAuthProvider, &m.OAuthIssuer, &m.OAuthProviderID, &m.Disabled)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

@@ -3,12 +3,13 @@ import { display } from '../lib/display';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, type Redemption, type Reward } from '../api/client';
-import { RewardRequests } from '../components/sanders-cash/RewardRequests';
-import { refreshCash, useCanActFor, useCash } from '../components/sanders-cash/useCash';
+import { RewardRequests } from '../components/cash/RewardRequests';
+import { refreshCash, useCanActFor, useCash } from '../components/cash/useCash';
 import { Avatar } from '../components/ui/Avatar';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { FormDialog } from '../components/ui/FormDialog';
 import { Select } from '../components/ui/Select';
+import { Icon } from '../components/ui/Icon';
 import { EmptyState, LoadError, LoadingRows } from '../components/ui/States';
 import { useAuth } from '../contexts/AuthContext';
 import { useCurrencyName } from '../hooks/useCurrencyName';
@@ -48,7 +49,7 @@ export function RewardStore() {
   const saveFor = async (reward: Reward) => {
     if (!kid) return;
     try {
-      await api.post('/api/sanders-cash/goals', { memberId: kid.account.memberId, name: reward.name, emoji: CATEGORIES[reward.category]?.icon ?? '🎁', target: reward.cost });
+      await api.post('/api/cash/goals', { memberId: kid.account.memberId, name: reward.name, emoji: CATEGORIES[reward.category]?.icon ?? '🎁', target: reward.cost });
       toast(`${kid.account.memberName} is saving for ${reward.name}`, 'success');
       refreshCash();
     } catch (err) {
@@ -58,7 +59,7 @@ export function RewardStore() {
 
   return (
     <div className="space-y-4 px-[var(--page-gutter)] py-3">
-      <Link to="/sanders-cash" className="inline-flex min-h-11 items-center text-sm text-brand-soft">← {currencyName}</Link>
+      <Link to="/cash" className="inline-flex min-h-11 items-center text-sm text-brand-soft">← {currencyName}</Link>
       <header className="horizon-page-header flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Reward store</h1>
         {canManage && <button type="button" className="hz-button hz-button--primary" onClick={() => setEditing('new')}>Add reward</button>}
@@ -80,7 +81,7 @@ export function RewardStore() {
       {error && <LoadError what="rewards" shown={rewards !== undefined} onRetry={refetch} />}
       {loading && <LoadingRows label="Loading rewards" />}
       {rewards?.length === 0 && (
-        <EmptyState icon="🎁" title="The store is empty">{canManage ? 'Add something worth saving for: a movie night, a treat, an extra hour up.' : 'Ask a parent to add some rewards.'}</EmptyState>
+        <EmptyState icon="gift" title="The store is empty">{canManage ? 'Add something worth saving for: a movie night, a treat, an extra hour up.' : 'Ask a parent to add some rewards.'}</EmptyState>
       )}
 
       <ul className="hz-rewards">
@@ -106,7 +107,7 @@ export function RewardStore() {
                   : (
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm text-ink-muted">{formatMoney(short)} more needed</p>
-                      {saving ? <span className="hz-chip">🎯 Saving for this</span> : canActFor(kid.account.memberId) && <button type="button" className="hz-button" onClick={() => saveFor(reward)}>🎯 Save for it</button>}
+                      {saving ? <span className="hz-chip"><Icon name="target" className="size-4" />Saving for this</span> : canActFor(kid.account.memberId) && <button type="button" className="hz-button" onClick={() => saveFor(reward)}>🎯 Save for it</button>}
                     </div>
                   )}
               </div>

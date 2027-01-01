@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 )
 
 // household signs in one session per role and returns a request helper.
@@ -69,9 +69,9 @@ func expect(t *testing.T, rec *httptest.ResponseRecorder, code int, what string)
 
 func TestRewardRequestFlowByRole(t *testing.T) {
 	database, call := household(t)
-	expect(t, call("dad", "POST", "/api/sanders-cash/transactions", `{"accountId":"acc-sam","amount":1000,"type":"earn","reason":"Birthday"}`), 201, "award")
-	expect(t, call("sam", "POST", "/api/sanders-cash/transactions", `{"accountId":"acc-sam","amount":1000,"type":"earn","reason":"Me"}`), 403, "kid awards own cash")
-	expect(t, call("mom", "POST", "/api/sanders-cash/transactions", `{"accountId":"acc-sam","amount":-5000,"type":"earn","reason":"Oops"}`), 400, "negative earn")
+	expect(t, call("dad", "POST", "/api/cash/transactions", `{"accountId":"acc-sam","amount":1000,"type":"earn","reason":"Birthday"}`), 201, "award")
+	expect(t, call("sam", "POST", "/api/cash/transactions", `{"accountId":"acc-sam","amount":1000,"type":"earn","reason":"Me"}`), 403, "kid awards own cash")
+	expect(t, call("mom", "POST", "/api/cash/transactions", `{"accountId":"acc-sam","amount":-5000,"type":"earn","reason":"Oops"}`), 400, "negative earn")
 
 	created := call("mom", "POST", "/api/rewards", `{"name":"Ice cream","cost":400}`)
 	expect(t, created, 201, "create reward")
@@ -100,8 +100,8 @@ func TestRewardRequestFlowByRole(t *testing.T) {
 	}
 
 	goal := `{"memberId":"sam","name":"Bike","emoji":"🚲","target":9000}`
-	expect(t, call("robin", "POST", "/api/sanders-cash/goals", goal), 403, "goal for a sibling")
-	expect(t, call("sam", "POST", "/api/sanders-cash/goals", goal), 201, "own goal")
+	expect(t, call("robin", "POST", "/api/cash/goals", goal), 403, "goal for a sibling")
+	expect(t, call("sam", "POST", "/api/cash/goals", goal), 201, "own goal")
 
 	// Removing the adult who gave and approved must not be blocked, and keeps the history.
 	expect(t, call("mom", "DELETE", "/api/family/dad", ""), 200, "remove the adult who awarded")
@@ -137,7 +137,7 @@ func TestReadsFollowViewPermissions(t *testing.T) {
 	expect(t, call("sam", "GET", "/api/cameras", ""), 403, "kid cameras")
 	expect(t, call("sam", "GET", "/api/tasks", ""), 403, "kid reads adult tasks")
 	expect(t, call("sam", "DELETE", "/api/tasks/4", ""), 403, "kid deletes a task")
-	expect(t, call("wall", "GET", "/api/sanders-cash/goals", ""), 200, "kiosk goals")
+	expect(t, call("wall", "GET", "/api/cash/goals", ""), 200, "kiosk goals")
 }
 
 func TestWhoMayCheckOff(t *testing.T) {

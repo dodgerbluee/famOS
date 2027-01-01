@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/sandershome/server/internal/background"
-	"github.com/sandershome/server/internal/service"
+	"github.com/dodgerbluee/famOS/server/internal/background"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 )
 
 type BatchHandler struct {

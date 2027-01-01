@@ -103,7 +103,7 @@
 .horizon-celebration-copy small {
   display: block;
   color: var(--celebration-accent);
-  font-size: 0.78rem;
+  font-size: max(0.78rem, var(--smallest-text));
   font-weight: 750;
 }
 

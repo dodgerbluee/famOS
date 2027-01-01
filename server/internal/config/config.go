@@ -1,15 +1,19 @@
 package config
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	_ "time/tzdata" // the container images need not ship timezone data
 
-	"github.com/sandershome/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 )
 
 type Config struct {
@@ -61,8 +65,8 @@ func Load() *Config {
 	timezone := envTimezone("TZ", "UTC")
 
 	return &Config{
-		Port:          envInt("PORT", 8080),
-		DatabasePath:  envStr("DATABASE_PATH", "./data/sandershome.db"),
+		Port:          envPort("PORT", 8080),
+		DatabasePath:  keepOldName(envStr("DATABASE_PATH", "./data/famos.db")),
 		SessionSecret: envStr("SESSION_SECRET", ""),
 		// This machine and Docker's own networks, where the bundled nginx runs.
 		TrustedProxies: envNetworks("TRUSTED_PROXIES", "127.0.0.0/8,::1/128,172.16.0.0/12"),
@@ -91,6 +95,28 @@ func Load() *Config {
 	}
 }
 
+// oldDatabase is what the database was called before. One that has this name keeps it:
+// renaming a database that is in use would lose its latest changes.
+const oldDatabase = "sandershome.db"
+
+func keepOldName(path string) string {
+	if filepath.Base(path) != "famos.db" {
+		return path
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		return path
+	}
+	if old := filepath.Join(filepath.Dir(path), oldDatabase); isFile(old) {
+		return old
+	}
+	return path
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
 func envStr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -98,13 +124,25 @@ func envStr(key, fallback string) string {
 	return fallback
 }
 
-func envInt(key string, fallback int) int {
-	if v := os.Getenv(key); v != "" {
-		if i, err := strconv.Atoi(v); err == nil {
-			return i
-		}
+func envPort(key string, fallback int) int {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
 	}
-	return fallback
+	port, err := strconv.Atoi(v)
+	if err != nil || port < 1 || port > 65535 {
+		return 0
+	}
+	return port
+}
+
+// Check finds what the server cannot start with. Other mistakes are in the log, and
+// the default is used, so an update never stops a server that runs.
+func (c *Config) Check() error {
+	if c.Port == 0 {
+		return fmt.Errorf("PORT=%q is not a port. Use a number from 1 to 65535, or leave it out for 8080", os.Getenv("PORT"))
+	}
+	return nil
 }
 
 func envFloat(key string, fallback float64) float64 {
@@ -112,6 +150,7 @@ func envFloat(key string, fallback float64) float64 {
 		if f, err := strconv.ParseFloat(v, 64); err == nil {
 			return f
 		}
+		logs.Warnf("%s=%q is not a number, so %v is used", key, v, fallback)
 	}
 	return fallback
 }
@@ -124,7 +163,10 @@ func envBool(key string, fallback bool) bool {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "false", "0", "no", "off":
 		return false
+	case "true", "1", "yes", "on":
+		return true
 	default:
+		logs.Warnf("%s=%q is neither true nor false, so it counts as true", key, v)
 		return true
 	}
 }

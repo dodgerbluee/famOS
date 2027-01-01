@@ -38,15 +38,19 @@ export function useSettingsDraft(defaults: Values = {}) {
   const [draft, setDraft] = useState<Values>({});
   const changed = Object.keys(draft).filter((key) => draft[key] !== (saved?.[key] ?? ''));
 
+  const changes = () => Object.fromEntries(changed.map((key) => [key, draft[key].trim()]));
+
   return {
     ready: Boolean(saved),
     error,
     refetch,
     dirty: changed.length > 0,
+    /** What was typed and is not saved yet. */
+    changes,
     /** Throws when it did not work. */
     save: async () => {
       if (!changed.length) return;
-      await saveSettings(Object.fromEntries(changed.map((key) => [key, draft[key].trim()])));
+      await saveSettings(changes());
       // Read before the form lets go of what was typed, so it does not show the old values for a moment.
       await api.get<Values>('/api/settings').then((now) => setQueryData('/api/settings', now)).catch(() => {});
       setDraft({});

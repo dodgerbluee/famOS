@@ -17,6 +17,7 @@ func TestOtherSitesCannotChangeThings(t *testing.T) {
 		{"no browser", "POST", nil, 200},
 		{"another app on this machine", "POST", map[string]string{"Origin": "http://pi:3000"}, 403},
 		{"another site", "DELETE", map[string]string{"Origin": "http://evil.example"}, 403},
+		{"another site that hides its address", "POST", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
 		{"a sandboxed page", "POST", map[string]string{"Origin": "null"}, 403},
 		{"only looking", "GET", map[string]string{"Origin": "http://evil.example"}, 200},
 		{"the configured address", "PUT", map[string]string{"Origin": "https://home.example.com"}, 200},

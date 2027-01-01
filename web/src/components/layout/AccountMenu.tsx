@@ -64,7 +64,8 @@ export function AccountMenu() {
       </button>
       {open && (
         <div className="absolute right-0 top-full z-50 mt-2 max-h-[80dvh] w-60 overflow-y-auto rounded-dialog border border-border bg-panel-raised py-1.5 shadow-2xl">
-          <div className="border-b border-border-subtle px-4 pb-2.5 pt-1.5">
+          {/* The button shows it, except on the narrowest phones. */}
+          <div className="border-b border-border-subtle px-4 pb-2.5 pt-1.5 xs:hidden">
             <p className="font-semibold text-ink [overflow-wrap:anywhere]">{name}</p>
           </div>
           <button type="button" className={ITEM} onClick={() => chooseTheme(shown === 'dark' ? 'light' : 'dark')}>

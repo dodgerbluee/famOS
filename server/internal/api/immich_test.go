@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/go-chi/chi/v5"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/service"
 )
 
 func TestImmichScreensaverMotion(t *testing.T) {

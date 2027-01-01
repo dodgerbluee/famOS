@@ -7,11 +7,11 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/go-chi/chi/v5"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
-	"github.com/sandershome/server/internal/service"
 )
 
 type TasksHandler struct {
@@ -20,11 +20,11 @@ type TasksHandler struct {
 	db       *db.DB
 	loc      *time.Location
 	checkOff *service.CheckOffService
-	cash     *service.SandersCashService
+	cash     *service.CashService
 	hub      *Hub
 }
 
-func NewTasksHandler(vikunja *service.VikunjaService, activity *service.ActivityService, database *db.DB, loc *time.Location, chores *service.ChoreTemplateService, cash *service.SandersCashService, hub *Hub) *TasksHandler {
+func NewTasksHandler(vikunja *service.VikunjaService, activity *service.ActivityService, database *db.DB, loc *time.Location, chores *service.ChoreTemplateService, cash *service.CashService, hub *Hub) *TasksHandler {
 	return &TasksHandler{vikunja: vikunja, activity: activity, db: database, loc: loc, cash: cash, hub: hub,
 		checkOff: service.NewCheckOffService(database, vikunja, chores, activity, cash, loc)}
 }

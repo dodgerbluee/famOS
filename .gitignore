@@ -2,7 +2,7 @@ data/
 .env
 node_modules/
 dist/
-server/sandershome
+server/famos
 web/dist/
 *.db
 .DS_Store

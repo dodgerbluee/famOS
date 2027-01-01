@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/sandershome/server/internal/db"
-	"github.com/sandershome/server/internal/logs"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/logs"
 )
 
 type GatusService struct {
@@ -72,6 +72,12 @@ func (s *GatusService) GetStatus(ctx context.Context) (*GatusStatus, error) {
 		return nil, err
 	}
 	return s.cache.Get(ctx, baseURL, func(ctx context.Context) (*GatusStatus, error) { return s.fetch(ctx, baseURL) })
+}
+
+// Check asks a status page that need not be saved.
+func (s *GatusService) Check(ctx context.Context, address string) error {
+	_, err := s.fetch(ctx, address)
+	return err
 }
 
 func (s *GatusService) fetch(ctx context.Context, baseURL string) (*GatusStatus, error) {

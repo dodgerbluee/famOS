@@ -35,4 +35,7 @@ func TestRecentMessages(t *testing.T) {
 	if all = Recent(slog.LevelInfo); len(all) != limit || all[0].Message != fmt.Sprint(limit+19) {
 		t.Errorf("kept %d, newest %s", len(all), all[0].Message)
 	}
+	if worst := Recent(slog.LevelError); len(worst) != 1 || worst[0].Message != "broke" {
+		t.Errorf("ordinary messages pushed out an error: %+v", worst)
+	}
 }

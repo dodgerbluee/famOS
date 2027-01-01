@@ -9,9 +9,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/dodgerbluee/famOS/server/internal/auth"
+	"github.com/dodgerbluee/famOS/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/go-chi/chi/v5"
-	"github.com/sandershome/server/internal/auth"
-	"github.com/sandershome/server/internal/db"
 )
 
 type smartAPI struct {
@@ -52,6 +53,7 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 		r.Put("/marker", h.open(true, "", h.setMarker))
 		r.Put("/bindings", h.open(true, "", h.setBindings))
 		r.Put("/connection", h.open(true, "", h.connect))
+		r.Post("/connection/test", h.open(true, "", h.testConnection))
 		r.Delete("/connection", h.open(true, "", h.disconnect))
 	}
 }
@@ -227,17 +229,46 @@ func (h *smartAPI) disconnect(q *smartRequest) {
 
 const areasUnreadable = "Could not read Home Assistant areas. Check the server URL, token and template access."
 
-func (h *smartAPI) connect(q *smartRequest) {
-	var next smartConnection
+// typed reads a connection from a form. A token left empty is the saved one, which
+// goes only to the server that it was saved for.
+func (h *smartAPI) typed(q *smartRequest) (next smartConnection, ok bool) {
 	if readJSON(q.r, &next) != nil {
 		q.fail(400, "Invalid connection")
-		return
+		return next, false
 	}
 	next.URL = strings.TrimRight(strings.TrimSpace(next.URL), "/")
 	next.Token = strings.TrimSpace(next.Token)
+	if next.Token == "" && q.conn.Token != "" {
+		if err := service.CheckKeptKey(q.conn.Token, q.conn.URL, next.URL); err != nil {
+			q.fail(400, err.Error())
+			return next, false
+		}
+		next.Token = q.conn.Token
+	}
 	u, err := url.Parse(next.URL)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "http" && u.Scheme != "https") || next.Token == "" {
 		q.fail(400, "Enter the Home Assistant base URL and access token")
+		return next, false
+	}
+	return next, true
+}
+
+// testConnection tries a connection without saving it.
+func (h *smartAPI) testConnection(q *smartRequest) {
+	next, ok := h.typed(q)
+	if !ok {
+		return
+	}
+	if _, err := (&areaCache{}).snapshot(q.r.Context(), next); err != nil {
+		writeJSON(q.w, 200, map[string]any{"ok": false, "msg": areasUnreadable})
+		return
+	}
+	writeJSON(q.w, 200, map[string]any{"ok": true, "msg": "Home Assistant answers and accepts the token"})
+}
+
+func (h *smartAPI) connect(q *smartRequest) {
+	next, ok := h.typed(q)
+	if !ok {
 		return
 	}
 	// A cache of its own, so a failed try cannot disturb the working connection.

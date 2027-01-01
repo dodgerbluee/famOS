@@ -3,7 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/sandershome/server/internal/db"
+	"github.com/dodgerbluee/famOS/server/internal/db"
 	"strings"
 	"testing"
 	"time"
@@ -43,16 +43,16 @@ func TestParentsNeverSeeAdminInvites(t *testing.T) {
 
 func TestASpentAwardCannotBeDeleted(t *testing.T) {
 	database, as := household(t)
-	expect(t, as("mom", "POST", "/api/sanders-cash/transactions", `{"accountId":"acc-sam","amount":1250,"type":"earn","reason":"Lawn"}`), 201, "award")
-	expect(t, as("mom", "POST", "/api/sanders-cash/transactions", `{"accountId":"acc-sam","amount":-1000,"type":"spend","reason":"Book"}`), 201, "spend")
+	expect(t, as("mom", "POST", "/api/cash/transactions", `{"accountId":"acc-sam","amount":1250,"type":"earn","reason":"Lawn"}`), 201, "award")
+	expect(t, as("mom", "POST", "/api/cash/transactions", `{"accountId":"acc-sam","amount":-1000,"type":"spend","reason":"Book"}`), 201, "spend")
 	var award, spend string
 	database.QueryRow(`SELECT id FROM sanders_cash_transactions WHERE amount > 0`).Scan(&award)
 	database.QueryRow(`SELECT id FROM sanders_cash_transactions WHERE amount < 0`).Scan(&spend)
-	expect(t, as("mom", "DELETE", "/api/sanders-cash/transactions/"+award, ""), 400, "delete a spent award")
-	expect(t, as("mom", "DELETE", "/api/sanders-cash/transactions/"+spend, ""), 200, "delete the spending")
-	expect(t, as("mom", "DELETE", "/api/sanders-cash/transactions/"+award, ""), 200, "delete the award")
+	expect(t, as("mom", "DELETE", "/api/cash/transactions/"+award, ""), 400, "delete a spent award")
+	expect(t, as("mom", "DELETE", "/api/cash/transactions/"+spend, ""), 200, "delete the spending")
+	expect(t, as("mom", "DELETE", "/api/cash/transactions/"+award, ""), 200, "delete the award")
 	long := strings.Repeat("x", 300)
-	expect(t, as("mom", "POST", "/api/sanders-cash/quick-award/sam", `{"amount":100,"reason":"`+long+`"}`), 400, "endless reason")
+	expect(t, as("mom", "POST", "/api/cash/quick-award/sam", `{"amount":100,"reason":"`+long+`"}`), 400, "endless reason")
 	expect(t, as("mom", "POST", "/api/rewards", `{"name":"Ice cream","cost":100,"imageUrl":"javascript:alert(1)"}`), 400, "a script as a picture")
 	expect(t, as("mom", "POST", "/api/rewards", `{"name":"Ice cream","cost":100,"category":"`+long+`"}`), 400, "endless category")
 	expect(t, as("mom", "PUT", "/api/settings", `{"location_lat":"banana"}`), 400, "latitude")
