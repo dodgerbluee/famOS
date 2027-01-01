@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/sandershome/server/internal/db"
 	"github.com/sandershome/server/internal/oauth"
-	"github.com/sandershome/server/internal/service"
 )
 
 type OAuthAdminHandler struct {
@@ -105,13 +104,12 @@ func (h *OAuthAdminHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if scopes == "" {
 		scopes = "openid,profile,email"
 	}
-	if name == "" {
-		writeError(w, http.StatusBadRequest, "name is required")
-		return
-	}
 	if displayName == "" {
 		writeError(w, http.StatusBadRequest, "displayName is required")
 		return
+	}
+	if providerType == "" {
+		providerType = "generic_oidc"
 	}
 	if !oauth.SupportedType(providerType) {
 		writeError(w, http.StatusBadRequest, "providerType must be one of: authentik, generic_oidc")
@@ -141,6 +139,15 @@ func (h *OAuthAdminHandler) Create(w http.ResponseWriter, r *http.Request) {
 	enabled := true
 	if req.Enabled != nil {
 		enabled = *req.Enabled
+	}
+
+	// Links and accounts use it, so it never changes, whatever the button says later.
+	if name == "" {
+		var err error
+		if name, err = h.registry.NewName(displayName); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create provider")
+			return
+		}
 	}
 
 	id := uuid.New().String()
@@ -221,11 +228,11 @@ func (h *OAuthAdminHandler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if clientSecret == existing.ClientSecret && (req.ClientSecret == nil || *req.ClientSecret == "") {
-		if err := service.CheckKeptKey(clientSecret, existing.IssuerURL, issuerURL); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
+	// The saved secret never goes to another address. Accounts are tied to the address
+	// too, so a new one disconnects everyone until they connect again.
+	if oauth.SameIssuer(issuerURL) != oauth.SameIssuer(existing.IssuerURL) && (req.ClientSecret == nil || *req.ClientSecret == "") {
+		writeError(w, http.StatusBadRequest, "Enter the client secret again, because the address changed")
+		return
 	}
 	scopes := existing.Scopes
 	if req.Scopes != nil {

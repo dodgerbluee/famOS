@@ -151,7 +151,7 @@ function ConnectDialog({ provider, onClose }: { provider: Provider; onClose: () 
 function DisconnectDialog({ account, onClose }: { account: Account; onClose: () => void }) {
   const [current, setCurrent] = useState('');
   return (
-    <FormDialog size="small" title={`Disconnect ${account.providerName}?`} description="You then sign in with your username and password." action={`Disconnect ${account.providerName}`} save={() => api.post('/api/account/disconnect', { currentPassword: current })} onClose={onClose}>
+    <FormDialog size="small" title={`Disconnect ${account.providerName}?`} description="You will sign in with your username and password." action="Disconnect" save={() => api.post('/api/account/disconnect', { currentPassword: current })} onClose={onClose}>
       <CurrentPassword value={current} onChange={setCurrent} />
     </FormDialog>
   );

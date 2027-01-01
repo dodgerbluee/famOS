@@ -139,7 +139,7 @@ test('an adult gives a kid a login from Settings', async ({ browser, request }) 
   await page.getByRole('button', { name: 'Edit Lee' }).click();
   await page.getByLabel('Username').fill('lee');
   await page.getByLabel(/^Password/).fill(PASSWORD);
-  await page.getByLabel('Your own password').fill(PASSWORD);
+  await page.getByLabel('Your current password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   await (await pageFor(browser, 'lee')).goto('/');

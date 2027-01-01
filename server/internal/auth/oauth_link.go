@@ -15,6 +15,7 @@ const oauthLinkTTL = 5 * time.Minute
 type OAuthLinkClaims struct {
 	Purpose        string `json:"purpose"`
 	ProviderName   string `json:"providerName"`
+	Issuer         string `json:"issuer"`
 	OAuthID        string `json:"oauthId"`
 	OAuthUsername  string `json:"oauthUsername"`
 	TargetMemberID string `json:"targetMemberId"`

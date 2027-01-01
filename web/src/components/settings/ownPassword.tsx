@@ -16,6 +16,6 @@ export function useOwnPassword(needed: boolean, why: string) {
     sent: needed ? { currentPassword: typed } : {},
     field: needed && (missing
       ? <p role="status" className="text-warning">You need a password of your own to confirm this. {needsPassword(user?.role)}</p>
-      : <label className="hz-field">Your own password<input type="password" className="hz-input" required autoComplete="current-password" value={typed} onChange={(event) => setTyped(event.target.value)} /><span>{why}</span></label>),
+      : <label className="hz-field">Your current password<input type="password" className="hz-input" required autoComplete="current-password" value={typed} onChange={(event) => setTyped(event.target.value)} /><span>{why}</span></label>),
   };
 }

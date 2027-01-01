@@ -4,11 +4,14 @@ import { api, type FamilyMember } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { refreshFamily, REMOVAL, shortestPassword } from '../../lib/family';
 import { ageOn } from '../../lib/people';
+import { toast } from '../../lib/toast';
 import { useToday } from '../../hooks/useNow';
 import { Avatar } from '../ui/Avatar';
 import { ColorChoice, FIRST_COLOR } from '../ui/ColorChoice';
 import { FormDialog } from '../ui/FormDialog';
 import { Dialog } from '../ui/Dialog';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { Badge, SettingRow } from '../ui/SettingRow';
 import { AvatarPhotoPicker } from './AvatarPhotoPicker';
 import { MemberPermissions } from './MemberPermissions';
 import { useOwnPassword } from './ownPassword';
@@ -46,7 +49,9 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const self = member.id === user?.memberId;
-  const signsIn = member.canLogin || Boolean(member.singleSignOn);
+  const [connected, setConnected] = useState(Boolean(member.singleSignOn));
+  const [disconnecting, setDisconnecting] = useState(false);
+  const signsIn = member.canLogin || connected;
   const isAdult = member.role !== 'kid';
   const [form, setForm] = useState({
     name: member.name, color: member.color, birthday: member.birthday || '', avatarUrl: member.avatarUrl || '',
@@ -56,7 +61,7 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
   const today = useToday();
   const newPassword = !self && (signsIn || Boolean(form.username.trim())) && Boolean(form.password);
   const newAdmin = isAdmin && !self && form.role === 'admin' && member.role !== 'admin';
-  const own = useOwnPassword(newPassword || newAdmin, newPassword ? `Confirms the new password for ${member.name}.` : `Confirms that ${member.name} becomes an admin.`);
+  const own = useOwnPassword(newPassword || newAdmin, newPassword ? 'Needed to set someone’s password' : 'Needed to make someone an admin');
 
   const save = async () => {
     const { username, password, role, disabled, email, ...profile } = form;
@@ -73,38 +78,60 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
     refreshFamily();
   };
 
+  const disconnect = async () => {
+    await api.post(`/api/admin/users/${member.id}/disconnect`, {});
+    setConnected(false);
+    toast(`Single sign-on is disconnected for ${member.name}`, 'success');
+    refreshFamily();
+  };
+
   return (
-    <FormDialog
-      title={`Edit ${member.name}`}
-      save={save}
-      canSave={Boolean(form.name.trim()) && own.canSave}
-      remove={self ? undefined : {
-        action: 'Remove', title: `Remove ${member.name}?`, message: REMOVAL[isAdult ? 'adult' : 'kid'](member.name),
-        run: async () => { await api.delete(`/api/family/${member.id}`); refreshFamily(); },
-      }}
-      onClose={onClose}
-    >
-      <PhotoField name={form.name} color={form.color} photo={form.avatarUrl} onChange={(avatarUrl) => set({ avatarUrl })} />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="hz-field">Name<input className="hz-input" required value={form.name} onChange={(event) => set({ name: event.target.value })} /></label>
-        <label className="hz-field">Birthday<input type="date" className="hz-input" value={form.birthday} onChange={(event) => set({ birthday: event.target.value })} />{form.birthday && <span>{ageOn(form.birthday, today)} years old</span>}</label>
-      </div>
-      <ColorChoice value={form.color} onChange={(color) => set({ color })} />
-      {self
-        ? <p className="text-ink-muted">Your username, email and password are in <Link className="text-brand-soft underline" to="/settings/account">Account</Link>.</p>
-        : <>
-          {isAdult && <label className="hz-field">Email<input type="email" className="hz-input" autoComplete="off" value={form.email} onChange={(event) => set({ email: event.target.value })} /></label>}
-          <SignInFields role={member.role} known={member.canLogin} singleSignOn={member.singleSignOn} username={form.username} password={form.password} onChange={set} />
-        </>}
-      {isAdmin && !self && (
-        <fieldset>
-          <legend className="font-semibold">Access</legend>
-          {isAdult && <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-brand" checked={form.role === 'admin'} onChange={(event) => set({ role: event.target.checked ? 'admin' : 'parent' })} />Admin: can do everything, and manage other admins</label>}
-          {signsIn && <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-brand" checked={!form.disabled} onChange={(event) => set({ disabled: !event.target.checked })} />Can sign in</label>}
-        </fieldset>
+    <>
+      <FormDialog
+        title={`Edit ${member.name}`}
+        save={save}
+        canSave={Boolean(form.name.trim()) && own.canSave}
+        remove={self ? undefined : {
+          action: 'Remove', title: `Remove ${member.name}?`, message: REMOVAL[isAdult ? 'adult' : 'kid'](member.name),
+          run: async () => { await api.delete(`/api/family/${member.id}`); refreshFamily(); },
+        }}
+        onClose={onClose}
+      >
+        <PhotoField name={form.name} color={form.color} photo={form.avatarUrl} onChange={(avatarUrl) => set({ avatarUrl })} />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="hz-field">Name<input className="hz-input" required value={form.name} onChange={(event) => set({ name: event.target.value })} /></label>
+          <label className="hz-field">Birthday<input type="date" className="hz-input" value={form.birthday} onChange={(event) => set({ birthday: event.target.value })} />{form.birthday && <span>{ageOn(form.birthday, today)} years old</span>}</label>
+        </div>
+        <ColorChoice value={form.color} onChange={(color) => set({ color })} />
+        {self
+          ? <p className="text-ink-muted">Your username, email and password are in <Link className="text-brand-soft underline" to="/settings/account">Account</Link>.</p>
+          : <>
+            {isAdult && <label className="hz-field">Email<input type="email" className="hz-input" autoComplete="off" value={form.email} onChange={(event) => set({ email: event.target.value })} /></label>}
+            <SignInFields role={member.role} known={member.canLogin} singleSignOn={connected} username={form.username} password={form.password} onChange={set} />
+          </>}
+        {isAdmin && !self && connected && (
+          <SettingRow title="Single sign-on" badge={<Badge status="on">Connected</Badge>} about={member.canLogin ? 'They can also sign in with their password' : 'Set a password first, or they can’t get in'}>
+            <button type="button" className="hz-button" disabled={!member.canLogin} onClick={() => setDisconnecting(true)}>Disconnect</button>
+          </SettingRow>
+        )}
+        {isAdmin && !self && (
+          <fieldset>
+            <legend className="font-semibold">Access</legend>
+            {isAdult && <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-brand" checked={form.role === 'admin'} onChange={(event) => set({ role: event.target.checked ? 'admin' : 'parent' })} />Admin: can do everything, and manage other admins</label>}
+            {signsIn && <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-brand" checked={!form.disabled} onChange={(event) => set({ disabled: !event.target.checked })} />Can sign in</label>}
+          </fieldset>
+        )}
+        {own.field}
+      </FormDialog>
+      {disconnecting && (
+        <ConfirmDialog
+          danger title={`Disconnect single sign-on for ${member.name}?`} action="Disconnect"
+          message="They are signed out and sign in with their password. They can connect again with that password. To keep someone out, disable the account instead."
+          onConfirm={disconnect}
+          onClose={() => setDisconnecting(false)}
+        />
       )}
-      {own.field}
-    </FormDialog>
+    </>
   );
 }
 

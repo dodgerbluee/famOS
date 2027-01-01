@@ -411,6 +411,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequireAdmin).Post("/api/admin/oauth-providers/{id}/test", oauthAdminHandler.Test)
 		r.With(auth.RequireAdmin).Get("/api/admin/sign-in", oauthAdminHandler.SignIn)
 		r.With(auth.RequireAdmin).Get("/api/admin/users", familyHandler.ListUsers)
+		r.With(auth.RequireAdmin).Post("/api/admin/users/{id}/disconnect", familyHandler.DisconnectSingleSignOn)
 		r.With(auth.RequireAdmin).Get("/api/admin/logs", listLogs)
 
 		// Someone's own account. Kids do not get here: a parent looks after theirs.

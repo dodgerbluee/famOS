@@ -319,10 +319,26 @@ type execer interface {
 // invites, codes for a wall screen, single sign-on that is being connected, and
 // browsers that signed in before. A wall screen that is already paired stays.
 func EndUnfinished(tx execer, memberID string) error {
+	if err := EndConnecting(tx, memberID); err != nil {
+		return err
+	}
 	for _, statement := range []string{
-		`UPDATE family_members SET access_changes = access_changes + 1 WHERE id = ?`,
 		`DELETE FROM invite_links WHERE created_by = ? AND used_at IS NULL`,
 		`UPDATE kiosk_pairing_tokens SET status = 'revoked', claim_token = '' WHERE created_by = ? AND status = 'approved'`,
+	} {
+		if _, err := tx.Exec(statement, memberID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EndConnecting is the part of EndUnfinished about signing in: single sign-on that is
+// being connected, which may be waiting for the provider or for a password, and
+// browsers that signed in before. Both carry the count that goes up here.
+func EndConnecting(tx execer, memberID string) error {
+	for _, statement := range []string{
+		`UPDATE family_members SET access_changes = access_changes + 1 WHERE id = ?`,
 		`DELETE FROM oauth_states WHERE member_id = ?`,
 	} {
 		if _, err := tx.Exec(statement, memberID); err != nil {
@@ -332,7 +348,7 @@ func EndUnfinished(tx execer, memberID string) error {
 	return nil
 }
 
-// AccessChanges is compared with an earlier value to see whether EndUnfinished ran since.
+// AccessChanges is compared with an earlier value to see whether EndConnecting ran since.
 func AccessChanges(database *db.DB, memberID string) (count int64, err error) {
 	err = database.QueryRow(`SELECT access_changes FROM family_members WHERE id = ?`, memberID).Scan(&count)
 	return count, err

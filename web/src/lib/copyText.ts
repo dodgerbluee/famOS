@@ -9,7 +9,9 @@ export async function copyText(text: string): Promise<boolean> {
     field.style.position = 'fixed';
     field.style.opacity = '0';
     const before = document.activeElement as HTMLElement | null;
-    document.body.append(field);
+    // Nothing outside an open dialog can be selected.
+    const dialogs = document.querySelectorAll('dialog:modal');
+    (dialogs[dialogs.length - 1] ?? document.body).append(field);
     field.select();
     const copied = document.execCommand('copy');
     field.remove();

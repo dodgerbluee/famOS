@@ -37,19 +37,23 @@ type accountInfo struct {
 
 func (h *AccountHandler) Get(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
+	var issuer string
 	info := accountInfo{SignedInUntil: user.SignedInUntil().UTC()}
 	err := h.family.db.QueryRowContext(r.Context(), `SELECT name, COALESCE(username, ''), email, color, COALESCE(avatar_url, ''),
-			COALESCE(password_hash, '') != '', COALESCE(oauth_provider, ''),
+			COALESCE(password_hash, '') != '', COALESCE(oauth_provider, ''), oauth_issuer,
 			(SELECT COUNT(*) FROM sessions WHERE member_id = m.id AND id != ?)
 		FROM family_members m WHERE id = ?`, user.SessionID, user.MemberID).
-		Scan(&info.Name, &info.Username, &info.Email, &info.Color, &info.AvatarURL, &info.HasPassword, &info.Provider, &info.OtherDevices)
+		Scan(&info.Name, &info.Username, &info.Email, &info.Color, &info.AvatarURL, &info.HasPassword, &info.Provider, &issuer, &info.OtherDevices)
 	if err != nil {
 		logs.Errorf("read account: %v", err)
 		writeError(w, http.StatusInternalServerError, "could not load your account")
 		return
 	}
-	if provider := h.registry.Get(info.Provider); provider != nil {
+	if provider := h.registry.VouchesFor(info.Provider, issuer); provider != nil {
 		info.ProviderName = provider.DisplayName()
+	} else if h.registry.Get(info.Provider) != nil {
+		// Its address changed, so they have to connect again.
+		info.Provider = ""
 	} else {
 		info.ProviderName = info.Provider
 	}
@@ -125,7 +129,7 @@ func (h *AccountHandler) Disconnect(w http.ResponseWriter, r *http.Request) {
 	if !confirmsThemselves(w, r, h.family.db, h.logins, req.CurrentPassword) {
 		return
 	}
-	if err := oauth.LinkMember(h.family.db, auth.UserFromContext(r.Context()).MemberID, "", ""); err != nil {
+	if err := oauth.UnlinkMember(h.family.db, auth.UserFromContext(r.Context()).MemberID); err != nil {
 		writeError(w, http.StatusInternalServerError, "could not disconnect it")
 		return
 	}

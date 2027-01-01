@@ -44,13 +44,25 @@ func adultRolesClause() string {
 	return `role IN ('admin', 'parent', 'kid')`
 }
 
-func GetMemberByOAuthID(database *db.DB, provider, providerID string) (*Member, error) {
+// Identity is who someone is at a provider. Issuer is the server that vouches for
+// them, and Provider only what it is called here.
+type Identity struct {
+	Provider, Issuer, Subject string
+}
+
+// SameIssuer is an address however it was typed. Accounts are tied to it.
+func SameIssuer(address string) string {
+	return strings.TrimRight(strings.TrimSpace(address), "/")
+}
+
+func GetMemberByIdentity(database *db.DB, identity Identity) (*Member, error) {
 	return scanMember(database.QueryRow(`
 		SELECT id, name, role, family_id, color, COALESCE(username, ''), COALESCE(password_hash, ''),
 		       COALESCE(oauth_provider, ''), COALESCE(oauth_provider_id, ''), disabled
 		FROM family_members
-		WHERE oauth_provider = ? AND oauth_provider_id = ? AND `+adultRolesClause(),
-		provider, providerID))
+		WHERE oauth_issuer = ? AND oauth_issuer != '' AND oauth_provider_id = ? AND `+adultRolesClause()+`
+		ORDER BY oauth_provider = ? DESC, created_at LIMIT 1`,
+		identity.Issuer, identity.Subject, identity.Provider))
 }
 
 func GetMemberByUsername(database *db.DB, username string) (*Member, error) {
@@ -62,20 +74,22 @@ func GetMemberByUsername(database *db.DB, username string) (*Member, error) {
 		username))
 }
 
-func LinkMember(database *db.DB, memberID, provider, providerID string) error {
-	_, err := database.Exec(
-		`UPDATE family_members SET oauth_provider = ?, oauth_provider_id = ? WHERE id = ?`,
-		provider, providerID, memberID,
-	)
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+// UnlinkMember takes single sign-on off an account.
+func UnlinkMember(database execer, memberID string) error {
+	_, err := database.Exec(`UPDATE family_members SET oauth_provider = '', oauth_issuer = '', oauth_provider_id = '' WHERE id = ?`, memberID)
 	return err
 }
 
-// LinkUnchangedMember links only while nobody changed the password, role or enabled
-// state of the account since accessChanges was read.
-func LinkUnchangedMember(database *db.DB, memberID, provider, providerID string, accessChanges int64) (bool, error) {
+// LinkUnchangedMember links only while nobody disconnected the account or changed its
+// password, role or enabled state since accessChanges was read.
+func LinkUnchangedMember(database *db.DB, memberID string, identity Identity, accessChanges int64) (bool, error) {
 	result, err := database.Exec(
-		`UPDATE family_members SET oauth_provider = ?, oauth_provider_id = ? WHERE id = ? AND access_changes = ? AND NOT disabled`,
-		provider, providerID, memberID, accessChanges,
+		`UPDATE family_members SET oauth_provider = ?, oauth_issuer = ?, oauth_provider_id = ? WHERE id = ? AND access_changes = ? AND NOT disabled`,
+		identity.Provider, identity.Issuer, identity.Subject, memberID, accessChanges,
 	)
 	if err != nil {
 		return false, err
@@ -84,7 +98,7 @@ func LinkUnchangedMember(database *db.DB, memberID, provider, providerID string,
 	return count == 1, err
 }
 
-func CreateOAuthMember(database *db.DB, familyID string, user NormalizedUser, provider, providerID string) (*Member, error) {
+func CreateOAuthMember(database *db.DB, familyID string, user NormalizedUser, identity Identity) (*Member, error) {
 	id := uuid.New().String()
 	name := user.DisplayName
 	if name == "" {
@@ -92,9 +106,9 @@ func CreateOAuthMember(database *db.DB, familyID string, user NormalizedUser, pr
 	}
 	color := "#89b4fa"
 	_, err := database.Exec(
-		`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash, oauth_provider, oauth_provider_id)
-		 VALUES (?, ?, 'parent', ?, ?, ?, '', ?, ?)`,
-		id, name, color, familyID, user.Username, provider, providerID,
+		`INSERT INTO family_members (id, name, role, color, family_id, username, password_hash, oauth_provider, oauth_issuer, oauth_provider_id)
+		 VALUES (?, ?, 'parent', ?, ?, ?, '', ?, ?, ?)`,
+		id, name, color, familyID, user.Username, identity.Provider, identity.Issuer, identity.Subject,
 	)
 	if err != nil {
 		return nil, err
@@ -106,8 +120,8 @@ func CreateOAuthMember(database *db.DB, familyID string, user NormalizedUser, pr
 		FamilyID:        familyID,
 		Color:           color,
 		Username:        user.Username,
-		OAuthProvider:   provider,
-		OAuthProviderID: providerID,
+		OAuthProvider:   identity.Provider,
+		OAuthProviderID: identity.Subject,
 	}, nil
 }
 
@@ -120,8 +134,8 @@ func FirstFamilyID(database *db.DB) (string, error) {
 	return id, err
 }
 
-func ResolveUser(database *db.DB, providerName string, user NormalizedUser, autoRegister bool) (*Member, bool, error) {
-	existing, err := GetMemberByOAuthID(database, providerName, user.ID)
+func ResolveUser(database *db.DB, identity Identity, user NormalizedUser, autoRegister bool) (*Member, bool, error) {
+	existing, err := GetMemberByIdentity(database, identity)
 	if err != nil {
 		return nil, false, err
 	}
@@ -143,7 +157,7 @@ func ResolveUser(database *db.DB, providerName string, user NormalizedUser, auto
 		if byUsername.PasswordHash != "" {
 			return nil, false, &LinkRequiredError{MemberID: byUsername.ID, Username: byUsername.Username}
 		}
-		if byUsername.OAuthProvider != "" && byUsername.OAuthProvider != providerName {
+		if byUsername.OAuthProvider != "" && byUsername.OAuthProvider != identity.Provider {
 			return nil, false, fmt.Errorf("%w (%s)", ErrUsernameTaken, byUsername.OAuthProvider)
 		}
 		if byUsername.OAuthProviderID != "" {
@@ -163,7 +177,7 @@ func ResolveUser(database *db.DB, providerName string, user NormalizedUser, auto
 		return nil, false, err
 	}
 
-	created, err := CreateOAuthMember(database, familyID, user, providerName, user.ID)
+	created, err := CreateOAuthMember(database, familyID, user, identity)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return nil, false, ErrUsernameTaken
