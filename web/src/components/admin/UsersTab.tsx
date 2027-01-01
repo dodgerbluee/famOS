@@ -32,7 +32,7 @@ export function UsersTab() {
               <Avatar name={user.name} color={user.color} photo={user.avatarUrl} size={44} />
               <div className="min-w-0 flex-1">
                 <SettingRow title={user.name} badge={user.disabled && <Badge status="off">Disabled</Badge>} about={[ROLES[user.role], user.username, user.email, signIn(user)].filter(Boolean).join(' · ')}>
-                  {member && <button type="button" className="hz-button" aria-label={`Edit ${user.name}`} onClick={() => setOpen({ ...member, email: user.email, disabled: user.disabled, singleSignOn: Boolean(user.provider) })}>Edit</button>}
+                  {member && <button type="button" className="hz-button" aria-label={`Edit ${user.name}`} onClick={() => setOpen({ ...member, email: user.email, disabled: user.disabled, canLogin: user.hasPassword, singleSignOn: Boolean(user.provider) })}>Edit</button>}
                 </SettingRow>
               </div>
             </div>

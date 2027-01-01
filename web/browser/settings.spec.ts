@@ -295,7 +295,18 @@ test('an admin disconnects the single sign-on of someone who has a password', as
     connected = false;
     return route.fulfill({ json: { status: 'ok' } });
   });
+  // The dashboard's answer has the family too. It comes last here, as it can on a slow server.
+  let sendDashboard = () => {};
+  const familyShown = new Promise<void>((resolve) => { sendDashboard = resolve; });
+  await page.route('**/api/dashboard', async (route) => {
+    await familyShown;
+    await route.continue();
+  });
+  const dashboard = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/dashboard');
   await page.goto('/admin/users');
+  await expect(page.getByRole('button', { name: 'Edit Jo' })).toBeVisible();
+  sendDashboard();
+  await (await dashboard).finished();
   await page.getByRole('button', { name: 'Edit Alex' }).click();
   const form = page.getByRole('dialog', { name: /^Edit/ });
   await expect(form.getByText('Single sign-on', { exact: true })).toHaveCount(0);
