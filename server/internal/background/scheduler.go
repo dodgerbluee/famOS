@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dodgerbluee/famOS/server/internal/ai"
@@ -97,8 +98,12 @@ func (s *Scheduler) runWeatherRefresh(ctx context.Context) {
 // its copy. BACKUP_DAYS=0 turns this off.
 func (s *Scheduler) runDailyBackup(ctx context.Context) {
 	days := 7
-	if value, err := strconv.Atoi(os.Getenv("BACKUP_DAYS")); err == nil {
-		days = value
+	if given := strings.TrimSpace(os.Getenv("BACKUP_DAYS")); given != "" {
+		if value, err := strconv.Atoi(given); err == nil {
+			days = value
+		} else {
+			logs.Warnf("BACKUP_DAYS=%q is not a number, so %d copies are kept", given, days)
+		}
 	}
 	if days <= 0 || s.db.Dir() == "" {
 		return

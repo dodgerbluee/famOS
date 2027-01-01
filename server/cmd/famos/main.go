@@ -31,6 +31,9 @@ func main() {
 		}
 		return
 	}
+	if err := cfg.Check(); err != nil {
+		fatal("could not start", err)
+	}
 	if err := cfg.EnsureSessionSecret(); err != nil {
 		fatal("could not read or make the session secret", err)
 	}

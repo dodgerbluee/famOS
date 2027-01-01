@@ -51,3 +51,13 @@ func TestAnOlderDatabaseKeepsItsName(t *testing.T) {
 		t.Errorf("without DATABASE_PATH: %s", got)
 	}
 }
+
+func TestAWrongPortStopsTheStart(t *testing.T) {
+	for value, want := range map[string]int{"": 8080, "9000": 9000, " 9000 ": 9000, "web": 0, "0": 0, "70000": 0, "-1": 0} {
+		t.Setenv("PORT", value)
+		cfg := Load()
+		if err := cfg.Check(); cfg.Port != want || (err == nil) != (want != 0) {
+			t.Errorf("PORT=%q gives %d, %v", value, cfg.Port, err)
+		}
+	}
+}
