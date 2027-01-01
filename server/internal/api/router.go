@@ -127,6 +127,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	aiProvidersHandler := NewAIProvidersHandler(database, svc.AI, cfg)
 	gatusSvc := service.NewGatusService(database)
 	seerrSvc := service.NewSeerrService(database)
+	settingsHandler.checks = serviceChecks{weather: svc.Weather, gatus: gatusSvc, seerr: seerrSvc, vikunja: svc.Vikunja}
 	gatusHandler := NewGatusHandler(gatusSvc)
 	seerrHandler := NewSeerrHandler(seerrSvc)
 	batchHandler := NewBatchHandler(batchSvc, scheduler)
@@ -366,6 +367,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		// Settings
 		r.With(auth.RequirePermission("settings.edit")).Put("/api/settings", settingsHandler.Update)
 		r.With(auth.RequirePermission("settings.edit")).Post("/api/settings/mqtt/test", settingsHandler.TestMQTT)
+		r.With(auth.RequirePermission("settings.edit")).Post("/api/settings/{service}/test", settingsHandler.Test)
 
 		// AI providers
 		r.With(auth.RequirePermission("settings.edit")).Get("/api/ai/providers", aiProvidersHandler.List)

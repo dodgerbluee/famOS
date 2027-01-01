@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 )
 
 type VikunjaProject struct {
@@ -23,6 +24,24 @@ func (s *VikunjaService) GetProjects(ctx context.Context) ([]VikunjaProject, err
 		out[i] = VikunjaProject{ID: p.ID, Title: p.Title}
 	}
 	return out, nil
+}
+
+// Check asks a Vikunja server that need not be saved.
+func (s *VikunjaService) Check(ctx context.Context, address, key string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(address, "/")+"/api/v1/projects", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("Vikunja is not answering")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("Vikunja answered with %d", resp.StatusCode)
+	}
+	return nil
 }
 
 func (s *VikunjaService) fetchProjects(ctx context.Context) ([]vikunjaProject, error) {

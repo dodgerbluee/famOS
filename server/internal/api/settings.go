@@ -27,6 +27,7 @@ type SettingsHandler struct {
 	currency      *service.CurrencyService
 	vikunja       *service.VikunjaService
 	hub           *Hub
+	checks        serviceChecks
 }
 
 const secretMask = "********"

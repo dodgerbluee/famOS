@@ -23,8 +23,8 @@ export function SettingsForm({ title, about, on, draft, test, disconnect, childr
   /** It is set up. */
   on: boolean;
   draft: SettingsDraft;
-  /** Runs after saving, and says whether the service answers. */
-  test?: () => Promise<TestResult>;
+  /** Tries the values given, saved or not, and says whether the service answers. */
+  test?: (values: Record<string, string>) => Promise<TestResult>;
   disconnect?: { title: string; message: string; run: () => Promise<unknown> };
   children: ReactNode;
 }) {
@@ -54,7 +54,7 @@ export function SettingsForm({ title, about, on, draft, test, disconnect, childr
     if (!busy && draft.dirty) void run('save', save);
   };
   const runTest = () => {
-    if (form.current?.reportValidity()) void run('test', async () => { await draft.save(); return test!(); });
+    if (form.current?.reportValidity()) void run('test', () => test!(draft.changes()));
   };
   const askDisconnect = async () => {
     if (!disconnect || !await askConfirm(disconnect.title, 'Disconnect', { message: disconnect.message })) return;
@@ -70,7 +70,7 @@ export function SettingsForm({ title, about, on, draft, test, disconnect, childr
           <div className="mt-4"><TestMessage result={result} /></div>
           <div className="hz-form-actions">
             <button type="submit" className="hz-button hz-button--primary" disabled={busy !== null || !draft.dirty}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
-            {test && <button type="button" className="hz-button" disabled={busy !== null || (!on && !draft.dirty)} onClick={runTest}>{busy === 'test' ? 'Testing…' : draft.dirty ? 'Save and test' : 'Test connection'}</button>}
+            {test && <button type="button" className="hz-button" disabled={busy !== null || (!on && !draft.dirty)} onClick={runTest}>{busy === 'test' ? 'Testing…' : 'Test connection'}</button>}
             {disconnect && <button type="button" className="hz-button hz-button--ghost ms-auto text-negative" disabled={busy !== null} onClick={() => void askDisconnect()}>Disconnect</button>}
           </div>
         </form>

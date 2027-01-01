@@ -74,6 +74,12 @@ func (s *GatusService) GetStatus(ctx context.Context) (*GatusStatus, error) {
 	return s.cache.Get(ctx, baseURL, func(ctx context.Context) (*GatusStatus, error) { return s.fetch(ctx, baseURL) })
 }
 
+// Check asks a status page that need not be saved.
+func (s *GatusService) Check(ctx context.Context, address string) error {
+	_, err := s.fetch(ctx, address)
+	return err
+}
+
 func (s *GatusService) fetch(ctx context.Context, baseURL string) (*GatusStatus, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/v1/endpoints/statuses", nil)
 	if err != nil {
