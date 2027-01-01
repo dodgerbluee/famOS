@@ -93,6 +93,7 @@ function PersonDialog({ person, members, onChanged, onClose }: {
     return () => { if (photo) URL.revokeObjectURL(photo.preview); };
   }, [photo]);
 
+  const [adjusting, setAdjusting] = useState(false);
   async function save() {
     let url = photoUrl;
     if (photo) {
@@ -111,7 +112,7 @@ function PersonDialog({ person, members, onChanged, onClose }: {
       title={person ? `Edit ${person.name}` : 'Add a person'}
       action={person ? 'Save' : 'Add person'}
       save={save}
-      canSave={Boolean(name.trim())}
+      canSave={Boolean(name.trim()) && !adjusting}
       remove={person && { action: 'Remove', title: `Remove ${person.name}?`, message: 'Their photo no longer shows on countdowns and events. The countdowns stay.', run: async () => { await api.delete(path); onChanged(); } }}
       onClose={onClose}
     >
@@ -131,7 +132,7 @@ function PersonDialog({ person, members, onChanged, onClose }: {
         {memberId && <span>Uses their profile photo unless you choose another here.</span>}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <AvatarPhotoPicker onCropped={(file) => setPhoto({ file, preview: URL.createObjectURL(file) })}>
+        <AvatarPhotoPicker onAdjusting={setAdjusting} onCropped={(file) => setPhoto({ file, preview: URL.createObjectURL(file) })}>
           <PersonPhoto url={preview} name={name} />
         </AvatarPhotoPicker>
         <span>Photo</span>

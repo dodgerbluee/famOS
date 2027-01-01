@@ -16,10 +16,10 @@ import { AvatarPhotoPicker } from './AvatarPhotoPicker';
 import { MemberPermissions } from './MemberPermissions';
 import { useOwnPassword } from './ownPassword';
 
-export function PhotoField({ name, color, photo, onChange }: { name: string; color: string; photo: string; onChange: (url: string) => void }) {
+export function PhotoField({ name, color, photo, onChange, onAdjusting }: { name: string; color: string; photo: string; onChange: (url: string) => void; /** A photo is being cropped, so the form cannot be saved yet. */ onAdjusting: (now: boolean) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <AvatarPhotoPicker onCropped={async (file) => onChange((await api.upload('/api/uploads', file)).url)}>
+      <AvatarPhotoPicker onAdjusting={onAdjusting} onCropped={async (file) => onChange((await api.upload('/api/uploads', file)).url)}>
         <Avatar name={name || '?'} color={color} photo={photo} size={80} />
       </AvatarPhotoPicker>
       {photo && <button type="button" data-changes className="hz-button hz-button--ghost text-negative" onClick={() => onChange('')}>Remove photo</button>}
@@ -50,6 +50,7 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
   const isAdmin = user?.role === 'admin';
   const self = member.id === user?.memberId;
   const [connected, setConnected] = useState(Boolean(member.singleSignOn));
+  const [adjusting, setAdjusting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const signsIn = member.canLogin || connected;
   const isAdult = member.role !== 'kid';
@@ -92,14 +93,14 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
       <FormDialog
         title={`Edit ${member.name}`}
         save={save}
-        canSave={Boolean(form.name.trim()) && own.canSave}
+        canSave={Boolean(form.name.trim()) && own.canSave && !adjusting}
         remove={self ? undefined : {
-          action: 'Remove', title: `Remove ${member.name}?`, message: REMOVAL[isAdult ? 'adult' : 'kid'](member.name),
+          action: 'Remove', title: `Remove ${member.name}?`, message: `${REMOVAL[isAdult ? 'adult' : 'kid'](member.name)}${isAdmin && signsIn ? ' To stop them signing in and keep all of it, turn off “Can sign in” instead.' : ''}`,
           run: async () => { await api.delete(`/api/family/${member.id}`); refreshFamily(); },
         }}
         onClose={onClose}
       >
-        <PhotoField name={form.name} color={form.color} photo={form.avatarUrl} onChange={(avatarUrl) => set({ avatarUrl })} />
+        <PhotoField name={form.name} color={form.color} photo={form.avatarUrl} onChange={(avatarUrl) => set({ avatarUrl })} onAdjusting={setAdjusting} />
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="hz-field">Name<input className="hz-input" required value={form.name} onChange={(event) => set({ name: event.target.value })} /></label>
           <label className="hz-field">Birthday<input type="date" className="hz-input" value={form.birthday} onChange={(event) => set({ birthday: event.target.value })} />{form.birthday && <span>{ageOn(form.birthday, today)} years old</span>}</label>
