@@ -602,6 +602,15 @@ test('a new password for someone, and a new admin, ask for your own password', a
   await admin.click();
   await expect(dialog.getByText('Needed to make someone an admin')).toBeVisible();
   await own.fill(PASSWORD);
+  // The page is slow to hear back, and shows what was saved all the same.
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => { answer = resolve; });
+  for (const path of ['family', 'admin/users', 'dashboard']) {
+    await page.route(`**/api/${path}`, async (route) => {
+      await answered;
+      await route.continue();
+    });
+  }
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
   expect(await (await request.get(`/api/family/${id}`)).json()).toMatchObject({ role: 'admin' });
@@ -610,6 +619,7 @@ test('a new password for someone, and a new admin, ask for your own password', a
   await page.getByRole('button', { name: 'Edit Val' }).click();
   await admin.click();
   await expect(own).toHaveCount(0);
+  answer();
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
 

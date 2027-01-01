@@ -380,6 +380,7 @@ test('an open screen gets display choices when answers are slow or lost', async 
     release();
     await save({ display_clock: '', display_currency_symbol: '' });
   }
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('a wall screen loads a new version by itself', async ({ browser, request }) => {

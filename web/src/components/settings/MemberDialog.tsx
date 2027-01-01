@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type FamilyMember } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
-import { refreshFamily, REMOVAL, shortestPassword } from '../../lib/family';
+import { refreshFamily, REMOVAL, shortestPassword, showMember } from '../../lib/family';
 import { ageOn } from '../../lib/people';
 import { toast } from '../../lib/toast';
 import { useToday } from '../../hooks/useNow';
@@ -65,22 +65,24 @@ export function MemberDialog({ member, onClose }: { member: FamilyMember; onClos
 
   const save = async () => {
     const { username, password, role, disabled, email, ...profile } = form;
-    await api.put(`/api/family/${member.id}`, {
+    const change = {
       ...profile,
       name: form.name.trim(),
       // Only what changed: this page may not have been told what was there.
       ...(!self && email.trim() !== (member.email ?? '') ? { email: email.trim() } : {}),
-      ...(!self && (signsIn || username.trim()) ? { username: username.trim(), ...(password ? { password } : {}) } : {}),
+      ...(!self && (signsIn || username.trim()) ? { username: username.trim() } : {}),
       ...(isAdmin && !self && role !== member.role ? { role } : {}),
       ...(isAdmin && !self && disabled !== (member.disabled ?? false) ? { disabled } : {}),
-      ...own.sent,
-    });
+    };
+    await api.put(`/api/family/${member.id}`, { ...change, ...(newPassword ? { password } : {}), ...own.sent });
+    showMember(member.id, { ...change, ...(newPassword ? { hasPassword: true } : {}) });
     refreshFamily();
   };
 
   const disconnect = async () => {
     await api.post(`/api/admin/users/${member.id}/disconnect`, {});
     setConnected(false);
+    showMember(member.id, { provider: '' });
     toast(`Single sign-on is disconnected for ${member.name}`, 'success');
     refreshFamily();
   };
