@@ -1,9 +1,9 @@
 package oauth
 
 import (
-	"context"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -42,6 +42,9 @@ func (r *Registry) Load() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.providers = map[string]*Provider{}
+	if r.db != nil {
+		r.fillInIssuers()
+	}
 	r.loadFromDB()
 	r.loadFromEnv()
 	if len(r.providers) == 0 {
@@ -57,6 +60,83 @@ func (r *Registry) Get(name string) *Provider {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.providers[name]
+}
+
+// VouchesFor is the provider that an account is connected to, which may have another
+// name by now. It is nil when none has the address that the account is tied to.
+func (r *Registry) VouchesFor(name, issuer string) *Provider {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if p := r.providers[name]; p != nil && p.Identity("").Issuer == issuer {
+		return p
+	}
+	for _, p := range r.providers {
+		if issuer != "" && p.Identity("").Issuer == issuer {
+			return p
+		}
+	}
+	return nil
+}
+
+var notInName = regexp.MustCompile(`[^a-z0-9]+`)
+
+// NewName makes the name that links use from the one on the button. It leaves out the
+// name of the provider from the environment, which it would hide, and those of accounts
+// whose issuer is not known: they would become accounts of this provider.
+func (r *Registry) NewName(displayName string) (string, error) {
+	base := notInName.ReplaceAllString(strings.ToLower(displayName), "-")
+	base = strings.Trim(base[:min(len(base), 40)], "-")
+	if base == "" {
+		base = "sso"
+	}
+	taken := map[string]bool{}
+	if r.cfg != nil {
+		taken[strings.ToLower(r.cfg.OAuthProvider)] = true
+	}
+	rows, err := r.db.Query(`SELECT LOWER(name) FROM oauth_providers
+		UNION SELECT LOWER(oauth_provider) FROM family_members WHERE COALESCE(oauth_provider, '') != '' AND oauth_issuer = ''`)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return "", err
+		}
+		taken[name] = true
+	}
+	name := base
+	for n := 2; taken[name]; n++ {
+		name = fmt.Sprintf("%s-%d", base, n)
+	}
+	return name, rows.Err()
+}
+
+// fillInIssuers ties accounts from before issuers were stored to the one that their
+// provider has now.
+func (r *Registry) fillInIssuers() {
+	issuers := map[string]string{}
+	if r.cfg != nil && r.cfg.OAuthProvider != "" && r.cfg.OAuthIssuerURL != "" {
+		issuers[r.cfg.OAuthProvider] = r.cfg.OAuthIssuerURL
+	}
+	rows, err := r.db.Query(`SELECT name, issuer_url FROM oauth_providers`)
+	if err != nil {
+		logs.Warnf("read the OAuth providers: %v", err)
+		return
+	}
+	for rows.Next() {
+		var name, issuer string
+		if rows.Scan(&name, &issuer) == nil {
+			issuers[name] = issuer
+		}
+	}
+	rows.Close()
+	for name, issuer := range issuers {
+		if _, err := r.db.Exec(`UPDATE family_members SET oauth_issuer = ? WHERE oauth_provider = ? AND oauth_issuer = '' AND COALESCE(oauth_provider_id, '') != ''`, SameIssuer(issuer), name); err != nil {
+			logs.Warnf("tie accounts to OAuth provider '%s': %v", name, err)
+		}
+	}
 }
 
 func (r *Registry) Enabled() bool {
@@ -182,10 +262,4 @@ func splitScopes(raw string) []string {
 
 func SupportedType(providerType string) bool {
 	return supportedTypes[strings.ToLower(strings.TrimSpace(providerType))]
-}
-
-// Check asks an issuer for its description, as the first sign-in would.
-func (r *Registry) Check(ctx context.Context, issuerURL string) error {
-	_, err := NewProvider(ProviderConfig{IssuerURL: issuerURL}).getOIDC(ctx)
-	return err
 }

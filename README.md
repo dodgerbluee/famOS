@@ -85,7 +85,7 @@ These can also be set as env vars (useful for Docker). In-app settings override 
 | `OAUTH_CLIENT_ID` | | OIDC client ID (with `OAUTH_PROVIDER`) |
 | `OAUTH_CLIENT_SECRET` | | OIDC client secret |
 | `OAUTH_ISSUER_URL` | | OIDC issuer URL |
-| `OAUTH_SCOPES` | `openid,profile,email` | Comma-separated OIDC scopes |
+| `OAUTH_SCOPES` | `openid,profile,email` | Comma-separated OIDC scopes. `openid` is always sent |
 | `OAUTH_AUTO_REGISTER` | `false` | Create a **parent** account for anyone the sign-in service lets through |
 | `OAUTH_ALLOW_LOCAL_LOGIN` | `true` | `false` puts "Use a password" behind single sign-on on the login page. Passwords keep working for everyone who has one, so nobody is locked out when single sign-on is down |
 | `FRONTEND_URL` | `http://localhost:5173` | The address you type in the browser. Needed when a reverse proxy changes the host name: changes from an address that Horizon does not know are refused |
@@ -107,7 +107,9 @@ Frigate and MQTT are set only under **Settings > Integrations**, and Cameras sta
 | **kid** | See the family pages, check off chores, set savings goals, and ask for rewards or take a request back |
 | **kiosk** | A shared wall screen: view pages, check off chores and switch smart home devices, but not approve rewards. After a few minutes without a touch it goes back to today on Home |
 
-An admin can make exceptions for one person, such as letting a kid see the cameras or a parent use the Smart page, under **Settings > People > Permissions**. **Admin > Users** is where an admin makes another adult an admin, sets a new password for someone, or stops an account signing in. Removing someone also deletes their private notes; shared ones stay. To set up a wall screen, open `/kiosk/setup` on it and scan the code with a signed-in phone. Browsers stay silent until someone touches the page, so start a wall screen's Chromium with `--autoplay-policy=no-user-gesture-required` if timers should ring after it restarts by itself.
+An admin can make exceptions for one person, such as letting a kid see the cameras or a parent use the Smart page, under **Settings > People > Permissions**. **Admin > Users** is where an admin makes another adult an admin, sets a new password for someone, disconnects their single sign-on, or stops an account signing in. Disconnecting needs the person to have a password, and signs them out everywhere; wall screens stay signed in, and invites they made keep working. Removing someone also deletes their private notes; shared ones stay. To set up a wall screen, open `/kiosk/setup` on it and scan the code with a signed-in phone. Browsers stay silent until someone touches the page, so start a wall screen's Chromium with `--autoplay-policy=no-user-gesture-required` if timers should ring after it restarts by itself.
+
+Single sign-on ties an account to the address of its provider. With a new address everyone connects again with their password, and a provider that is removed and added again with the same address knows its people.
 
 ### Lost password, or none yet
 

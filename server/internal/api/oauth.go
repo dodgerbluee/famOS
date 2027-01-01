@@ -213,6 +213,7 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	identity := provider.Identity(normalized.ID)
 	if auth.NeedsSetup(h.db) {
 		redirectError("Complete household setup before using SSO.")
 		return
@@ -226,11 +227,11 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 			done(url.Values{"error": {"You were signed out in the meantime. Sign in and connect it again."}})
 			return
 		}
-		if owner, err := oauth.GetMemberByOAuthID(h.db, stored.ProviderName, normalized.ID); err != nil {
+		if owner, err := oauth.GetMemberByIdentity(h.db, identity); err != nil {
 			done(url.Values{"error": {"Could not connect it. Try again."}})
 		} else if owner != nil && owner.ID != stored.MemberID {
 			done(url.Values{"error": {"That sign-in already belongs to someone else in Horizon."}})
-		} else if linked, err := oauth.LinkUnchangedMember(h.db, stored.MemberID, stored.ProviderName, normalized.ID, accessChanges); err != nil || !linked {
+		} else if linked, err := oauth.LinkUnchangedMember(h.db, stored.MemberID, identity, accessChanges); err != nil || !linked {
 			done(url.Values{"error": {"Could not connect it. Try again."}})
 		} else {
 			done(url.Values{"connected": {provider.DisplayName()}})
@@ -238,7 +239,7 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	member, created, err := oauth.ResolveUser(h.db, stored.ProviderName, normalized, provider.AutoRegister())
+	member, created, err := oauth.ResolveUser(h.db, identity, normalized, provider.AutoRegister())
 	if err != nil {
 		var linkErr *oauth.LinkRequiredError
 		if errors.As(err, &linkErr) {
@@ -249,7 +250,8 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 			}
 			token, signErr := auth.SignOAuthLink(h.cfg.SessionSecret, auth.OAuthLinkClaims{
 				ProviderName:   stored.ProviderName,
-				OAuthID:        normalized.ID,
+				Issuer:         identity.Issuer,
+				OAuthID:        identity.Subject,
 				OAuthUsername:  normalized.Username,
 				TargetMemberID: linkErr.MemberID,
 				TargetUsername: linkErr.Username,
@@ -341,7 +343,7 @@ func (h *OAuthHandler) Link(w http.ResponseWriter, r *http.Request) {
 	}
 	h.logins.reset(r, account)
 
-	linked, err := oauth.LinkUnchangedMember(h.db, member.ID, claims.ProviderName, claims.OAuthID, claims.AccessChanges)
+	linked, err := oauth.LinkUnchangedMember(h.db, member.ID, oauth.Identity{Provider: claims.ProviderName, Issuer: claims.Issuer, Subject: claims.OAuthID}, claims.AccessChanges)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to link account")
 		return

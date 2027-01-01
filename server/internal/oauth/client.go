@@ -3,6 +3,8 @@ package oauth
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -32,6 +34,10 @@ func NewProvider(cfg ProviderConfig) *Provider {
 	if len(cfg.Scopes) == 0 {
 		cfg.Scopes = []string{"openid", "profile", "email"}
 	}
+	// Without openid the provider sends no ID token, and there is no sign-in without one.
+	if !slices.Contains(cfg.Scopes, "openid") {
+		cfg.Scopes = append([]string{"openid"}, cfg.Scopes...)
+	}
 	cfg.DisplayName = DefaultDisplayName(cfg.ProviderType, cfg.DisplayName)
 	return &Provider{cfg: cfg}
 }
@@ -41,7 +47,13 @@ func (p *Provider) DisplayName() string { return p.cfg.DisplayName }
 func (p *Provider) Type() string        { return p.cfg.ProviderType }
 func (p *Provider) AutoRegister() bool  { return p.cfg.AutoRegister }
 func (p *Provider) IssuerURL() string   { return p.cfg.IssuerURL }
-func (p *Provider) ClientID() string    { return p.cfg.ClientID }
+
+// Identity is the person that this provider calls subject.
+func (p *Provider) Identity(subject string) Identity {
+	return Identity{Provider: p.cfg.Name, Issuer: SameIssuer(p.cfg.IssuerURL), Subject: subject}
+}
+
+func (p *Provider) ClientID() string { return p.cfg.ClientID }
 
 func (p *Provider) getOIDC(ctx context.Context) (*oidc.Provider, error) {
 	p.mu.Lock()
@@ -57,6 +69,11 @@ func (p *Provider) getOIDC(ctx context.Context) (*oidc.Provider, error) {
 	}
 	p.oidcProv = prov
 	return prov, nil
+}
+
+// withoutRedirects keeps the client secret from being sent on to another address.
+func withoutRedirects(ctx context.Context) context.Context {
+	return context.WithValue(ctx, oauth2.HTTPClient, &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
 }
 
 func (p *Provider) oauth2Config(oidcProv *oidc.Provider, redirectURI string) *oauth2.Config {
@@ -92,7 +109,7 @@ func (p *Provider) Exchange(ctx context.Context, code, codeVerifier, nonce, redi
 	defer cancel()
 
 	cfg := p.oauth2Config(oidcProv, redirectURI)
-	token, err := cfg.Exchange(ctx, code, oauth2.SetAuthURLParam("code_verifier", codeVerifier))
+	token, err := cfg.Exchange(withoutRedirects(ctx), code, oauth2.SetAuthURLParam("code_verifier", codeVerifier))
 	if err != nil {
 		return NormalizedUser{}, fmt.Errorf("Token exchange failed: %w", err)
 	}

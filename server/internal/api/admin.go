@@ -1,6 +1,8 @@
 package api
 
 import (
+	"database/sql"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -9,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/sandershome/server/internal/auth"
 	"github.com/sandershome/server/internal/logs"
+	"github.com/sandershome/server/internal/oauth"
 )
 
 type adminUser struct {
@@ -71,37 +74,119 @@ func (h *OAuthAdminHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// Test asks a saved provider how it works, which fails when its address is wrong.
+// Test tries the saved settings of a provider.
 func (h *OAuthAdminHandler) Test(w http.ResponseWriter, r *http.Request) {
 	row, err := h.getProvider(chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "OAuth provider not found")
 		return
 	}
-	h.testIssuer(w, r, row.IssuerURL)
+	if row.ClientSecret == "" {
+		writeJSON(w, http.StatusOK, secretUnreadable)
+		return
+	}
+	checkProvider(w, r, row.ProviderType, row.IssuerURL, row.ClientID, row.ClientSecret)
 }
 
-// TestUnsaved does the same for an address that was only typed so far.
+var secretUnreadable = oauth.CheckResult{Works: new(bool), Reason: "The saved client secret can’t be read any more. Enter it again."}
+
+// TestUnsaved does the same for settings that were only typed so far. The saved secret
+// stands in for a blank one, but only for the address and client ID that it was saved
+// for, so it never goes to another server.
 func (h *OAuthAdminHandler) TestUnsaved(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		IssuerURL string `json:"issuerUrl"`
+		ID           string `json:"id"`
+		ProviderType string `json:"providerType"`
+		IssuerURL    string `json:"issuerUrl"`
+		ClientID     string `json:"clientId"`
+		ClientSecret string `json:"clientSecret"`
 	}
 	if readJSON(r, &req) != nil {
 		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
-	address := strings.TrimSpace(req.IssuerURL)
+	address, clientID := strings.TrimSpace(req.IssuerURL), strings.TrimSpace(req.ClientID)
 	if parsed, err := url.Parse(address); err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		writeError(w, http.StatusBadRequest, "the issuer address must start with http:// or https://")
 		return
 	}
-	h.testIssuer(w, r, address)
+	if req.ID != "" && req.ClientSecret == "" {
+		saved, err := h.getProvider(req.ID)
+		if err != nil {
+			writeError(w, http.StatusNotFound, "OAuth provider not found")
+			return
+		}
+		if oauth.SameIssuer(address) == oauth.SameIssuer(saved.IssuerURL) && clientID == saved.ClientID {
+			if saved.ClientSecret == "" {
+				writeJSON(w, http.StatusOK, secretUnreadable)
+				return
+			}
+			req.ClientSecret = saved.ClientSecret
+		}
+	}
+	checkProvider(w, r, req.ProviderType, address, clientID, req.ClientSecret)
 }
 
-func (h *OAuthAdminHandler) testIssuer(w http.ResponseWriter, r *http.Request, address string) {
-	if err := h.registry.Check(r.Context(), address); err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+func checkProvider(w http.ResponseWriter, r *http.Request, providerType, address, clientID, secret string) {
+	provider := oauth.NewProvider(oauth.ProviderConfig{ProviderType: providerType, IssuerURL: address, ClientID: clientID, ClientSecret: secret})
+	writeJSON(w, http.StatusOK, provider.Check(r.Context(), publicOrigin(r)+"/api/auth/oauth/callback"))
+}
+
+// DisconnectSingleSignOn takes single sign-on off someone else's account and signs them
+// out. Their rights stay the same, and so do the invites and wall screen codes that
+// they made. A wall screen has an account of its own and stays signed in.
+func (h *FamilyHandler) DisconnectSingleSignOn(w http.ResponseWriter, r *http.Request) {
+	id, admin := chi.URLParam(r, "id"), auth.UserFromContext(r.Context())
+	if id == admin.MemberID {
+		writeError(w, http.StatusBadRequest, "disconnect your own in Settings > Account, which asks for your password")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	failed := func(err error) {
+		logs.Errorf("disconnect single sign-on: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not disconnect it")
+	}
+	tx, err := h.db.Begin()
+	if err != nil {
+		failed(err)
+		return
+	}
+	defer tx.Rollback()
+	var name string
+	var connected, hasPassword bool
+	err = tx.QueryRow(`SELECT name, COALESCE(oauth_provider, '') != '' OR COALESCE(oauth_provider_id, '') != '', COALESCE(password_hash, '') != ''
+		FROM family_members WHERE id = ? AND family_id = ? AND role != 'kiosk'`, id, admin.FamilyID).Scan(&name, &connected, &hasPassword)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		writeError(w, http.StatusNotFound, "family member not found")
+		return
+	case err != nil:
+		failed(err)
+		return
+	case !connected:
+		writeError(w, http.StatusConflict, "they are not connected to single sign-on")
+		return
+	case !hasPassword:
+		writeError(w, http.StatusConflict, "Set a password first, or they can’t get in.")
+		return
+	}
+	if err := oauth.UnlinkMember(tx, id); err != nil {
+		failed(err)
+		return
+	}
+	if err := auth.EndConnecting(tx, id); err != nil {
+		failed(err)
+		return
+	}
+	// None is kept: whoever asks is someone else.
+	if err := auth.DeleteOtherMemberSessions(tx, id, ""); err != nil {
+		failed(err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		failed(err)
+		return
+	}
+	logs.Infof("%s disconnected the single sign-on of %s", admin.Name, name)
+	h.hub.Broadcast("family_updated", nil)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }

@@ -1,4 +1,17 @@
-import { invalidateQueriesWithPrefix } from './query';
+import type { DashboardPayload, FamilyMember } from '../api/client';
+import { invalidateQueriesWithPrefix, updateQueryData } from './query';
+
+export interface AdminUser extends FamilyMember { hasPassword: boolean; provider: string; lastSignInAt?: string | null }
+
+/** Shows what was saved about someone at once, so that opening them again does not start from before. */
+export function showMember(id: string, change: Partial<AdminUser>) {
+  const { hasPassword, provider, ...known } = change;
+  const member = { ...known, ...(hasPassword === undefined ? {} : { canLogin: hasPassword }), ...(provider === undefined ? {} : { singleSignOn: Boolean(provider) }) };
+  const inFamily = (list: FamilyMember[]) => list.map((item) => (item.id === id ? { ...item, ...member } : item));
+  updateQueryData<FamilyMember[]>('/api/family', inFamily);
+  updateQueryData<DashboardPayload>('/api/dashboard', (dashboard) => ({ ...dashboard, family: inFamily(dashboard.family) }));
+  updateQueryData<AdminUser[]>('/api/admin/users', (list) => list.map((item) => (item.id === id ? { ...item, ...change } : item)));
+}
 
 /** After someone was added, changed or removed. */
 export function refreshFamily() {

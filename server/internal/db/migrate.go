@@ -54,6 +54,18 @@ var migrations = []func(*DB) error{
 		})
 	},
 	sealSecrets,
+	// The same person ID at another server is someone else, whatever the provider is called here.
+	// Accounts from before this get theirs when the providers are loaded.
+	func(d *DB) error {
+		if err := addColumns(d, []column{{"family_members", "oauth_issuer", "TEXT NOT NULL DEFAULT ''"}}); err != nil {
+			return err
+		}
+		_, err := d.Exec(`DROP INDEX IF EXISTS idx_family_members_oauth;
+			CREATE UNIQUE INDEX IF NOT EXISTS idx_family_members_oauth_identity
+				ON family_members (oauth_provider, oauth_issuer, oauth_provider_id)
+				WHERE oauth_provider != '' AND oauth_provider_id != ''`)
+		return err
+	},
 }
 
 // dropImmichPhotoExclusions removes the local hidden-photo list: removals now go

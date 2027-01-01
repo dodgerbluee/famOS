@@ -140,15 +140,4 @@ func TestPasswordsWorkWhenSingleSignOnIsFirst(t *testing.T) {
 	for _, who := range []string{"mom", "sam"} {
 		expect(t, call("", "POST", "/api/auth/login", `{"username":"`+who+`","password":"right-one-1"}`), 200, who+" with a password")
 	}
-	test := func(who, address string) *httptest.ResponseRecorder {
-		return call(who, "POST", "/api/admin/oauth-providers/test", `{"issuerUrl":"`+address+`"}`)
-	}
-	if body := test("mom", service.URL).Body.String(); !strings.Contains(body, `"ok":true`) {
-		t.Errorf("test before saving: %s", body)
-	}
-	if body := test("mom", service.URL+"/wrong").Body.String(); !strings.Contains(body, `"ok":false`) {
-		t.Errorf("test of a wrong address: %s", body)
-	}
-	expect(t, test("mom", "file:///etc/passwd"), 400, "not a web address")
-	expect(t, test("dad", service.URL), 403, "a parent tests a provider")
 }

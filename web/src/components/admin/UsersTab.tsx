@@ -1,14 +1,12 @@
 import { useState } from 'react';
 import { api, type FamilyMember } from '../../api/client';
-import { ROLES } from '../../lib/family';
+import { ROLES, type AdminUser } from '../../lib/family';
 import { useQuery } from '../../lib/query';
 import { formatDate, useTimezone } from '../../lib/timezone';
 import { AddMemberDialog, MemberDialog } from '../settings/MemberDialog';
 import { Avatar } from '../ui/Avatar';
 import { Badge, Section, SettingRow } from '../ui/SettingRow';
 import { LoadError, LoadingRows } from '../ui/States';
-
-interface AdminUser extends FamilyMember { hasPassword: boolean; provider: string; lastSignInAt?: string | null }
 
 export function UsersTab() {
   const timezone = useTimezone();
@@ -32,7 +30,7 @@ export function UsersTab() {
               <Avatar name={user.name} color={user.color} photo={user.avatarUrl} size={44} />
               <div className="min-w-0 flex-1">
                 <SettingRow title={user.name} badge={user.disabled && <Badge status="off">Disabled</Badge>} about={[ROLES[user.role], user.username, user.email, signIn(user)].filter(Boolean).join(' · ')}>
-                  {member && <button type="button" className="hz-button" aria-label={`Edit ${user.name}`} onClick={() => setOpen({ ...member, email: user.email, disabled: user.disabled, singleSignOn: Boolean(user.provider) })}>Edit</button>}
+                  {member && <button type="button" className="hz-button" aria-label={`Edit ${user.name}`} onClick={() => setOpen({ ...member, ...user, canLogin: user.hasPassword, singleSignOn: Boolean(user.provider) })}>Edit</button>}
                 </SettingRow>
               </div>
             </div>
