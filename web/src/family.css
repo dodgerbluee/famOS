@@ -122,9 +122,11 @@
   .hz-section > header p { color: var(--color-ink-muted); }
   .hz-rows > * + * { border-top: 1px solid var(--color-border-subtle); }
   .hz-row { display: flex; min-height: 3.5rem; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding-block: 0.7rem; }
+  .hz-row--press { width: 100%; flex-wrap: nowrap; text-align: left; }
+  .hz-row--press:hover:enabled { background: var(--color-panel-hover); }
   .hz-row-copy { min-width: 0; flex: 1 1 15rem; }
   .hz-row-copy > b { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-weight: 600; overflow-wrap: anywhere; }
-  .hz-row-copy > p { color: var(--color-ink-muted); overflow-wrap: anywhere; }
+  .hz-row-copy > p, .hz-row-copy > span { color: var(--color-ink-muted); overflow-wrap: anywhere; }
   .hz-row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; }
   .hz-badge { padding: 0.1rem 0.6rem; border-radius: 999px; background: var(--color-panel-hover); color: var(--color-ink-muted); font-size: max(0.8125rem, var(--smallest-text)); font-weight: 600; white-space: nowrap; }
   .hz-badge[data-tone='on'] { background: color-mix(in srgb, var(--color-positive) 18%, transparent); color: var(--color-positive); }
