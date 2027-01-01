@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { api, type FamilyMember } from '../../api/client';
 import { ROLES, type AdminUser } from '../../lib/family';
 import { useQuery } from '../../lib/query';
@@ -9,7 +9,6 @@ import { Badge, Section } from '../ui/SettingRow';
 import { LoadError, LoadingRows } from '../ui/States';
 
 export function UsersTab() {
-  const id = useId();
   const timezone = useTimezone();
   const { data: users, error, refetch } = useQuery<AdminUser[]>('/api/admin/users', () => api.get('/api/admin/users'));
   const { data: members } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'));
@@ -29,12 +28,11 @@ export function UsersTab() {
           return (
             <button
               key={user.id} type="button" className="hz-row hz-row--press" disabled={!member}
-              aria-label={`Edit ${user.name}`} aria-describedby={`${id}-${user.id}`}
               onClick={() => { if (member) setOpen({ ...member, ...user, canLogin: user.hasPassword, singleSignOn: Boolean(user.provider) }); }}
             >
               <Avatar name={user.name} color={user.color} photo={user.avatarUrl} size={44} />
-              <span id={`${id}-${user.id}`} className="hz-row-copy">
-                <b>{user.name}<Badge status="off">{user.role === 'admin' ? 'Instance admin' : ROLES[user.role]}</Badge>{user.disabled && <Badge status="error">Disabled</Badge>}</b>
+              <span className="hz-row-copy">
+                <b><span><span className="sr-only">Edit </span>{user.name}</span><Badge status="off">{user.role === 'admin' ? 'Instance admin' : ROLES[user.role]}</Badge>{user.disabled && <Badge status="error">Disabled</Badge>}</b>
                 <span>{[user.username, user.email, signIn(user)].filter(Boolean).join(' · ')}</span>
               </span>
               <svg aria-hidden="true" className="size-4 shrink-0 text-ink-muted" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m7.5 5 5 5-5 5" /></svg>
