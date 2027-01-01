@@ -226,7 +226,7 @@
   padding: 0.46rem;
   border: 1px solid color-mix(in srgb, var(--color-brand) 48%, var(--color-border));
   border-radius: 0.75rem;
-  background: linear-gradient(135deg, rgb(162 138 255 / 0.19), var(--color-panel) 82%);
+  background: linear-gradient(135deg, rgb(var(--brand-rgb) / 0.19), var(--color-panel) 82%);
 }
 .horizon-countdown-feature-label {
   grid-column: 1 / -1;

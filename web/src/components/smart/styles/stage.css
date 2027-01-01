@@ -46,7 +46,7 @@
     position: absolute;
     inset: 0;
     z-index: 10;
-    background: #0c0b10ad;
+    background: var(--smart-indigo-5-a68);
     border: none;
   }
   .smart-page aside {
@@ -58,7 +58,7 @@
     z-index: 11;
     inset: 0 0 0 auto;
     width: min(340px, 90%);
-    background: #10253c;
+    background: var(--smart-blue-15-2);
   }
   .smart-model .smart-pin {
     font-size: 10px;
@@ -108,9 +108,9 @@
 }
 .smart-charger,
 .smart-tesla-settings {
-  border: 1px solid #ffffff1c;
+  border: 1px solid var(--smart-white-a11);
   border-radius: 18px;
-  background: linear-gradient(120deg, #ffffff0d, #ffffff04);
+  background: linear-gradient(120deg, var(--smart-white-a5-2), var(--smart-white-a2-2));
   padding: 16px;
   font-size: 14px;
 }
@@ -119,7 +119,7 @@
 }
 .smart-tesla-settings summary {
   cursor: pointer;
-  color: #f6c081;
+  color: var(--smart-amber-74-3);
 }
 .smart-charger > div {
   margin-top: 12px;
@@ -131,18 +131,18 @@
   display: inline-block;
   width: 8px;
   height: 8px;
-  background: #aaa7ae;
+  background: var(--smart-gray-67);
   border-radius: 50%;
   margin: 0 8px 2px 0;
 }
 .smart-charger > div[data-charging='true']::before {
-  background: #77ebba;
-  box-shadow: 0 0 12px #77ebba80;
+  background: var(--smart-green-69);
+  box-shadow: 0 0 12px var(--smart-green-69-a50);
 }
 .smart-charger dl {
   margin: 14px 0 0;
   padding-top: 12px;
-  border-top: 1px solid #ffffff1c;
+  border-top: 1px solid var(--smart-white-a11);
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
@@ -151,7 +151,7 @@
 .smart-charger dt,
 .smart-charger small {
   font-size: 12px;
-  color: #c5c2c9;
+  color: var(--smart-gray-77);
 }
 .smart-charger dd {
   margin: 4px 0 0;
@@ -165,11 +165,11 @@
   height: 100%;
   pointer-events: none;
   fill: none;
-  stroke: #fffef7;
+  stroke: var(--smart-yellow-98);
   stroke-width: 2.55;
   stroke-linecap: round;
   stroke-dasharray: 0.08 7.4;
-  filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 5px #fff4d9) drop-shadow(0 0 10px #ffd59b);
+  filter: drop-shadow(0 0 2px var(--smart-white)) drop-shadow(0 0 5px var(--smart-amber-93)) drop-shadow(0 0 10px var(--smart-amber-80-4));
 }
 .smart-tesla-settings + .smart-tesla-settings {
   margin-top: 12px;
@@ -186,11 +186,11 @@
   bottom: 55%;
   width: clamp(234px, 31%, 312px);
   padding: 12px 15px;
-  color: #fff;
-  background: #11151de6;
+  color: var(--smart-white);
+  background: var(--smart-blue-9-a90);
   backdrop-filter: blur(16px);
-  box-shadow: 0 5px 25px #0005;
-  border-color: #fff3;
+  box-shadow: 0 5px 25px var(--smart-black-a33);
+  border-color: var(--smart-white-a20);
 }
 .smart-wall .smart-charger::after {
   content: '';
@@ -199,7 +199,7 @@
   bottom: 8%;
   width: 3.6cqw;
   height: calc(8% + 2.6cqw);
-  border: solid #fff9;
+  border: solid var(--smart-white-a60);
   border-width: 1.5px 1.5px 0 0;
   border-top-right-radius: 8px;
 }
@@ -221,16 +221,16 @@
   top: 49.5%;
   transform: translate(-50%, -50%);
   pointer-events: auto;
-  color: #ffdf9d;
-  background: #151822eb;
+  color: var(--smart-amber-81-4);
+  background: var(--smart-indigo-11-a92);
   display: grid;
   place-items: center;
   padding: 0;
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  border: 1px solid #ffdf9d;
-  box-shadow: 0 0 0 5px #ffde9c35;
+  border: 1px solid var(--smart-amber-81-4);
+  box-shadow: 0 0 0 5px var(--smart-amber-81-a21);
 }
 @container (max-width:640px) {
   .smart-wall .smart-charger {
@@ -266,8 +266,8 @@
   width: 100%;
   height: 100%;
   cursor: crosshair;
-  background: #15152129;
-  border: 1px dashed #ffd49d;
+  background: var(--smart-indigo-11-a16);
+  border: 1px dashed var(--smart-amber-81-5);
   z-index: 4;
 }
 .smart-page .smart-marker {
@@ -279,29 +279,29 @@
   position: absolute;
   z-index: 5;
   transform: translate(-50%, -50%);
-  background: #132837ed;
-  color: #a7e5ff;
-  border-color: #b2e6ff8a;
+  background: var(--smart-blue-15-a93);
+  color: var(--smart-cyan-83);
+  border-color: var(--smart-cyan-85-a54);
   box-shadow:
-    0 3px 10px #05060970,
-    0 0 0 4px #14182526;
+    0 3px 10px var(--smart-blue-3-a44),
+    0 0 0 4px var(--smart-blue-11-a15);
 }
 .smart-page .smart-marker[data-kind='nanit'] {
-  color: #d5c7ff;
-  background: #302b49ef;
-  border-color: #c2b4ff91;
+  color: var(--smart-violet-89);
+  background: var(--smart-indigo-23-a94);
+  border-color: var(--smart-indigo-85-a57);
 }
 .smart-page .smart-marker[data-kind='sound'] {
-  color: #ffc882;
-  background: #412e21ed;
-  border-color: #ffc77f88;
+  color: var(--smart-amber-75);
+  background: var(--smart-amber-19-a93);
+  border-color: var(--smart-amber-75-a53);
 }
 .smart-marker:hover {
   scale: 1.05;
 }
 .place-guide {
   font-size: 13px;
-  color: #ffdbad;
+  color: var(--smart-amber-84);
   text-align: center;
 }
 .marker-settings fieldset,
@@ -315,7 +315,7 @@
 .marker-settings label {
   font-size: 13px;
   line-height: 1.55;
-  color: #d1cfda;
+  color: var(--smart-indigo-83);
 }
 .marker-settings input {
   margin-top: 5px;
@@ -342,7 +342,7 @@
 .marker-share input[type='checkbox'] {
   width: 18px;
   height: 18px;
-  accent-color: #ffc785;
+  accent-color: var(--smart-amber-76-2);
   margin: 0;
   cursor: pointer;
 }
@@ -355,8 +355,8 @@
 }
 .marker-settings footer button:last-child {
   margin-left: auto;
-  background: #ffca89;
-  color: #241506;
+  background: var(--smart-amber-77-2);
+  color: var(--smart-amber-8);
 }
 .marker-settings .config-row {
   grid-template-columns: 75px minmax(0, 1fr);
@@ -372,11 +372,11 @@
   height: auto;
   width: 100%;
   min-height: 135px;
-  background: #07090e;
+  background: var(--smart-blue-4);
 }
 .smart-feed footer {
   justify-content: space-between;
-  color: #c5c4cd;
+  color: var(--smart-gray-79);
   font-size: 13px;
   margin-top: 12px;
 }
@@ -386,7 +386,7 @@
   padding: 16px;
 }
 .sound-panel button strong {
-  color: #ffca89;
+  color: var(--smart-amber-77-2);
 }
 .marker-moving {
   position: absolute;
@@ -395,7 +395,7 @@
   left: 50%;
   transform: translateX(-50%);
   pointer-events: none;
-  background: #13141ce8;
+  background: var(--smart-indigo-9-a91);
   padding: 7px 12px;
   border-radius: 24px;
   font-size: 13px;

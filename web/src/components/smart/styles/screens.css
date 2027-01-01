@@ -15,8 +15,8 @@
   padding: 7px 9px;
   font-size: 12px;
   font-weight: 600;
-  color: #d0e5ff;
-  background: #10223be6;
+  color: var(--smart-blue-91);
+  background: var(--smart-blue-15-a90);
   z-index: 2;
 }
 .zoom-0 {
@@ -63,7 +63,7 @@
   align-items: center;
   margin-top: 9px;
   padding: 5px 10px 5px 5px;
-  background: #244669;
+  background: var(--smart-blue-28);
   border-radius: 14px;
   font-weight: 550;
 }
@@ -78,18 +78,18 @@
 }
 .sound-volume {
   border-radius: 18px;
-  background: #102941;
+  background: var(--smart-blue-16);
   padding: 16px;
   font-size: 14px;
 }
 .sound-volume output {
   float: right;
-  color: #ffcf93;
+  color: var(--smart-amber-79-3);
   font-variant-numeric: tabular-nums;
 }
 .sound-volume input[type='range'] {
   padding: 0;
-  accent-color: #ffca87;
+  accent-color: var(--smart-amber-76);
   cursor: pointer;
   margin-top: 12px;
   height: 26px;
@@ -101,8 +101,8 @@
 }
 .smart-tools {
   border-radius: 16px;
-  background: #091d347a;
-  border: 1px solid #ffffff17;
+  background: var(--smart-blue-12-a48);
+  border: 1px solid var(--smart-white-a9);
   padding: 3px;
   gap: 2px;
 }
@@ -120,21 +120,21 @@
   min-width: 40px;
   padding: 0 10px;
   height: 40px;
-  color: #cbdcf2;
+  color: var(--smart-blue-87);
 }
 .smart-page header .smart-tool:hover {
-  background: #ffffff12;
+  background: var(--smart-white-a7);
 }
 .smart-page header .smart-tool[aria-pressed='true'],
 .smart-page header .tool-done {
-  background: #315274;
-  color: #ffd298;
+  background: var(--smart-blue-32);
+  color: var(--smart-amber-80-3);
 }
 .smart-page header .tool-settings {
   margin-left: 4px;
 }
 .smart-page header .tool-back {
-  background: #ffffff0d;
+  background: var(--smart-white-a5-2);
 }
 .smart-icon svg {
   width: 18px;
@@ -160,15 +160,15 @@
   display: flex;
   align-items: center;
   border-radius: 16px;
-  background: #091d347a;
-  border: 1px solid #ffffff17;
+  background: var(--smart-blue-12-a48);
+  border: 1px solid var(--smart-white-a9);
   padding: 3px;
 }
 .smart-page header .front-lights button {
   display: flex;
   align-items: center;
   background: transparent;
-  color: #e2eaf6;
+  color: var(--smart-blue-93);
   font-size: 13px;
   font-weight: 550;
   padding: 0 12px;
@@ -178,14 +178,14 @@
   border-radius: 12px;
 }
 .smart-page header .front-lights .link-lights {
-  color: #ffce91;
+  color: var(--smart-amber-78);
   font-size: 12px;
 }
 .smart-page header .front-lights button:hover {
-  background: #ffffff12;
+  background: var(--smart-white-a7);
 }
 .front-lights button[aria-checked='true'] svg {
-  color: #ffce91;
+  color: var(--smart-amber-78);
 }
 .smart-page .outside-rooms {
   margin-top: 10px;
@@ -200,7 +200,7 @@
   flex: 1;
 }
 .room-climate {
-  color: #cde7ff;
+  color: var(--smart-blue-90);
   margin-top: 6px;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
@@ -211,22 +211,22 @@
   padding: 12px;
   gap: 12px;
   border-radius: 14px;
-  border: 1px solid #afdcff30;
-  background: #2850755c;
+  border: 1px solid var(--smart-blue-84-a19);
+  background: var(--smart-blue-31-a36);
   font-size: 14px;
 }
 .appliance-status svg {
   flex: none;
-  color: #afdcff;
+  color: var(--smart-blue-84);
 }
 .appliance-status small {
   margin-top: 3px;
-  color: #cde7ff;
+  color: var(--smart-blue-90);
 }
 .smart-devices .hidden-devices {
   font-size: 12px;
   border: 0;
-  color: #badcff;
+  color: var(--smart-blue-86);
   background: transparent;
   order: 1;
 }
@@ -308,9 +308,9 @@
 }
 
 .smart-model .appliance-pin {
-  border: 1px solid #ffffff38;
+  border: 1px solid var(--smart-white-a22);
   border-radius: 18px;
-  color: #d2eaff;
+  color: var(--smart-blue-91-2);
   pointer-events: none;
 }
 @container smart-stage (max-width: 480px) {

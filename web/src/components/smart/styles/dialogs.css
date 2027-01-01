@@ -1,8 +1,8 @@
 .smart-dialog.horizon-dialog,
 .smart-picker.horizon-dialog {
-  background: #10243a;
-  color: #faf9f8;
-  border: 1px solid #ffffff26;
+  background: var(--smart-blue-15);
+  color: var(--smart-amber-98);
+  border: 1px solid var(--smart-white-a15);
   border-radius: 24px;
 }
 .smart-dialog.horizon-dialog {
@@ -27,7 +27,7 @@
   gap: 6px;
 }
 .smart-form nav {
-  background: #111218;
+  background: var(--smart-indigo-8);
   border-radius: 16px;
   padding: 5px;
 }
@@ -40,8 +40,8 @@
   font-weight: 550;
 }
 .smart-form button[aria-pressed='true'] {
-  background: #483629;
-  color: #ffd49e;
+  background: var(--smart-amber-22);
+  color: var(--smart-amber-81);
 }
 .smart-scroll {
   min-height: 0;
@@ -56,8 +56,8 @@
   display: block;
   width: 100%;
   border-radius: 12px;
-  background: #091b2e;
-  border-color: #ffffff21;
+  background: var(--smart-blue-11);
+  border-color: var(--smart-white-a13);
   padding: 12px 14px;
   cursor: text;
 }
@@ -66,13 +66,13 @@
 }
 .smart-form input {
   margin: 6px 0 10px;
-  accent-color: #ffc078;
+  accent-color: var(--smart-amber-74);
 }
 .smart-form input[type='file'] {
   cursor: pointer;
 }
 .smart-form input::file-selector-button {
-  color: #ffd39e;
+  color: var(--smart-amber-81-2);
   margin-right: 12px;
   cursor: pointer;
 }
@@ -80,7 +80,7 @@
 .smart-form p,
 .smart-form footer span,
 .smart-picker small {
-  color: #aaaaba;
+  color: var(--smart-indigo-70);
   font-size: 13px;
   line-height: 1.5;
   display: block;
@@ -95,7 +95,7 @@
   margin: 10px 0 5px;
 }
 .smart-form form {
-  border-bottom: 1px solid #ffffff20;
+  border-bottom: 1px solid var(--smart-white-a13-2);
   padding-bottom: 18px;
   margin-bottom: 20px;
 }
@@ -103,14 +103,14 @@
   margin: 4px 8px 4px 0;
 }
 .smart-form footer {
-  border-top: 1px solid #ffffff20;
+  border-top: 1px solid var(--smart-white-a13-2);
   padding-top: 12px;
 }
 .smart-form footer button,
 .smart-form form button[type='submit'] {
-  background: #ffca88;
+  background: var(--smart-amber-77);
   border-color: transparent;
-  color: #302118;
+  color: var(--smart-amber-14);
   font-weight: 650;
   padding: 11px 20px;
   white-space: nowrap;
@@ -127,7 +127,7 @@
   padding: 4px 3px 10px;
 }
 .device-config {
-  border-top: 1px solid #ffffff14;
+  border-top: 1px solid var(--smart-white-a8);
   padding: 12px 3px;
 }
 .device-config[data-hidden='true'] .entity-title {
@@ -155,7 +155,7 @@
   font-size: 14px;
 }
 .entity-title:hover strong {
-  color: #ffd193;
+  color: var(--smart-amber-79);
 }
 .config-row button.assign {
   min-width: 0;
@@ -172,7 +172,7 @@
   white-space: nowrap;
 }
 .smart-extra {
-  background: #091b2e80;
+  background: var(--smart-blue-11-a50);
   padding: 12px;
   border-radius: 12px;
   margin-top: 8px;
@@ -186,14 +186,14 @@
   margin-top: 10px;
 }
 .smart-form .smart-mode {
-  border: 1px solid #ffffff20;
+  border: 1px solid var(--smart-white-a13-2);
   border-radius: 16px;
   padding: 18px;
-  background: #ffffff05;
+  background: var(--smart-white-a2);
 }
 .smart-mode:has(:checked) {
-  border-color: #ffc889a6;
-  background: #ffc8890e;
+  border-color: var(--smart-amber-77-a65);
+  background: var(--smart-amber-77-a5);
 }
 .smart-mode small {
   margin-top: 5px;
@@ -222,7 +222,7 @@
 }
 .room-list button:hover,
 .room-list button[aria-pressed='true'] {
-  color: #ffd29a;
-  background: #49372b;
-  border-color: #ffc68d77;
+  color: var(--smart-amber-80);
+  background: var(--smart-amber-23);
+  border-color: var(--smart-amber-78-a47);
 }
