@@ -56,9 +56,12 @@ export function SignInTab() {
 
   return (
     <>
-      <Section title="Password"><SettingRow title="Username and password" badge={<Badge status="on" />} about={info?.passwordFirst === false
+      <Section title="Ways to sign in"><div className="hz-rows">
+        <SettingRow title="Username and password" badge={<Badge status="on" />} about={info?.passwordFirst === false
         ? 'Behind "Use a password" at sign-in, because OAUTH_ALLOW_LOCAL_LOGIN is off on the server. It still works for everyone who has a password, also when single sign-on is down.'
-        : 'Works for everyone who has a password, also when single sign-on is down.'} /></Section>
+        : 'Works for everyone who has a password, also when single sign-on is down.'} />
+        <SettingRow title="New accounts" about="An admin adds someone under Users, or an invite from Settings > People lets them make their own." />
+      </div></Section>
       <Section title="Single sign-on" action={<button type="button" className="hz-button" onClick={() => setOpen('new')}>Add provider</button>}>
         {error && <LoadError what="the providers" onRetry={refetch} shown={Boolean(providers)} />}
         {!providers && !error && <LoadingRows label="Loading providers" />}
