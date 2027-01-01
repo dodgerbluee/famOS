@@ -62,7 +62,7 @@ Where the container may not change owners or users, as with `cap_drop: ALL`, Hor
 | **Settings > Family** | Family name, screensaver, clock, units, first day of the week, currency symbol, timezone |
 | **Settings > Cash**, **Friends and family**, **Kiosks**, **Calendars** | Each part of the app |
 | **Settings > People** | Family members, what they can do, invites |
-| **Settings > Integrations** | Weather, Frigate, MQTT, Vikunja, Gatus, Overseerr, Immich, Music Assistant, AI. Test, change or disconnect each one |
+| **Settings > Integrations** | Weather, Frigate, MQTT, Vikunja, Gatus, Overseerr, Immich, Music Assistant, AI, and Home Assistant for an admin. Test, change or disconnect each one |
 | **Settings > Appearance** | Light, dark, or as the device does. A wall screen starts dark |
 | **Settings > Account**, **Your data** | Profile, password, single sign-on, other devices; download or delete what is yours |
 | **Admin** | Users, sign-in providers, server logs, background jobs |
@@ -95,6 +95,8 @@ These can also be set as env vars (useful for Docker). In-app settings override 
 | `LOCATION_LAT` | `0` | Default latitude |
 | `LOCATION_LON` | `0` | Default longitude |
 | `TZ` | `UTC` | Timezone (IANA name like `America/New_York`). The first account sets it from the browser, and Settings > Family changes it at any time; both win over this |
+
+The `OAUTH_*`, AI and location variables are kept for installs that already use them. In a new one, set these in the app: single sign-on under **Admin > Sign-in**, AI and weather under **Integrations**. `OAUTH_ALLOW_LOCAL_LOGIN` is the one choice without a setting in the app. A `PORT` that is not a port number stops the start; other values that cannot be read are named in the log and their default is used.
 
 Frigate and MQTT are set only under **Settings > Integrations**, and Cameras stays out of the menu until Frigate has an address. If an older setup used `FRIGATE_URL` or `MQTT_*` variables, the first start after updating copies them into the settings that are still empty. After that they are ignored and can be deleted.
 
