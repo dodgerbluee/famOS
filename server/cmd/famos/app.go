@@ -73,6 +73,7 @@ func (a *app) start() {
 
 	ctx, stop := context.WithCancel(a.ctx)
 	scheduler.Start(ctx)
+	go api.WatchFlights(ctx, a.db)
 	a.timezone, a.stop = timezone, stop
 }
 

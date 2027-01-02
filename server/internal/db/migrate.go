@@ -73,6 +73,17 @@ var migrations = []func(*DB) error{
 		return err
 	},
 	connectSeveralProviders,
+	func(d *DB) error {
+		_, err := d.Exec(`CREATE TABLE IF NOT EXISTS recent_flights (
+			family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+			flight_id TEXT NOT NULL,
+			seen_at INTEGER NOT NULL,
+			closest_km REAL NOT NULL,
+			data TEXT NOT NULL,
+			PRIMARY KEY (family_id, flight_id)
+		)`)
+		return err
+	},
 }
 
 // connectSeveralProviders moves single sign-on from the accounts to a table of its own,

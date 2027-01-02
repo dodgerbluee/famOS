@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dodgerbluee/famOS/server/internal/auth"
 	"github.com/google/uuid"
@@ -23,6 +24,7 @@ func TestFlights(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer private-token" {
 			t.Error("token missing")
 		}
+		r.URL.Path = strings.Replace(r.URL.Path, "//", "/", 1)
 		if r.URL.Path == "/api/template" {
 			reads.Add(1)
 			if body, _ := io.ReadAll(r.Body); !strings.Contains(string(body), "flightradar24") {
@@ -125,6 +127,49 @@ func TestFlights(t *testing.T) {
 	if _, body := get(kiosk, 200); strings.Contains(body, "latitude") || strings.Contains(body, "-100") || reads.Load() != 1 {
 		t.Errorf("wall screen after %d readings: %s", reads.Load(), body)
 	}
+
+	// Once they have left they are still listed, with how close they came.
+	start := time.Unix(1_700_000_000, 0)
+	remember := func(at time.Time) {
+		t.Helper()
+		if err := recordFlights(t.Context(), database, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remember(start)
+	if sky, _ := get(admin, 200); len(sky.Recent) != 0 {
+		t.Errorf("overhead and recent at once: %+v", sky.Recent)
+	}
+	state = strings.Replace(state, `"longitude":-99.9`, `"longitude":-99.5`, 1)
+	remember(start.Add(time.Minute))
+	sensor = strings.Replace(sensor, "4.5", "900", 1)
+	remember(start.Add(time.Hour))
+	sensor = strings.Replace(sensor, "900", "4.5", 1)
+	state = `{"state":"0","attributes":{"latitude":40.0,"longitude":-100.0,"flights":[]}}`
+	remember(start.Add(2 * time.Hour))
+	// A change to the connection drops the shared reading.
+	if _, err := database.Exec("UPDATE smart_home SET base_url=base_url||'/' WHERE family_id=?", family); err != nil {
+		t.Fatal(err)
+	}
+	sky, _ = get(kiosk, 200)
+	if len(sky.Flights) != 0 || len(sky.Recent) != 2 || sky.Recent[0].ID != "near" || sky.Recent[0].SeenAt != start.Add(time.Minute).Unix() || math.Abs(sky.Recent[0].ClosestKm-8.52) > 0.02 || sky.Recent[1].To.Code != "LAX" {
+		t.Errorf("recent: %+v", sky.Recent)
+	}
+	many := []flight{}
+	for i := range flightsKept + 10 {
+		many = append(many, flight{ID: fmt.Sprint("many", i), OnGround: i == 0})
+	}
+	if err := rememberFlights(t.Context(), database, family, many, start.Add(3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var kept int
+	if err := database.QueryRow("SELECT COUNT(*) FROM recent_flights WHERE family_id=?", family).Scan(&kept); err != nil || kept != flightsKept {
+		t.Errorf("kept %d: %v", kept, err)
+	}
+	if sky, _ := get(admin, 200); len(sky.Recent) != flightsShown {
+		t.Errorf("shown: %d", len(sky.Recent))
+	}
+
 	get(person("kid", "user", family), 403)
 	if _, err := database.Exec("UPDATE smart_home SET kiosk_mode='admin' WHERE family_id=?", family); err != nil {
 		t.Fatal(err)

@@ -20,12 +20,17 @@ export interface Flight {
   routeKm: number;
 }
 
+/** One that was overhead earlier. */
+export interface RecentFlight extends Flight { seenAt: number; closestKm: number }
+
 export interface Sky {
   status: 'ok' | 'missing' | 'unavailable';
   rangeKm: number;
   /** Seconds since FlightRadar24 last had news, at the moment this was received. */
   age: number;
   flights: Flight[];
+  /** The last ones that have left, newest first. */
+  recent: RecentFlight[];
   receivedAt: number;
 }
 
@@ -158,4 +163,14 @@ export function labelsThatFit<T extends Box>(boxes: T[]): T[] {
     if (clear) shown.push(box);
   }
   return shown;
+}
+
+export function agoWords(seconds: number) {
+  const minutes = Math.floor(Math.max(0, seconds) / 60);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} ${days === 1 ? 'day' : 'days'} ago`;
 }

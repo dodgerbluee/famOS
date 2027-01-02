@@ -47,3 +47,9 @@
 .flights-facts button, .flights-list button { border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-panel); }
 .flights-facts button:hover, .flights-list button:hover { background: var(--color-panel-hover); }
 .flights-list button[aria-pressed='true'] { border-color: var(--color-brand); background: rgb(var(--brand-rgb) / 0.14); }
+
+.flights-recent { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: 0.625rem; }
+.flights-recent li { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-panel); }
+.flights-recent img { width: 4.5rem; height: 3.25rem; flex-shrink: 0; border-radius: 8px; object-fit: cover; }
+/* Beside the map they are one column. */
+.flights-layout .flights-recent { grid-template-columns: minmax(0, 1fr); }

@@ -41,6 +41,8 @@ type flightSky struct {
 	RangeKm float64  `json:"rangeKm"`
 	Age     float64  `json:"age"`
 	Flights []flight `json:"flights"`
+	// Recent ones have left. They are remembered by WatchFlights.
+	Recent []recentFlight `json:"recent"`
 }
 
 type flight struct {
@@ -109,6 +111,10 @@ func (h *smartAPI) flights(q *smartRequest) {
 	sky, err := q.cache.flights.snapshot(q.r.Context(), q.conn)
 	if err != nil {
 		q.fail(http.StatusBadGateway, "Could not read flights from Home Assistant")
+		return
+	}
+	if sky.Recent, err = recentFlights(q.r.Context(), h.db, q.family, sky.Flights); err != nil {
+		q.broken()
 		return
 	}
 	writeJSON(q.w, http.StatusOK, sky)
