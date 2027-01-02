@@ -17,11 +17,11 @@ export function CountdownBannerCard({ countdown, onOpen, nextLabel }: {
       </span>
       <span className="countdown-banner-details">
         <strong className="countdown-banner-title">{countdown.title}</strong>
-        <time className="countdown-banner-date" dateTime={countdown.eventDate}>{formatCountdownDate(countdown.eventDate)}</time>
+        <time className="countdown-banner-date" dateTime={countdown.eventDate}>{formatCountdownDate(countdown.eventDate, true)}</time>
         <span className="countdown-banner-days"><strong>{days.big}</strong>{days.small && <span>{days.small}</span>}</span>
       </span>
     </>
   );
 
-  return <button type="button" onClick={onOpen} className={className} title={countdown.title}>{content}</button>;
+  return <button type="button" onClick={onOpen} className={className} title={`${countdown.title}, ${formatCountdownDate(countdown.eventDate)}`}>{content}</button>;
 }

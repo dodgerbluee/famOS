@@ -1512,3 +1512,73 @@ test('Home says in few words what the homelab needs', async ({ browser }) => {
   await signal.click();
   await expect(page).toHaveURL(/\/homelab$/);
 });
+
+test('a hundred services fit Homelab without scrolling, and a phone shows their groups', async ({ browser }) => {
+  const page = await pageFor(browser, 'alex');
+  const sizes = { AI: 8, Apps: 24, Cameras: 10, Dashboard: 1, 'Game Server': 3, 'Home Server': 23, Public: 8, Router: 7, Servarr: 19 };
+  const names = ['plex', 'audiobookshelf', 'adguard', 'music-assistant', 'nginx', 'fantasy-football', 'dns', 'homeassistant'];
+  const services = Object.entries(sizes).flatMap(([group, count]) => Array.from({ length: count }, (_, i) => ({ name: `${names[i % names.length]}${i < names.length ? '' : i}`, group, status: 'healthy' })));
+  await page.route('**/api/gatus/status', (route) => route.fulfill({ json: { total: 103, healthy: services.filter((one) => one.status === 'healthy').length, unstable: 0, failing: services.filter((one) => one.status === 'failing').length, services } }));
+  await page.route('**/api/seerr/requests', (route) => route.fulfill({ json: { total: 379, pending: 0, approved: 379, pendingItems: [] } }));
+  for (const [width, height] of [[1920, 1080], [1568, 739], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/homelab');
+    await expect(page.getByRole('heading', { name: 'All 103 services are up' })).toBeVisible();
+    const last = page.locator('.lab-groups li').last();
+    await expect(last).toBeVisible();
+    expect(await page.locator('.horizon-page').evaluate((element) => element.scrollHeight - element.clientHeight), `${width}x${height}`).toBeLessThanOrEqual(0);
+  }
+  services[3].status = 'failing';
+  await page.setViewportSize({ width: 1568, height: 739 });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '1 of 103 services needs a look' })).toBeVisible();
+  expect(await page.locator('.horizon-page').evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const apps = page.locator('details', { hasText: '24 up' });
+  await expect(apps.getByRole('listitem').first()).toBeHidden();
+  await apps.locator('summary').click();
+  await expect(apps.getByRole('listitem').first()).toBeVisible();
+});
+
+test('a camera with a code stays covered until it is entered, and again after closing', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  const pictures: string[] = [];
+  await page.route('**/stub/*.svg*', (route) => { pictures.push(new URL(route.request().url()).pathname); return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>' }); });
+  await page.route('**/api/cameras/status', (route) => route.fulfill({ json: { available: true, configured: true } }));
+  await page.route('**/api/cameras', (route) => route.fulfill({ json: ['front_door', 'yard'].map((name) => ({ name, snapshotUrl: `/stub/${name}.svg`, streamUrl: '/stub/none' })) }));
+  await page.route('**/api/cameras/events*', (route) => route.fulfill({ json: [] }));
+
+  await page.goto('/integrations/frigate');
+  await page.getByRole('button', { name: 'Set the code for Front door' }).click();
+  const setting = page.getByRole('dialog', { name: 'Code for Front door' });
+  await setting.getByLabel('New code').fill('12');
+  await setting.getByRole('button', { name: 'Save code' }).click();
+  await expect(setting.getByText('Use 4 to 8 digits.')).toBeVisible();
+  await setting.getByLabel('New code').fill('2468');
+  await setting.getByRole('button', { name: 'Save code' }).click();
+  await expect(page.getByText('Code on', { exact: true })).toBeVisible();
+
+  await page.goto('/cameras');
+  const tile = page.getByRole('button', { name: 'Open front door, needs a code' });
+  await expect(tile).toBeVisible();
+  await expect.poll(() => pictures).toContain('/stub/yard.svg');
+  expect(pictures).not.toContain('/stub/front_door.svg');
+  await tile.click();
+  const pad = page.getByRole('dialog', { name: 'front door' });
+  for (const digit of '1111') await pad.getByRole('button', { name: digit, exact: true }).click();
+  await pad.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(pad.getByText('That is not the code.')).toBeVisible();
+  await expect(page.locator('[data-camera-fullscreen]')).toHaveCount(0);
+  await page.keyboard.type('2468');
+  await pad.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('[data-camera-fullscreen]')).toBeVisible();
+  const closed = page.waitForResponse('**/api/cameras/front_door/close');
+  await page.getByRole('button', { name: 'Close camera' }).click();
+  expect((await closed).status()).toBe(200);
+  await tile.click();
+  await expect(pad).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(pad).toBeHidden();
+  expect((await request.put('/api/cameras/front_door/code', { data: { code: '' } })).status()).toBe(200);
+});

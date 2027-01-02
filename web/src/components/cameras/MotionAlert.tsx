@@ -76,6 +76,7 @@ function AlertCard({
   const videoRef = useRef<HTMLVideoElement>(null);
   const [liveReady, setLiveReady] = useState(false);
   const [connecting, setConnecting] = useState(true);
+  const [covered, setCovered] = useState(false);
 
   useEffect(() => {
     timerRef.current = setTimeout(onDismiss, AUTO_DISMISS_MS);
@@ -199,8 +200,10 @@ function AlertCard({
       <div onClick={onView} className="relative bg-black cursor-pointer" style={{ paddingBottom: '56.25%' }}>
         {!liveReady && (
           <img
-            src={snapshotUrl}
+            src={covered ? thumbnailUrl : snapshotUrl}
             alt={alert.camera}
+            // A camera with a code only shows the picture of what it saw.
+            onError={() => setCovered(true)}
             className="absolute inset-0 w-full h-full object-cover"
           />
         )}

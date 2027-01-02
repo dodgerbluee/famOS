@@ -69,13 +69,22 @@ func TestFinishedChoresLeaveTheListAtMidnight(t *testing.T) {
 			t.Errorf("%s:\n got %s\nwant %s", step.at, got, step.want)
 		}
 	}
-	// A tap after midnight stays in view, so it can be taken back.
+	// A tap after midnight stays in view for a moment, so it can be taken back.
 	tasks[1] = tick(late, night, 7)
 	if got := board(night.Add(time.Minute)); got != "Ticked late done, Daily, Missed" {
 		t.Error("after a late tick:", got)
 	}
-	if got := board(time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)); got != "Ticked late done, Daily, Missed" {
+	if got := board(time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)); got != "Daily, Missed" {
 		t.Error("in the morning:", got)
+	}
+	// One that is done late by day stays until that day is over.
+	tasks[3] = tick(missed, time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC), 7)
+	if got := board(time.Date(2027, 1, 2, 20, 0, 0, 0, time.UTC)); got != "Daily, Missed done" {
+		t.Error("in the evening:", got)
+	}
+	tasks[3] = missed
+	if _, err := database.Exec(`DELETE FROM recurring_task_completions WHERE task_id = 4`); err != nil {
+		t.Fatal(err)
 	}
 	// A missed weekly chore waits all week. A finished one is gone the next day.
 	if got := board(time.Date(2027, 1, 5, 9, 0, 0, 0, time.UTC)); got != "Daily, Missed" {

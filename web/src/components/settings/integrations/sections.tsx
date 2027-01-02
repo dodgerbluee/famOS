@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, type Camera } from '../../../api/client';
 import { saveSettings, useSettingsDraft, type SettingsDraft } from '../../../hooks/useSettingsDraft';
 import { useQuery } from '../../../lib/query';
+import { CameraCodes } from './CameraCodes';
 import { SettingField, SettingsForm } from './SettingsForm';
 import { TESTS } from './tests';
 
@@ -28,6 +29,7 @@ export function FrigateForm() {
   const nameOf = (camera: Camera) => camera.name.replaceAll('_', ' ');
 
   return (
+    <>
     <SettingsForm title="Frigate" on={Boolean(draft.saved('frigate_url'))} draft={draft} about="Cameras." test={TESTS.frigate} disconnect={disconnect(draft, 'Frigate', 'The camera page goes away until you connect it again. Recordings stay in Frigate.', ['frigate_url', 'frigate_username', 'frigate_password', 'frigate_proxy_secret', 'frigate_open_url'])}>
       <SettingField draft={draft} name="frigate_url" label="Address" type="url" placeholder="http://frigate.local:5000" />
       <div className="grid gap-4 sm:grid-cols-2">
@@ -65,6 +67,8 @@ export function FrigateForm() {
         </fieldset>
       )}
     </SettingsForm>
+    {cameras.length > 0 && <CameraCodes cameras={cameras} />}
+    </>
   );
 }
 

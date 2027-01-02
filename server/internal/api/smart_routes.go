@@ -17,6 +17,7 @@ import (
 
 type smartAPI struct {
 	db     *db.DB
+	codes  *cameraCodes
 	caches sync.Map // family ID to *areaCache
 	plans  sync.Map // family ID to *smartPlan
 }
@@ -39,8 +40,8 @@ type smartRequest struct {
 func (q *smartRequest) fail(status int, message string) { writeError(q.w, status, message) }
 func (q *smartRequest) broken()                         { q.fail(500, "Could not access Smart settings") }
 
-func smartRoutes(database *db.DB) func(chi.Router) {
-	h := &smartAPI{db: database}
+func smartRoutes(database *db.DB, codes *cameraCodes) func(chi.Router) {
+	h := &smartAPI{db: database, codes: codes}
 	return func(r chi.Router) {
 		r.Get("/access", h.open(false, "", h.access))
 		r.Get("/camera", h.open(false, "view", h.camera))
@@ -132,6 +133,10 @@ func (h *smartAPI) access(q *smartRequest) {
 }
 
 func (h *smartAPI) camera(q *smartRequest) {
+	if m, ok := readMarker(q.bindings, q.r.URL.Query().Get("marker"), q.guest); ok && !h.codes.mayWatchEntity(q.r, m.Camera) {
+		q.fail(403, "this camera needs its code")
+		return
+	}
 	q.conn.camera(q.w, q.r, q.bindings, q.guest, &q.cache.streams)
 }
 
