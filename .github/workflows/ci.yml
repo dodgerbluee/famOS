@@ -17,9 +17,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  server:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,6 +33,14 @@ jobs:
         run: |
           go vet ./...
           go test -race ./...
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -45,11 +53,58 @@ jobs:
           npm run lint
           npm test
           npm run build
+
+  # Each part has a server and a family of its own. Together they are every test.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: 1, engine: chromium, tests: '--project=chromium --fully-parallel --shard=1/3' }
+          - { part: 2, engine: chromium, tests: '--project=chromium --fully-parallel --shard=2/3' }
+          - { part: 3, engine: chromium, tests: '--project=chromium --fully-parallel --shard=3/3' }
+          - { part: iphone, engine: webkit, tests: '--project=iphone --no-deps' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27' # the version in the Dockerfile
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - name: Click through the real app in a browser
         working-directory: web
+        env:
+          ENGINE: ${{ matrix.engine }}
+          TESTS: ${{ matrix.tests }}
         run: |
-          npx playwright install --with-deps chromium webkit
-          npm run test:browser
+          npm ci
+          npm run build
+          npx playwright install --with-deps "$ENGINE"
+          read -ra tests <<< "$TESTS"
+          npx playwright test "${tests[@]}"
+
+  # The one check that merging and publishing wait for. Without always() it would be
+  # skipped after a failure, which GitHub counts as passed.
+  test:
+    if: always()
+    needs: [server, web, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [[ "$RESULTS" == "success success success" ]]
 
   compose:
     runs-on: ubuntu-latest
