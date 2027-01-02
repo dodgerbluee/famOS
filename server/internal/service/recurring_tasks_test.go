@@ -20,12 +20,14 @@ func TestChoreOccurrencesKeepDailyAndWeeklySchedules(t *testing.T) {
 	if got := ChoreDayKey(weekly, friday); got != "2026-03-13" || taskDueOn(weekly, saturday) {
 		t.Fatalf("overdue weekly chore should land on Friday, not Saturday: %q", got)
 	}
-	grace := time.Date(2026, time.March, 14, 2, 0, 0, 0, loc)
-	if got := ChoreDayKey(weekly, grace); got != "2026-03-13" {
-		t.Fatalf("weekly grace window lost: %q", got)
+	night := time.Date(2026, time.March, 14, 1, 0, 0, 0, loc)
+	if got := ChoreDayKey(daily, night); got != "2026-03-14" {
+		t.Fatalf("after midnight a daily chore is today's: %q", got)
 	}
-	if got := ChoreDayKey(daily, grace); got != "2026-03-14" {
-		t.Fatalf("today's daily occurrence should take precedence: %q", got)
+	fridays := daily
+	fridays.Weekdays = "5"
+	if got := ChoreDayKey(fridays, night); got != "" {
+		t.Fatalf("Friday's chore is still open after midnight: %q", got)
 	}
 	for days := 1; days < 7; days++ {
 		if got := ChoreDayKey(weekly, friday.AddDate(0, 0, days)); got != "2026-03-13" {

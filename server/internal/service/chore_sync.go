@@ -141,7 +141,7 @@ func (s *ChoreTemplateService) syncChoreTask(ctx context.Context, memberID strin
 			if err != nil || completedAt.Year() <= 1 {
 				completedAt = now
 			}
-			if err := SaveRecurringCompletion(s.db, memberID, task, updated, checkedOffToday, completedAt.In(s.loc), true); err != nil {
+			if err := SaveRecurringCompletion(s.db, memberID, task, updated, checkedOffToday, checkedOffToday, completedAt.In(s.loc), true); err != nil {
 				return err
 			}
 		}

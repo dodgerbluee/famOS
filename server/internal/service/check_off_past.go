@@ -44,17 +44,27 @@ func (s *CheckOffService) Correct(ctx context.Context, tap CheckOff, day string,
 	if was == done {
 		return result, nil
 	}
-	// Late at night yesterday's chore can still be ticked the usual way, which
-	// also moves the chore on to its next date.
-	if done && task.Recurring {
-		if open, err := s.completionDay(item, now); err == nil && open == day {
-			return s.complete(ctx, tap, item, now)
+	if done && weeklyChore(task) {
+		// Done a few days late, it has its reward already.
+		var late string
+		err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MIN(date_key), '') FROM chore_occurrence_completions
+			WHERE member_id = ? AND task_id = ? AND date_key > ? AND date_key < ?`,
+			item.owner, task.ID, day, at.AddDate(0, 0, 7).Format(time.DateOnly)).Scan(&late)
+		if err != nil {
+			return result, fmt.Errorf("read that week: %w", err)
+		}
+		if on, err := s.chores.ParseDay(late); err == nil {
+			return result, NotNow(fmt.Sprintf("This was checked off on %s. Uncheck it there first.", on.Format("Monday, January 2")))
+		}
+		// Still open this week, so it also moves on to its next date.
+		if due, err := s.dueDay(item, now); err == nil && due == day {
+			return s.complete(ctx, tap, item, day, now)
 		}
 	}
 	// A weekly chore that turns out not to be done is open again this week.
 	if !done && weeklyChore(task) && item.completion != nil && item.completion.DateKey == day &&
 		item.completion.StillCurrent(task, now.Format(time.DateOnly)) {
-		return s.uncomplete(ctx, tap, item, now)
+		return s.uncomplete(ctx, tap, item, true, now)
 	}
 
 	reward := ChoreCompletionRef{MemberID: item.owner, TaskID: task.ID, Title: task.Title, Labels: task.Labels, DateKey: day, Recurring: task.Recurring}

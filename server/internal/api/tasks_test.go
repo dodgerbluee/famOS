@@ -12,22 +12,8 @@ import (
 	"time"
 
 	"github.com/dodgerbluee/famOS/server/internal/auth"
-	"github.com/dodgerbluee/famOS/server/internal/service"
 	"github.com/google/uuid"
 )
-
-func TestChoreCompletionDeadlineAllowsThreeHoursAfterDueDay(t *testing.T) {
-	loc, err := time.LoadLocation("America/Chicago")
-	if err != nil {
-		t.Fatal(err)
-	}
-	due := time.Date(2026, time.November, 2, 23, 59, 0, 0, loc)
-	got := service.ChoreDeadline(due, loc)
-	want := time.Date(2026, time.November, 3, 3, 0, 0, 0, loc)
-	if !got.Equal(want) {
-		t.Fatalf("deadline = %v, want %v", got, want)
-	}
-}
 
 func TestKioskCanViewAdultTasksInItsFamily(t *testing.T) {
 	router, database := buildTestRouter(t)

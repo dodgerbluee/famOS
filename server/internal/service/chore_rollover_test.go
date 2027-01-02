@@ -33,7 +33,7 @@ func TestFinishedChoresLeaveTheListAtMidnight(t *testing.T) {
 		t.Helper()
 		after := before
 		after.DueDate = due(days)
-		if err := SaveRecurringCompletion(database, kid, before, after, "2027-01-01", at, true); err != nil {
+		if err := SaveRecurringCompletion(database, kid, before, after, at.Format(time.DateOnly), "2027-01-01", at, true); err != nil {
 			t.Fatal(err)
 		}
 		return after
@@ -69,17 +69,13 @@ func TestFinishedChoresLeaveTheListAtMidnight(t *testing.T) {
 			t.Errorf("%s:\n got %s\nwant %s", step.at, got, step.want)
 		}
 	}
-	// A tap after midnight stays in view for a moment, so it can be taken back.
+	// A tap after midnight counts for the new day, and shows until that is over.
 	tasks[1] = tick(late, night, 7)
-	if got := board(night.Add(time.Minute)); got != "Ticked late done, Daily, Missed" {
-		t.Error("after a late tick:", got)
-	}
-	if got := board(time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)); got != "Daily, Missed" {
+	if got := board(time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)); got != "Ticked late done, Daily, Missed" {
 		t.Error("in the morning:", got)
 	}
-	// One that is done late by day stays until that day is over.
 	tasks[3] = tick(missed, time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC), 7)
-	if got := board(time.Date(2027, 1, 2, 20, 0, 0, 0, time.UTC)); got != "Daily, Missed done" {
+	if got := board(time.Date(2027, 1, 2, 20, 0, 0, 0, time.UTC)); got != "Ticked late done, Daily, Missed done" {
 		t.Error("in the evening:", got)
 	}
 	tasks[3] = missed

@@ -214,7 +214,7 @@ func TestListTemplatesWithStatus_IncludesAdHocKidTasks(t *testing.T) {
 	}
 }
 
-func TestTaskVisibleOnChoresOnlyDuringDueDayAndGracePeriod(t *testing.T) {
+func TestTaskVisibleOnChoresOnlyOnTheDueDay(t *testing.T) {
 	loc, err := time.LoadLocation("America/Chicago")
 	if err != nil {
 		t.Fatal(err)
@@ -229,8 +229,8 @@ func TestTaskVisibleOnChoresOnlyDuringDueDayAndGracePeriod(t *testing.T) {
 	}{
 		{"day before", time.Date(2026, time.November, 2, 12, 0, 0, 0, loc), false},
 		{"due day", time.Date(2026, time.November, 3, 8, 0, 0, 0, loc), true},
-		{"grace period", time.Date(2026, time.November, 4, 2, 59, 0, 0, loc), true},
-		{"after grace", time.Date(2026, time.November, 4, 3, 1, 0, 0, loc), false},
+		{"just before midnight", time.Date(2026, time.November, 3, 23, 59, 0, 0, loc), true},
+		{"just after midnight", time.Date(2026, time.November, 4, 0, 1, 0, 0, loc), false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -422,12 +422,12 @@ func TestChoreDayKeepsBothChildrenAndEarlierCheckoffs(t *testing.T) {
 
 	advanced := first
 	advanced.DueDate = date(-1)
-	if err := SaveRecurringCompletion(database, "kid1", first, advanced, today.AddDate(0, 0, -2).Format(time.DateOnly), today.AddDate(0, 0, -2), true); err != nil {
+	if err := SaveRecurringCompletion(database, "kid1", first, advanced, today.AddDate(0, 0, -2).Format(time.DateOnly), today.AddDate(0, 0, -2).Format(time.DateOnly), today.AddDate(0, 0, -2), true); err != nil {
 		t.Fatal(err)
 	}
 	latest := advanced
 	latest.DueDate = date(2) // Vikunja's latest due date has moved ahead of the calendar schedule.
-	if err := SaveRecurringCompletion(database, "kid1", advanced, latest, today.AddDate(0, 0, -1).Format(time.DateOnly), today.AddDate(0, 0, -1), true); err != nil {
+	if err := SaveRecurringCompletion(database, "kid1", advanced, latest, today.AddDate(0, 0, -1).Format(time.DateOnly), today.AddDate(0, 0, -1).Format(time.DateOnly), today.AddDate(0, 0, -1), true); err != nil {
 		t.Fatal(err)
 	}
 

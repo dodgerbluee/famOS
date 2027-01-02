@@ -28,7 +28,7 @@ func TestChoreManagementHistoryIncludesArchivedCheckoffsAndScopesFamily(t *testi
 	advanced := first
 	advanced.DueDate = now.Format(time.RFC3339)
 
-	if err := SaveRecurringCompletion(database, "kid1", first, advanced, yesterday.Format(time.DateOnly), now, true); err != nil {
+	if err := SaveRecurringCompletion(database, "kid1", first, advanced, yesterday.Format(time.DateOnly), yesterday.Format(time.DateOnly), now, true); err != nil {
 		t.Fatal(err)
 	}
 	mock.projectTasks = map[int64][]VikunjaTask{100: {advanced}, 200: {second}}

@@ -172,9 +172,8 @@ func (s *ChoreTemplateService) adHocKidTasks(ctx context.Context, projectTasks m
 	return result, nil
 }
 
-// Chores appear only when their due day arrives. A missed chore remains visible
-// through the 3 AM grace period and then disappears because it can no longer be
-// completed. Undated legacy chores stay visible for backward compatibility.
+// Chores appear only when their due day arrives. A missed chore
+// disappears with its day; an adult can still open that day. Undated legacy chores stay visible for backward compatibility.
 func taskVisibleOnChores(task VikunjaTask, now time.Time, loc *time.Location) bool {
 	if task.DueDate == "" {
 		return true
@@ -183,11 +182,7 @@ func taskVisibleOnChores(task VikunjaTask, now time.Time, loc *time.Location) bo
 	if err != nil {
 		return true
 	}
-	localDue := due.In(loc)
-	dueDay := time.Date(localDue.Year(), localDue.Month(), localDue.Day(), 0, 0, 0, 0, loc)
-	deadline := time.Date(localDue.Year(), localDue.Month(), localDue.Day()+1, 3, 0, 0, 0, loc)
-	localNow := now.In(loc)
-	return !localNow.Before(dueDay) && !localNow.After(deadline)
+	return due.In(loc).Format(time.DateOnly) == now.In(loc).Format(time.DateOnly)
 }
 
 func taskHasLabel(task VikunjaTask, label string) bool {
