@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api/client';
 import { FlightCard } from '../components/flights/FlightCard';
 import { Radar } from '../components/flights/Radar';
+import { RecentFlights } from '../components/flights/RecentFlights';
 import {
   ageAt, altitudeWords, distanceKm, distanceWords, flightName, height, moved, operator, routeWords, skyFacts, STALE_AFTER,
   type Sky,
@@ -73,7 +74,7 @@ function LiveSky({ sky }: { sky: Sky }) {
   return (
     <>
       <p className="text-ink-muted">
-        {flights.length === 0 ? 'The sky is quiet right now.' : `${flights.length} aircraft within about ${distanceWords(sky.rangeKm, units)} of home.`}
+        {flights.length === 0 ? `Nothing is flying within about ${distanceWords(sky.rangeKm, units)} of home right now.` : `${flights.length} aircraft within about ${distanceWords(sky.rangeKm, units)} of home.`}
       </p>
       {flights.length > 0 && age > STALE_AFTER && <p role="status" className="hz-notice">No news from FlightRadar24 for {Math.round(age / 60)} minutes. These places may be wrong.</p>}
       <div className="flights-layout">
@@ -84,6 +85,7 @@ function LiveSky({ sky }: { sky: Sky }) {
           </ul>
         </section>
         <div className="grid min-w-0 content-start gap-[var(--card-gap)]">
+          {!shown && <RecentFlights flights={sky.recent} now={now} />}
           {shown && <FlightCard flight={shown} now={now} timezone={timezone} following={!chosen} onFollow={() => setPicked(null)} />}
           {facts.length > 0 && flights.length > 1 && (
             <section aria-label="What stands out" className="flights-facts">
@@ -120,6 +122,7 @@ function LiveSky({ sky }: { sky: Sky }) {
           </ul>
         </section>
       )}
+      {shown && sky.recent.length > 0 && <RecentFlights flights={sky.recent} now={now} />}
     </>
   );
 }

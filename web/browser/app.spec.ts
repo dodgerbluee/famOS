@@ -862,14 +862,14 @@ test('a page recovers by itself after a short gap in the network', async ({ brow
   await adminApi(request);
   const page = await pageFor(browser, 'alex');
   await page.goto('/chores');
-  await expect(page.getByRole('heading', { name: 'Chores' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chores', exact: true })).toBeVisible();
   // No "online" event here, as when only the server was away for a moment.
   let away = true;
   await page.route('**/api/**', (route) => away ? route.abort() : route.fallback());
   await page.goto('/chores', { waitUntil: 'commit' });
   await page.waitForTimeout(1_000);
   away = false;
-  await expect(page.getByRole('heading', { name: 'Chores' })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { name: 'Chores', exact: true })).toBeVisible({ timeout: 10_000 });
   away = true;
   await page.getByRole('link', { name: 'Notes' }).click();
   await page.waitForTimeout(500);
@@ -1101,6 +1101,18 @@ test('Flights shows what is overhead, where it goes and where to look', async ({
       await expect(page.getByText('This aircraft does not share where it is going.')).toBeVisible();
       await page.getByRole('button', { name: 'Show nearest' }).click();
       await expect(page.getByRole('heading', { name: 'AB123' })).toBeVisible();
+      await page.route('**/api/smart/flights', async (route) => {
+        const sky = await (await route.fetch()).json();
+        const recent = sky.flights.map((flight: object, index: number) => ({ ...flight, seenAt: now - 600 * (index + 1), closestKm: 5 + index }));
+        await route.fulfill({ json: { ...sky, flights: [], recent } });
+      });
+      await page.reload();
+      const last = page.getByRole('region', { name: 'Last flights over home' });
+      await expect(last.getByRole('listitem')).toHaveCount(3);
+      await expect(last.getByText('10 min ago')).toBeVisible();
+      expect(await problems(page)).toEqual([]);
+      if (size.width > 1600) expect(await smallText(page)).toEqual([]);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/recent-${colorScheme}-${size.width}.png`, fullPage: true });
       await page.context().close();
     }
   } finally {

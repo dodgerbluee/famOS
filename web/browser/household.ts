@@ -9,7 +9,7 @@ export async function adminApi(request: APIRequestContext) {
   const { needsSetup } = await (await request.get('/api/setup/status')).json();
   const account = { username: 'alex', password: PASSWORD };
   const response = needsSetup
-    ? await request.post('/api/setup', { data: { ...account, familyName: 'Testers', name: 'Alex' } })
+    ? await request.post('/api/setup', { data: { ...account, familyName: 'Testers', name: 'Alex', timezone: 'America/Chicago' } })
     : await request.post('/api/auth/login', { data: account });
   expect(response.ok()).toBeTruthy();
   return request;

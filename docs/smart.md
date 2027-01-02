@@ -43,4 +43,4 @@ Icons are private by default. Enable sharing individually to allow kiosks to see
 
 ### Flights
 
-The Flights page uses the same connection. Install the [FlightRadar24 integration](https://github.com/AlexandrErohin/home-assistant-flightradar24) in Home Assistant and choose how far around home it watches; the page finds its **Current in area** sensor by itself. Whoever may see Smart may see Flights. Screens receive places as a distance from home, never its coordinates. Aircraft photos load from the address that FlightRadar24 gives.
+The Flights page uses the same connection. Install the [FlightRadar24 integration](https://github.com/AlexandrErohin/home-assistant-flightradar24) in Home Assistant and choose how far around home it watches; the page finds its **Current in area** sensor by itself. Whoever may see Smart may see Flights. Screens receive places as a distance from home, never its coordinates. Horizon looks every 30 seconds, also while nobody has the page open, and lists the last five that have left. Aircraft photos load from the address that FlightRadar24 gives.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { closestPass, labelsThatFit, moved, passWords, rings, skyFacts, whereToLook } from '../src/components/flights/model.ts';
+import { agoWords, closestPass, labelsThatFit, moved, passWords, rings, skyFacts, whereToLook } from '../src/components/flights/model.ts';
 
 const plane = (change) => ({ id: 'a', x: 0, y: 0, altitudeFt: 30_000, speedKt: 360, heading: 90, onGround: false, routeKm: 0, trail: [], ...change });
 
@@ -43,4 +43,8 @@ test('names that would cover one another are left out, later ones first', () => 
 test('what stands out leaves out parked aircraft and unknown routes', () => {
   const facts = skyFacts([plane({ id: 'parked', onGround: true, altitudeFt: 90_000 }), plane({ id: 'up' })], 'imperial');
   assert.deepEqual(facts.map(({ label, flight }) => [label, flight.id]), [['Highest', 'up'], ['Fastest', 'up']]);
+});
+
+test('how long ago is said in the largest whole unit', () => {
+  assert.deepEqual([-5, 59, 60, 3_599, 3_600, 7_200, 86_400, 200_000].map(agoWords), ['Just now', 'Just now', '1 min ago', '59 min ago', '1 hour ago', '2 hours ago', '1 day ago', '2 days ago']);
 });
