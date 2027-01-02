@@ -250,8 +250,8 @@ test('a house photo from Settings fills Home and stays readable', async ({ brows
     await page.goto('/');
     await expect(page.locator('.house-backdrop[data-sky=some] img[data-loaded=true]')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
-    // The menu fades to light text once the photo is there.
-    await page.waitForTimeout(300);
+    // The menu fades to light text once the photo is there, and a slow computer starts that late.
+    await expect.poll(() => page.evaluate(() => document.getAnimations().filter((animation) => animation instanceof CSSTransition).length)).toBe(0);
     expect(await problems(page)).toEqual([]);
     expect(await homeLayoutProblems(page)).toEqual([]);
   }
@@ -264,6 +264,12 @@ test('a house photo from Settings fills Home and stays readable', async ({ brows
 
 test('Home shows the house from Smart when Settings has no photo of its own', async ({ browser }) => {
   const page = await pageFor(browser, 'alex');
+  // Another test may have a photo in Settings at this moment.
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), home_photo: '' } });
+  });
   await page.route('**/api/smart/house-photo', (route) => route.fulfill({ json: { url: '/stub/house.svg' } }));
   await page.route('**/stub/house.svg', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>' }));
   await page.goto('/');
