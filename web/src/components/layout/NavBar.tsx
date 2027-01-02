@@ -29,7 +29,7 @@ export function NavBar() {
   const under = (to: string) => pathname === to || pathname.startsWith(to + '/');
   const visible = navItems.map(item => item.other && hasPermission(item.other.permission) && (under(item.other.to) || !hasPermission(item.permission))
     ? { ...item, ...item.other }
-    : item).filter(item => !item.service || connected(item.service)).filter(item =>
+    : item).filter(item => (!item.service || connected(item.service)) && !(item.onHome && hasPermission('dashboard.view'))).filter(item =>
     item.permission === 'smart.view'
       ? allowed
       : hasPermission(item.permission) && !(item.grownUps && user?.role === 'kid')

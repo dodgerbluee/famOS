@@ -5,6 +5,7 @@ import { artURL, type ChristmasArt } from '../components/christmas/season';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, type AccountWithMember, type CalendarEvent, type ChoreTemplate, type Countdown, type CountdownPayload, type DashboardPayload } from '../api/client';
 import { HorizonCelebrations } from '../components/dashboard/HorizonCelebrations';
+import { HouseLink } from '../components/dashboard/HouseLink';
 import { HorizonIcon } from '../components/dashboard/HorizonIcon';
 import { daySummary } from '../lib/daySummary';
 import { DailyBriefingCard } from '../components/ai/DailyBriefing';
@@ -132,6 +133,7 @@ export function Home() {
           onReset={dayOffset === 0 ? undefined : () => setDayOffset(0)}
         />
         <SafeSection><HorizonDay date={viewDay} now={dayOffset === 0 ? now : undefined} events={dayEvents} missing={missing(farDay, farDayEvents, farDayError)} onOpen={setOpenEvent} /></SafeSection>
+        <HouseLink />
       </section>
 
       <section className="fixed-horizon-lower">

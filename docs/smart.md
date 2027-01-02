@@ -2,7 +2,7 @@
 
 Sign in as an admin and open **Integrations → Home Assistant**, where you can also change the server later. A floor plan is imported under **Smart → Settings → Setup**.
 
-Kiosks can view and control devices by default. In **Settings → Access**, admins can limit kiosks to viewing or restrict the whole tab to admins. Parents and kids have no Smart access at first. An admin can give one person **See the Smart home page** and **Switch lights and devices** under **Settings → Family → Edit**; they get what a kiosk gets, never the connection or private icons.
+Kiosks can view and control devices by default. In **Settings → Access**, admins can limit kiosks to viewing or restrict all of it to admins. Parents and kids have no Smart access at first. An admin can give one person **See the Smart home page** and **Switch lights and devices** under **Settings → Family → Edit**; they get what a kiosk gets, never the connection or private icons.
 
 1. Enter the Home Assistant base URL as seen from the famOS server. Use HTTPS when available. In a container, localhost refers to that container.
 2. In Home Assistant, open your profile's Security tab and create a long-lived access token. Paste it there, select **Test connection** and then **Save**. The connection must support the [REST API](https://developers.home-assistant.io/docs/api/rest/) including template rendering.
@@ -22,7 +22,9 @@ The garage card uses charger status to distinguish active charging from a plugge
 
 ### Explore the house
 
-Smart opens on the exterior when a front photo is available. Select **Enter home** or tap the photo to see both floors together. Select a room to filter its device panel. Use **View room** or select the same room again to open a linked photo. **Back** returns to the previous view, and **Exterior** returns to the front.
+Smart has no place of its own in the menu: tap the house on Home, or **Go inside**. Someone who may not see Home finds **House** in the menu instead.
+
+It opens on the front of the house when there is a photo of it, filling the screen. The strip along the bottom goes to each room that has a photo, back outside, and to the floor plan, where both floors show together. A dot means the lights are on there. On the floor plan, select a room to see its devices, and select it again or use **View room** to open its photo. **Controls** shows or hides the devices of the room in view. On an upright screen, swipe the photo to look around. The arrow at the top left goes back one step, and from the front to Home.
 
 ### Seasonal lighting
 

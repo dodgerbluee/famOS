@@ -21,7 +21,7 @@ export function Activity({ kind }: { kind: Kind }) {
   const [memberId, setMemberId] = useState('all');
   const [period, setPeriod] = useState(0);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [selectedDate, setSelectedDate] = useState(() => getDateKey(new Date(), timezone));
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const today = useToday();
   const { data = [], error } = useActivity(kind);
   const chores = kind === 'chore';
@@ -49,7 +49,7 @@ export function Activity({ kind }: { kind: Kind }) {
     return result;
   }, [data, kind, memberId]);
 
-  const selectedDay = dates.includes(selectedDate) ? selectedDate : dates[dates.length - 1];
+  const selectedDay = selectedDate && dates.includes(selectedDate) ? selectedDate : dates[dates.length - 1];
   const selectedRows = data.filter((row) => row.kind === kind && row.dateKey === selectedDay && (memberId === 'all' || row.memberId === memberId));
   const selectedTotal = selectedRows.reduce((sum, row) => sum + row.total, 0);
   const selectedCompleted = selectedRows.reduce((sum, row) => sum + row.completed, 0);

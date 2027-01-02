@@ -1,8 +1,10 @@
 import { laundryReadings, reading, roomTemperature, temperatureSensors } from '../components/smart/readings';
 import { sceneImage } from '../components/smart/daylight';
 import { useDaylight } from '../components/smart/useDaylight';
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useHousePhoto } from '../hooks/useHousePhoto';
+import { useMediaQuery } from '../hooks/useIsMobile';
 import { christmasEnabled, christmasSource } from '../components/smart/christmas';
 import { SmartTool } from '../components/smart/SmartTool';
 import { FloorCaption, TeslaCharger } from '../components/smart/SmartParts';
@@ -12,6 +14,8 @@ import { SmartMarkers } from '../components/smart/SmartMarkers';
 import { floorLayout, fitFloor } from '../components/smart/floorLayout';
 import { Floor } from '../components/smart/Floor';
 import { SmartSettings } from '../components/smart/SmartSettings';
+import { withinView } from '../components/smart/markers';
+import { HouseStrip } from '../components/smart/HouseStrip';
 import { RoomPicker } from '../components/smart/RoomPicker';
 import { useSmartHome } from '../components/smart/useSmartHome';
 import {
@@ -29,9 +33,16 @@ import '../components/smart/styles/page.css';
 import '../components/smart/styles/dialogs.css';
 import '../components/smart/styles/stage.css';
 import '../components/smart/styles/screens.css';
+import '../components/smart/styles/immersive.css';
+
+/** The shape of every photo of the house. */
+const PHOTO_RATIO = 1672 / 941;
 
 export default function Smart() {
   const navigate = useNavigate();
+  const wide = useMediaQuery('(min-width: 1001px)');
+  const [panel, setPanel] = useState(true);
+  const { sky } = useHousePhoto();
   const [chargerOpen, setChargerOpen] = useState(true);
   const [decorations, setDecorations] = useState<Record<string, boolean>>({});
   const [placing, setPlacing] = useState(false);
@@ -63,12 +74,20 @@ export default function Smart() {
   const [focusFloor, setFocusFloor] = useState<number>();
   const [labels, setLabels] = useState(true);
   const [stage, setStage] = useState({ width: 0, height: 0 });
+  const [stageElement, setStageElement] = useState<HTMLDivElement | null>(null);
   const measure = useCallback((el: HTMLDivElement | null) => {
+    setStageElement(el);
     if (!el) return;
     const observer = new ResizeObserver(([entry]) => setStage(entry.contentRect));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+  const view = detail ? chosen : inside ? 'plan' : 'outside';
+  const wider = stage.width + 1 < stage.height * PHOTO_RATIO;
+  useLayoutEffect(() => {
+    // A narrower screen shows part of the picture. Start in the middle; a swipe looks around.
+    if (wider) stageElement?.scrollTo({ left: (stageElement.clientHeight * PHOTO_RATIO - stageElement.clientWidth) / 2 });
+  }, [stageElement, view, wider]);
   if (!settings)
     return (
       <div className="p-6">
@@ -109,6 +128,7 @@ export default function Smart() {
   const titles = deviceTitles(devices, names[room], bindings);
   const readOnly = !admin && settings.mode === 'view';
   const lights = matches.map((area) => controls(area).some((d) => d.id.startsWith('light.') && isOn(d)));
+  const lit = names.filter((_, i) => lights[i]);
   const photo = detail ? roomPhoto : outside ? exterior : undefined;
   const portrait =
     focusFloor !== undefined ? stage.width < stage.height * 0.92 : flat && stage.width < stage.height * 0.8;
@@ -174,6 +194,20 @@ export default function Smart() {
     setDetail(false);
     setDrawer(true);
   }
+  /** Straight into a room, or to its place on the floor plan when it has no photo. */
+  function goTo(i: number) {
+    if (!profile?.photos.some((p) => p.room === i)) {
+      setInside(true);
+      setDetail(false);
+      if (i !== chosen || detail) select(i);
+      return;
+    }
+    setCommandError('');
+    setPlacing(false);
+    setDrawer(false);
+    setChosen(i);
+    setDetail(true);
+  }
   function changeScene(enter: boolean) {
     setDrawer(false);
     setPlacing(false);
@@ -184,7 +218,13 @@ export default function Smart() {
     setCommandError('');
   }
   return (
-    <section className="smart-page" data-plans={!photo && plans.length > 1}>
+    <section
+      className="smart-page"
+      data-plans={!photo && plans.length > 1}
+      data-immersive={!!photo}
+      data-front={front && !!photo}
+      data-sky={sky}
+    >
       <header>
         <div className="smart-heading">
           {detail ? (
@@ -199,16 +239,22 @@ export default function Smart() {
           ) : focused ? (
             <SmartTool icon="back" label="Both floors" onClick={() => setFocusFloor(undefined)} />
           ) : (
-            exterior && inside && <SmartTool icon="back" label="Exterior" onClick={() => changeScene(false)} />
+            exterior && inside
+              ? <SmartTool icon="back" label="Outside" onClick={() => changeScene(false)} />
+              : <SmartTool icon="back" label="Home" onClick={() => navigate('/')} />
           )}
           <div>
-            <h1>Smart</h1>
+            <h1>{detail ? roomName : front && photo ? 'Our house' : profile && hasView ? 'Floor plan' : 'House'}</h1>
             <small>
-              {settings.connected
-                ? error
+              {!settings.connected
+                ? 'Disconnected'
+                : error
                   ? 'Offline'
-                  : areas.filter((a) => a.id).length + ' areas'
-                : 'Disconnected'}
+                  : detail
+                    ? climate(room) || (lights[room] ? 'Lights on' : 'Lights off')
+                    : lit.length
+                      ? `Lights on in ${lit.length === 1 ? lit[0] : `${lit.length} rooms`}`
+                      : 'All lights are off'}
             </small>
           </div>
         </div>
@@ -275,7 +321,7 @@ export default function Smart() {
               }}
             />
           )}
-          {!!names.length && <SmartTool icon="controls" label="Controls" onClick={() => setDrawer(true)} />}
+          {!!names.length && <SmartTool icon="controls" label="Controls" pressed={wide ? panel : undefined} onClick={() => (wide ? setPanel(!panel) : setDrawer(true))} />}
           {admin && (
             <SmartTool
               icon="settings"
@@ -297,7 +343,7 @@ export default function Smart() {
       )}
       <div className="smart-layout">
         {profile && hasView ? (
-          <div ref={measure} className="smart-stage" data-fitted={!!layout || !!zoom}>
+          <div ref={measure} className="smart-stage" {...(photo && wider ? { 'data-pan': true, tabIndex: 0, role: 'region', 'aria-label': 'The picture, which scrolls sideways' } : {})} data-fitted={!!layout || !!zoom}>
             {layout &&
               !placing &&
               plans.map((view) => (
@@ -314,7 +360,7 @@ export default function Smart() {
                 />
               ))}
             {(photo ? [undefined] : floors).map((view) => {
-              const ratio = view ? view.bounds[2] / view.bounds[3] : 1672 / 941;
+              const ratio = view ? view.bounds[2] / view.bounds[3] : PHOTO_RATIO;
               const split = !!view && floors.length > 1;
               const scene = view ? 'floor:' + view.level : detail ? 'room:' + roomName : 'exterior';
               const pins = front ? [] : (photo?.pins ?? view?.pins ?? []);
@@ -328,7 +374,7 @@ export default function Smart() {
                   }
                   style={{
                     aspectRatio: ratio,
-                    ...(split && layout ? layout[view.level] : (zoom ?? { maxWidth: stage.height * ratio })),
+                    ...(photo ? ({ '--ratio': ratio } as CSSProperties) : split && layout ? layout[view.level] : (zoom ?? { maxWidth: stage.height * ratio })),
                   }}
                 >
                   {photo ? (
@@ -395,7 +441,7 @@ export default function Smart() {
                           key={p.id}
                           aria-label={names[p.id]}
                           aria-pressed={room === p.id}
-                          style={{ left: p.x + '%', top: p.y + '%' }}
+                          style={{ left: p.x + '%', top: withinView(p.y) }}
                           onClick={() => select(p.id)}
                         >
                           <i className={lights[p.id] ? 'lit' : ''} />
@@ -456,10 +502,10 @@ export default function Smart() {
         {drawer && (
           <button aria-label="Close controls" className="smart-scrim" onClick={() => setDrawer(false)} />
         )}
-        {!!names.length && (
+        {!!names.length && !(placing && photo) && (!wide || panel) && (
           <RoomPanel
             open={drawer}
-            onClose={() => setDrawer(false)}
+            onClose={() => (wide ? setPanel(false) : setDrawer(false))}
             place={
               detail
                 ? 'Room view'
@@ -517,6 +563,19 @@ export default function Smart() {
           />
         )}
       </div>
+      {profile && hasView && !placing && profile.photos.length > 0 && (
+        <HouseStrip
+          photos={profile.photos}
+          names={names}
+          lights={lights}
+          daylight={daylight}
+          here={detail ? room : front && photo ? 'outside' : 'plan'}
+          hasPlan={plans.length > 0}
+          onOutside={() => changeScene(false)}
+          onRoom={goTo}
+          onPlan={() => changeScene(true)}
+        />
+      )}
       {picking && (
         <RoomPicker
           names={names}
@@ -524,8 +583,7 @@ export default function Smart() {
           matches={matches}
           close={() => setPicking(false)}
           select={(i) => {
-            setInside(true);
-            select(i);
+            goTo(i);
           }}
         />
       )}

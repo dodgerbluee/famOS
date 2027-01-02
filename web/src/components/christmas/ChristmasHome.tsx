@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { formatDate, formatTime, makeZonedDate, getDateParts, useTimezone } from '../../lib/timezone';
 import { timeRemaining } from './dates';
+import { HouseLink } from '../dashboard/HouseLink';
 import type { ChristmasArt } from './season';
 import './home.css';
 
@@ -40,6 +41,7 @@ export function ChristmasHome({ scene, now, art, family }: Props) {
           </div>
         ) : <h2>{name ? 'For the ' + name + ' family, with love' : 'With love to the whole family'}</h2>}
         <time>{formatTime(now, zone)}</time>
+        <HouseLink className="house-link--plain" />
       </div>
     </section>
   );

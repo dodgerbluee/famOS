@@ -87,3 +87,6 @@ export function roomAtPoint(view: View, x: number, y: number) {
       s[3] === 'surface' && ctx.isPointInPath(new Path2D(s[1]), left + (x * w) / 100, top + (y * h) / 100),
   )?.[0];
 }
+
+/** How far down something stands in a picture, kept clear of the menus over its edges. */
+export const withinView = (y: number, edge = '0px') => `clamp(var(--above, ${edge}), ${y}%, 100% - var(--below, ${edge}))`;

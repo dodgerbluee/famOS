@@ -33,7 +33,7 @@ export function Shell() {
   return (
     <div className={`app-canvas flex h-[100dvh] w-full flex-col ${isHome && photo ? 'dark-scene' : ''}`} data-home={isHome} data-calendar={location.pathname === '/calendar'}>
       <a href="#page" className="hz-skip" onClick={(event) => { event.preventDefault(); document.getElementById('page')?.focus(); }}>Skip to page</a>
-      {location.pathname !== '/smart' && <HouseBackdrop photo={photo} sky={sky} soft={!isHome} />}
+      <HouseBackdrop photo={photo} sky={sky} soft={!isHome} />
       {user && (
         <header className="horizon-topbar safe-top z-50 flex h-[calc(var(--topbar-height)+env(safe-area-inset-top))] shrink-0 items-center justify-between gap-3 px-[var(--page-gutter)]">
             <Link to="/" aria-label="Horizon home" className="horizon-wordmark flex h-11 shrink-0 items-center text-[1.6rem]/none font-bold">

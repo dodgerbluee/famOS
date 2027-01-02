@@ -11,6 +11,7 @@ import {
   markerKinds,
   markersIn,
   soundControl,
+  withinView,
   type Kind,
   type Marker,
 } from './markers';
@@ -426,7 +427,7 @@ export function SmartMarkers({
             key={key}
             className="smart-marker"
             data-kind={m.kind}
-            style={{ left: 'clamp(18px,' + x + '%,100% - 18px)', top: 'clamp(18px,' + y + '%,100% - 18px)' }}
+            style={{ left: 'clamp(18px,' + x + '%,100% - 18px)', top: withinView(y, '18px') }}
             aria-label={(placing ? 'Edit ' : 'Open ') + m.label}
             title={m.label}
             onClick={() => {

@@ -407,7 +407,7 @@ test('a chore without a reward shows no money', async ({ browser, request }) => 
   const created = await request.post('/api/chore-templates', { data: { title: 'Fold socks', recurrence: 'daily', rewardAmount: 50, assignedMembers: [id] } });
   const page = await pageFor(browser, 'alex');
   await page.goto('/chores');
-  const board = page.getByRole('region', { name: "Juniper's chores" });
+  const board = page.getByRole('region', { name: "Juniper's chores", exact: true });
   await expect(board).toContainText('$0.50');
   await board.getByRole('button', { name: 'Edit Fold socks' }).click();
   await page.getByLabel(/^Reward/).fill('');
@@ -460,9 +460,14 @@ test('adults have a board each on the other side of Chores', async ({ browser, r
   await page.getByRole('button', { name: 'Next day' }).click();
   await expect(task).toBeHidden();
   await page.getByRole('button', { name: 'Back to today' }).click();
+  const saved = page.waitForResponse((response) => /\/api\/tasks\/\d+\/complete$/.test(response.url()));
   await task.click();
+  await saved;
   await expect(task).toBeChecked();
+  // The page opens on today, even when the family's timezone is known late.
+  await page.route('**/api/config', async (route) => { await new Promise((resolve) => setTimeout(resolve, 600)); await route.fallback(); });
   await page.reload();
+  await expect(page.getByRole('group', { name: 'Choose a day' })).toContainText('Today');
   await expect(task).toBeChecked();
   await page.getByRole('button', { name: 'Edit Renew passports' }).click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -493,6 +498,56 @@ test('what is playing shows beside the menu and can be paused', async ({ browser
   await player.getByRole('link').click();
   await expect(page).toHaveURL(/\/music$/);
   await expect(player).toBeHidden();
+});
+
+test('the house on Home opens the house, and its rooms fill the screen', async ({ browser }) => {
+  const page = await pageFor(browser, 'alex');
+  const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch();
+    const config = await response.json() as { connected?: Record<string, boolean> };
+    await route.fulfill({ response, json: { ...config, connected: { ...config.connected, smart: true } } });
+  });
+  let tapped = '';
+  const light = { id: 'light.office', name: 'Office lamp', state: 'on', kind: 'light', unit: '' };
+  await page.route('**/api/smart/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/settings')) return route.fulfill({ json: { mode: 'admin', connected: true, url: 'http://home', bindings: {}, profile: {
+      version: 1, rooms: ['Office', 'Foyer'],
+      photos: [{ name: 'Front', image: pixel, pins: [{ id: 1, x: 50, y: 60 }] }, { name: 'Office', room: 0, image: pixel, pins: [] }],
+      views: [{ level: 0, flat: false, portrait: false, bounds: [0, 0, 100, 50], pins: [{ id: 0, x: 25, y: 50 }, { id: 1, x: 75, y: 50 }], shapes: [[0, 'M0 0L50 0L50 50L0 50Z', '#8d6a4a', 'surface', '', 0], [1, 'M50 0L100 0L100 50L50 50Z', '#8d6a4a', 'surface', '', 0]] }],
+    } } });
+    if (path.endsWith('/areas')) return route.fulfill({ json: [{ id: 'office', name: 'Office', entities: [light] }, { id: 'foyer', name: 'Foyer', entities: [] }] });
+    if (path.endsWith('/control')) { tapped = route.request().postData() ?? ''; return route.fulfill({ json: {} }); }
+    return route.fallback();
+  });
+  for (const [width, height] of [[1366, 768], [1440, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    // It is opened from the house, so it has no place of its own in the menu.
+    await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'House' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Go inside' }).click();
+    await expect(page).toHaveURL(/\/smart$/);
+    await expect(page.getByRole('heading', { name: 'Our house' })).toBeVisible();
+    const rooms = page.getByRole('navigation', { name: 'Around the house' });
+    await rooms.getByRole('button', { name: /^Office/ }).click();
+    await expect(page.getByRole('heading', { name: 'Office', level: 1 })).toBeVisible();
+    const picture = await page.getByRole('img', { name: 'Office', exact: true }).boundingBox();
+    expect(picture!.width).toBeGreaterThanOrEqual(width);
+    expect(picture!.height).toBeGreaterThanOrEqual(height);
+    expect(Math.abs(picture!.x + picture!.width / 2 - width / 2), 'the picture is centered').toBeLessThan(2);
+    if (width < 1000) await page.getByRole('button', { name: 'Controls', exact: true }).click();
+    await page.getByRole('button', { name: 'Turn room off' }).click();
+    await expect.poll(() => tapped).toContain('light.office');
+    tapped = '';
+    if (width < 1000) await page.getByRole('button', { name: 'Close device panel' }).click();
+    expect(await problems(page)).toEqual([]);
+    await rooms.getByRole('button', { name: 'Floor plan' }).click();
+    await expect(page.getByRole('heading', { name: 'Floor plan' })).toBeVisible();
+    await page.getByRole('button', { name: 'Outside', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(page).toHaveURL(/\/$/);
+  }
 });
 
 test('two devices changing one note keep both versions', async ({ browser, request }) => {

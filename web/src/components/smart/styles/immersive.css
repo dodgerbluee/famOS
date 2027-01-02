@@ -1,0 +1,86 @@
+/* The house fills the screen. Everything else floats on it: a photo goes behind the
+   menus from edge to edge, and the floor plans stand in front of the blurred house. */
+.smart-page > :is(header, .place-guide, [role='alert'], .house-strip) { position: relative; z-index: 2; }
+.smart-page h1 { font-size: clamp(1.65rem, 2.5vw, 2.7rem); font-weight: 300; letter-spacing: -0.04em; line-height: 1.15; }
+.smart-page .smart-heading small { font-size: max(0.95rem, var(--smallest-text)); color: var(--color-ink-muted); }
+.smart-page aside { position: relative; z-index: 2; border-color: rgb(var(--hair) / 0.3); background: var(--dock); backdrop-filter: blur(24px); }
+.smart-page .smart-close { display: block; min-width: 2.75rem; min-height: 2.75rem; float: right; padding: 0; border: 0; background: none; font-size: 1.4rem; }
+.smart-page .smart-tools, .smart-page .front-lights { background: var(--dock); backdrop-filter: blur(24px); }
+.smart-page header .smart-tool, .smart-page header .front-lights button { min-width: 2.75rem; height: 2.75rem; }
+
+.smart-page :is(button, .smart-tool, .room-view-link) { border-color: rgb(var(--hair) / 0.25); }
+.smart-page header .smart-tool[aria-pressed='true'], .smart-page button[aria-pressed='true'] { border-color: rgb(var(--brand-rgb) / 0.55); background: rgb(var(--brand-rgb) / 0.22); color: var(--color-brand-soft); }
+
+.smart-page[data-immersive='true'] .smart-model .smart-pin:not(#_) { min-height: 2.5rem; padding: 0.35rem 0.8rem; border-radius: 999px; background: var(--dock); font-size: max(0.85rem, var(--smallest-text)); text-shadow: none; }
+.smart-page .smart-model .smart-pin[aria-pressed='true']:not(#_) { background: linear-gradient(rgb(var(--brand-rgb) / 0.22) 0 0), var(--solid-panel); }
+.smart-page .room-view-link { background: rgb(var(--wash) / 0.08); }
+/* Read from across the room. */
+@media (min-width: 100rem) and (min-height: 50rem) {
+  .smart-page aside { width: 21rem; }
+  .smart-page :is(aside, .front-lights) button, .smart-page .smart-stage :is(.smart-pin, .floor-caption), .room-climate { font-size: 1rem; }
+  .smart-page .room-heading { font-size: 1.5rem; }
+}
+.smart-page[data-immersive='true'] { text-shadow: 0 1px 0.5rem rgb(5 8 15 / 0.7); }
+.smart-page[data-immersive='true'] aside { max-height: 100%; align-self: start; margin-left: auto; text-shadow: none; }
+.smart-page[data-immersive='true'] .smart-devices { flex: 0 1 auto; }
+.smart-page[data-immersive='true'] .smart-layout { pointer-events: none; }
+.smart-page[data-immersive='true'] .smart-layout > * { pointer-events: auto; }
+.smart-page[data-immersive='true'] .smart-stage { position: fixed; z-index: 1; inset: 0; display: flex; overflow: hidden; scrollbar-width: none; }
+.smart-page[data-immersive='true'] .smart-stage[data-pan] { overflow-x: auto; }
+.smart-page[data-immersive='true'] .smart-model {
+  --scene-width: max(100vw, calc(100dvh * var(--ratio)));
+  /* A picture taller than the screen is cut evenly above and below. */
+  --cut: calc((var(--scene-width) / var(--ratio) - 100dvh) / 2);
+  --above: calc(var(--cut) + 6.5rem);
+  --below: calc(var(--cut) + 12.5rem);
+  position: relative;
+  top: auto;
+  left: auto;
+  width: var(--scene-width);
+  flex: none;
+  align-self: center;
+  margin-inline: auto;
+  transform: none;
+  isolation: isolate;
+}
+.smart-page[data-immersive='true'] .smart-model > img, .smart-page[data-immersive='true'] .house-hit { border-radius: 0; }
+.smart-page[data-immersive='true'] .smart-model > img { z-index: -2; animation: room-in 600ms ease-out; }
+.smart-page[data-front='true'] .smart-model > img { animation: house-in 900ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+.smart-page[data-sky='some'] { --sky: -8%; }
+.smart-page[data-sky='little'] { --sky: -15%; }
+/* Keeps the words readable over a bright room. */
+.smart-page[data-immersive='true'] .smart-model::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(rgb(5 8 15 / 0.7), transparent 22%), linear-gradient(transparent 68%, rgb(5 8 15 / 0.85));
+  content: '';
+  pointer-events: none;
+}
+@keyframes room-in { from { opacity: 0; transform: scale(1.06); } }
+/* Home shows the same picture moved up. Here it comes down into full view. */
+@keyframes house-in { from { transform: translateY(var(--sky, 0%)); } }
+@media (prefers-reduced-motion: reduce) { .smart-page[data-immersive='true'] .smart-model > img { animation: none; } }
+
+.smart-page .house-strip { display: flex; width: auto; order: 0; justify-content: flex-start; flex: none; gap: 0.6rem; margin-inline: calc(-1 * var(--page-gutter)); padding: 0.3rem var(--page-gutter); overflow-x: auto; scrollbar-width: none; }
+.house-strip::before, .house-strip::after { margin: auto; content: ''; }
+.smart-page .house-strip button { position: relative; width: clamp(6.5rem, 9vw, 10rem); height: clamp(4.25rem, 9dvh, 6rem); flex: none; overflow: hidden; padding: 0; border: 2px solid rgb(var(--hair) / 0.35); border-radius: 1.1rem; background: var(--dock); }
+.smart-page .house-strip button[aria-current] { border-color: var(--color-brand); }
+.house-strip img { width: 100%; height: 100%; object-fit: cover; }
+.house-strip svg { width: 1.9rem; margin: 0 auto 1rem; color: var(--color-brand-soft); }
+.house-strip button > span { position: absolute; right: 0; bottom: 0; left: 0; overflow: hidden; padding: 1.1rem 0.6rem 0.3rem; background: linear-gradient(transparent, rgb(5 8 15 / 0.9)); font-size: max(0.85rem, var(--smallest-text)); font-weight: 600; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.house-strip i { display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: 0.35rem; border-radius: 50%; background: var(--color-brand); box-shadow: 0 0 0.6rem var(--color-brand); }
+
+@media (max-width: 1000px) {
+  .smart-page aside { display: none; }
+  .smart-page .smart-scrim { position: fixed; z-index: 3; inset: 0; display: block; border: 0; border-radius: 0; background: rgb(5 8 15 / 0.6); }
+  .smart-page aside[data-open='true'], .smart-page[data-immersive='true'] aside[data-open='true'] { position: fixed; z-index: 4; inset: auto 0 0; display: flex; width: 100%; max-height: 75dvh; padding: 1rem var(--page-gutter) calc(1rem + env(safe-area-inset-bottom)); border-radius: 1.75rem 1.75rem 0 0; background: var(--solid-panel); }
+}
+/* The sheet of a room covers the menu too. */
+@media (max-width: 1000px) {
+  .app-canvas:has(.smart-page aside[data-open='true']) #page { z-index: 60; position: relative; }
+}
+@media (max-width: 760px) {
+  .smart-page header .smart-tool { min-width: 2.75rem; }
+  .smart-page[data-immersive='true'] .smart-model { --above: calc(var(--cut) + 10rem); --below: calc(var(--cut) + 11rem); }
+}

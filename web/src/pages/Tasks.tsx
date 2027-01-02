@@ -24,7 +24,8 @@ export function Tasks() {
   const timezone = useTimezone();
   const today = useToday();
   const [params] = useSearchParams();
-  const [selectedDay, setSelectedDay] = useState(today);
+  // Nothing picked means today, also after midnight and once the family's timezone is known.
+  const [picked, setPicked] = useState<string | null>(null);
   const [hideDone, setHideDone] = useState(false);
   const [editing, setEditing] = useState<VikunjaTaskSimple | null>(null);
   const [adding, setAdding] = useState(false);
@@ -33,7 +34,7 @@ export function Tasks() {
   const { data: members, error: familyError, refetch: reloadFamily } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'));
   const { data: activity = [] } = useActivity('task');
   const canManage = hasPermission('tasks.manage');
-  const day = selectedDay < today ? today : selectedDay;
+  const day = picked && picked > today ? picked : today;
   const adults = (members ?? [])
     .filter((member) => member.role === 'admin' || member.role === 'parent')
     .sort(comparePeople(params.get('memberId') ?? user?.memberId));
@@ -48,7 +49,7 @@ export function Tasks() {
           {canManage && withList.length > 0 && <button type="button" className="hz-button hz-button--primary" onClick={() => setAdding(true)}>+ Add task</button>}
         </>
       )} />
-      <DayPicker day={day} today={today} earliest={today} hideDone={hideDone} onDay={setSelectedDay} onHideDone={setHideDone} />
+      <DayPicker day={day} today={today} earliest={today} hideDone={hideDone} onDay={setPicked} onHideDone={setHideDone} />
 
       {familyError && <LoadError what="your family" shown={members !== undefined} onRetry={reloadFamily} />}
       {!members && !familyError && <LoadingRows label="Loading tasks" />}

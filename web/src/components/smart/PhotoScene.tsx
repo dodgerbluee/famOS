@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { sceneImage } from './daylight';
+import { withinView } from './markers';
 import { isOn, type Entity, type Photo } from './model';
 import type { laundryReadings } from './readings';
 
@@ -70,7 +71,7 @@ export function PhotoScene({
           {f.appliance && !f.entity ? (
             <div
               className="smart-pin appliance-pin"
-              style={{ left: f.x + '%', top: f.y + '%' }}
+              style={{ left: f.x + '%', top: withinView(f.y) }}
             >
               {f.name} · {f.appliance.value}
             </div>
@@ -78,7 +79,7 @@ export function PhotoScene({
             <button
               className="smart-pin"
               aria-pressed={isOn(f.entity)}
-              style={{ left: f.x + '%', top: f.y + '%' }}
+              style={{ left: f.x + '%', top: withinView(f.y) }}
               disabled={f.entity ? !canUse(f.entity) : !admin}
               onClick={() => (f.entity ? onToggle(f.entity) : onSetUp())}
             >

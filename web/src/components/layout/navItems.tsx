@@ -9,6 +9,8 @@ export interface NavItem {
   service?: string;
   /** The other side of the same page. The menu opens it for whoever may not see the first. */
   other?: { to: string; permission: string };
+  /** Opened from Home, so it is only in the menu of someone without Home. */
+  onHome?: boolean;
   /** Left out of a kid's menu: it is about running the house's computers. */
   grownUps?: boolean;
 }
@@ -52,7 +54,7 @@ export const navItems: NavItem[] = [
     )),
   },
   {
-    to: '/smart', label: 'Smart', permission: 'smart.view', service: 'smart',
+    to: '/smart', label: 'House', permission: 'smart.view', service: 'smart', onHome: true,
     icon: (active) => strokeIcon(active, (
       <path d="M3 11 12 3l9 8v10H3zM8 13q4-4 8 0m-6 2.5q2-2 4 0M12 18h.01" />
     )),
