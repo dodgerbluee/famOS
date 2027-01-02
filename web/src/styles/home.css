@@ -86,7 +86,7 @@
 .horizon-person b, .horizon-person small { display: block; overflow: hidden; font-size: max(0.95rem, var(--smallest-text)); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .horizon-person small { color: var(--color-ink-muted); font-size: max(0.85rem, var(--smallest-text)); font-weight: 500; }
 .horizon-person strong { color: var(--color-ink-muted); font-weight: 500; font-variant-numeric: tabular-nums; }
-.horizon-person--ring { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 0.1rem; text-align: center; }
+.horizon-person--ring { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 0.1rem; padding-inline: 0; text-align: center; }
 .horizon-person--ring > :is(b, small) { max-width: 100%; }
 .horizon-person--ring .chore-ring { width: 4.6rem; margin-bottom: 0.25rem; }
 .horizon-person small[data-complete='true'] { color: var(--color-brand-soft); }
@@ -147,6 +147,7 @@
   .fixed-horizon-day-band .horizon-event-stream { max-height: 22rem; }
 }
 @media (min-width: 48rem) and (max-width: 74.999rem) {
+  .horizon-people--rings { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
   .home-panel--two { flex-direction: row; gap: 2rem; }
   .home-panel--two > div { min-width: 0; flex: 1; }
 }
