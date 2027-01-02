@@ -45,8 +45,8 @@ export function SeerrWidget() {
                   </li>
                 ))}
               </ul>
-            ) : <p>{data.pending ? 'Request details are unavailable.' : 'Nothing is waiting for approval.'}</p>}
-            <p className="lab-media-total">{data.approved} approved so far</p>
+            ) : data.pending > 0 && <p>Request details are unavailable.</p>}
+            <p className="lab-media-total">{data.pending ? '' : 'Nothing waiting, '}{data.approved} approved so far</p>
           </>
         )}
     </section>

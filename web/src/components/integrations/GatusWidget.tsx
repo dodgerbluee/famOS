@@ -27,6 +27,13 @@ function byGroup(services: Service[]) {
 /** The title and the edges of a card take as much room as this many services under each other. */
 const CARD_ROWS = 2.7;
 
+/** Services stand two beside each other, and a long name takes a second line. */
+function rowsOf(services: Service[]) {
+  let rows = 0;
+  for (let at = 0; at < services.length; at += 2) rows += services.slice(at, at + 2).some(({ name }) => name.length > 14) ? 1.8 : 1;
+  return rows;
+}
+
 /** Puts the longest cards first, each in the column that is shortest so far, so the page stays low. */
 function balance<T extends { rows: number }>(cards: T[], count: number, taken: number) {
   const columns = Array.from({ length: count }, (_, place) => ({ rows: place ? 0 : taken, cards: [] as T[] }));
@@ -65,7 +72,7 @@ export function GatusWidget({ first, firstRows }: { first: ReactNode; firstRows:
   const troubled = data.services.filter((service) => service.status !== 'healthy')
     .sort((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name));
   const groups = byGroup(data.services);
-  const cards = groups.map(([group, services]) => ({ group, services, rows: Math.ceil(services.length / 2) }));
+  const cards = groups.map(([group, services]) => ({ group, services, rows: rowsOf(services) }));
 
   return (
     <section className="lab-services" aria-labelledby="lab-services">

@@ -13,7 +13,7 @@ export function Homelab() {
   return (
     <div className="lab-page px-[var(--page-gutter)] py-3">
       <h1 className="text-2xl font-bold">Homelab</h1>
-      <GatusWidget first={<SeerrWidget />} firstRows={4 + 3 * (media?.pendingItems?.length ?? 0)} />
+      <GatusWidget first={<SeerrWidget />} firstRows={3 + 3 * (media?.pendingItems?.length ?? 0)} />
     </div>
   );
 }

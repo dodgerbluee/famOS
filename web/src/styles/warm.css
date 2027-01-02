@@ -194,22 +194,22 @@ html[data-theme='light'] .weather-page { --cold: #4a68b0; --warm: #c2600f; }
 .lab-troubled em { flex: none; color: var(--dot); font-weight: 600; }
 
 .lab-groups { display: flex; align-items: start; gap: var(--card-gap); }
-.lab-groups > div { display: grid; min-width: 0; flex: 1; gap: var(--card-gap); }
-.lab-card { min-width: 0; padding: 0.7rem 1rem 0.75rem; border: 1px solid var(--color-border-subtle); border-radius: 1.3rem; background: var(--glass); }
+.lab-groups > div { display: grid; min-width: 0; flex: 1; gap: 0.6rem; }
+.lab-card { min-width: 0; padding: 0.55rem 1rem 0.6rem; border: 1px solid var(--color-border-subtle); border-radius: 1.3rem; background: var(--glass); }
 .lab-card :is(h2, h3) { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.3rem; overflow-wrap: anywhere; }
 .lab-card summary { list-style: none; }
 .lab-card summary::-webkit-details-marker { display: none; }
 .lab-card h3 { font-size: 1.1rem; font-weight: 600; }
 .lab-card :is(h2, h3) small { flex: none; }
-.lab-groups details ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.9rem), 1fr)); gap: 0 0.75rem; }
-.lab-groups details li { position: relative; min-width: 0; padding: 0.15rem 0 0.15rem 0.95rem; font-size: max(0.875rem, var(--smallest-text)); line-height: 1.3; overflow-wrap: anywhere; }
-.lab-groups i { position: absolute; top: 0.6em; left: 0; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--dot); }
+.lab-groups details ul { display: grid; grid-template-columns: repeat(2, minmax(auto, 1fr)); gap: 0 0.5rem; }
+.lab-groups details li { position: relative; min-width: 0; padding: 0.05rem 0 0.05rem 0.8rem; font-size: max(0.85rem, var(--smallest-text)); line-height: 1.3; overflow-wrap: anywhere; }
+.lab-groups i { position: absolute; top: 0.5em; left: 0; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--dot); }
 .lab-groups details li:not([data-status='healthy']) { color: var(--dot); font-weight: 600; }
 
 .lab-media li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding-block: 0.45rem; border-top: 1px solid var(--color-border-subtle); }
 .lab-media li > span { min-width: 0; overflow-wrap: anywhere; }
 .lab-media li b { display: block; font-weight: 600; }
-.lab-media-total { margin-top: 0.6rem; color: var(--color-ink-muted); font-size: max(0.875rem, var(--smallest-text)); }
+.lab-media-total { color: var(--color-ink-muted); font-size: max(0.875rem, var(--smallest-text)); }
 @media (min-width: 48rem) {
   /* The title and how it goes share a line. */
   .lab-page h1 { grid-area: 1 / 1; }
