@@ -42,6 +42,10 @@ func (h *CamerasHandler) OpenFrigate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *CamerasHandler) ListCameras(w http.ResponseWriter, r *http.Request) {
+	if h.client.BaseURL() == "" {
+		writeJSON(w, http.StatusOK, []frigate.Camera{})
+		return
+	}
 	cameras, err := h.client.ListCameras(r.Context())
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "failed to reach Frigate: "+err.Error())
@@ -84,6 +88,10 @@ func writeCameraError(w http.ResponseWriter, err error) {
 }
 
 func (h *CamerasHandler) ListEvents(w http.ResponseWriter, r *http.Request) {
+	if h.client.BaseURL() == "" {
+		writeJSON(w, http.StatusOK, []frigate.Event{})
+		return
+	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 {
 		limit = 20
