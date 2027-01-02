@@ -49,3 +49,36 @@ func TestStatusCache(t *testing.T) {
 		t.Fatalf("while asking again: %q, %v", val, err)
 	}
 }
+
+func TestAForgottenAnswerIsAskedForAgain(t *testing.T) {
+	var cache StatusCache[string]
+	says := func(answer string) func(context.Context) (string, error) {
+		return func(context.Context) (string, error) { return answer, nil }
+	}
+	cache.Get(context.Background(), "a", says("before"))
+	cache.Forget()
+	if val, err := cache.Get(context.Background(), "a", says("after")); err != nil || val != "after" {
+		t.Fatalf("after a change: %q, %v", val, err)
+	}
+
+	// An answer that was on its way during the change is not shown.
+	cache.Forget()
+	started, answer, got := make(chan struct{}), make(chan struct{}), make(chan error)
+	go func() {
+		_, err := cache.Get(context.Background(), "a", func(context.Context) (string, error) {
+			close(started)
+			<-answer
+			return "old", nil
+		})
+		got <- err
+	}()
+	<-started
+	cache.Forget()
+	close(answer)
+	if err := <-got; !errors.Is(err, ErrStillLoading) {
+		t.Fatalf("an old answer: %v", err)
+	}
+	if val, _ := cache.Get(context.Background(), "a", says("new")); val != "new" {
+		t.Fatalf("got %q", val)
+	}
+}
