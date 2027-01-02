@@ -1,6 +1,5 @@
 import { EventScroller } from './EventScroller';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import {
   api,
@@ -17,7 +16,6 @@ import { CountdownEventImage } from '../countdowns/CountdownEventImage';
 import { compareCountdownDates, formatCountdownDate } from '../../lib/countdowns';
 import { HorizonIcon, HorizonWeatherIcon } from './HorizonIcon';
 import { useAuth } from '../../contexts/AuthContext';
-import { useShell } from '../../contexts/ShellContext';
 import { eventsOn, eventTimeOn } from '../../lib/calendar';
 import { tasksOn } from '../../lib/dayTasks';
 import { taskDateKey } from '../../lib/taskDates';
@@ -122,7 +120,6 @@ export function HorizonWeek({ startDate, todayKey, events, missing, onOpen, onPi
 export function HorizonWeather({ weather, needsLocation, canSetUp }: { weather: WeatherData | null | undefined; needsLocation: boolean; canSetUp: boolean }) {
   const timezone = useTimezone();
   const now = useNow(60_000);
-  const { weatherSlot } = useShell();
   const { age, hours } = asOf(weather, now);
   if (!weather && needsLocation) {
     return <div className="horizon-empty-state"><div><b>Weather is not set up</b><p>{canSetUp ? <Link to="/integrations/weather" className="underline">Add your location in Settings › Integrations</Link> : 'A grown-up can add your location in Settings.'}</p></div></div>;
@@ -130,7 +127,7 @@ export function HorizonWeather({ weather, needsLocation, canSetUp }: { weather: 
   if (!weather || age > WEATHER_GONE) return <div className="horizon-empty-state"><div><b>Weather unavailable</b><p>Waiting for the next update.</p></div></div>;
   return (
     <div className="horizon-weather">
-      {weatherSlot && createPortal(<Link to="/weather" className="horizon-weather-now"><HorizonWeatherIcon condition={weather.condition} /><strong>{Math.round(weather.temperature)}°</strong><span className="sr-only">Weather</span></Link>, weatherSlot)}
+      <Link to="/weather" className="horizon-weather-now"><HorizonWeatherIcon condition={weather.condition} /><strong>{Math.round(weather.temperature)}°</strong><span className="sr-only">Weather</span></Link>
       <p className="horizon-weather-details">
         <span className="capitalize">{weather.condition.replaceAll('-', ' ')}</span>
         {age <= WEATHER_OLD && Number.isFinite(weather.feelsLike) && <> · feels {Math.round(weather.feelsLike)}°</>}

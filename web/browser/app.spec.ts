@@ -278,7 +278,7 @@ test('Home shows the house from Smart when Settings has no photo of its own', as
   await expect(page.getByText(/picture from Smart/)).toBeVisible();
 });
 
-test('Home fits without scrolling on a holiday, with the temperature beside the account button', async ({ browser }) => {
+test('Home fits without scrolling on a holiday, with the temperature at the top right', async ({ browser }) => {
   const page = await pageFor(browser, 'alex');
   const now = new Date();
   const hour = (offset: number) => ({ time: new Date(now.getTime() + offset * 3_600_000).toISOString(), temperature: 46, feelsLike: 43, precipitation: 0, precipProb: 0, humidity: 50, windSpeed: 5, condition: 'Clear' });
@@ -296,10 +296,65 @@ test('Home fits without scrolling on a holiday, with the temperature beside the 
     await page.goto('/');
     await expect(page.getByRole('region', { name: 'Happening today' })).toBeVisible();
     const temperature = (await page.getByRole('link', { name: '46° Weather' }).boundingBox())!;
-    const account = (await page.locator('.horizon-account').boundingBox())!;
-    expect(temperature.x + temperature.width).toBeLessThanOrEqual(account.x);
+    expect(temperature.y).toBeLessThan(60);
+    expect(width - temperature.x - temperature.width).toBeLessThanOrEqual(45);
+    const account = (await page.getByRole('button', { name: /^Account menu/ }).boundingBox())!;
+    const homelab = (await page.getByRole('navigation', { name: 'Primary' }).getByRole('link').last().boundingBox())!;
+    expect(account.x).toBeGreaterThanOrEqual(homelab.x + homelab.width);
     expect(await page.locator('.fixed-horizon-home').evaluate((home) => home.scrollHeight - home.clientHeight), `${width}x${height}`).toBeLessThanOrEqual(1);
   }
+});
+
+test('the account menu opens upward from the menu, and the keyboard can close it', async ({ browser }) => {
+  const page = await pageFor(browser, 'alex');
+  for (const [width, height] of [[1366, 768], [820, 1180], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/chores');
+    const button = page.getByRole('button', { name: /^Account menu/ });
+    await expect(button).toBeInViewport({ ratio: 1 });
+    await button.click();
+    const settings = page.getByRole('link', { name: 'Settings', exact: true });
+    await expect(settings).toBeInViewport({ ratio: 1 });
+    expect((await settings.boundingBox())!.y).toBeLessThan((await button.boundingBox())!.y);
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+    await expect(button).toBeFocused();
+  }
+});
+
+test('house settings go room by room, and save each change at once', async ({ browser }) => {
+  const page = await pageFor(browser, 'alex');
+  const device = (id: string, name: string) => ({ id, name, state: 'on', kind: 'light', unit: '' });
+  let bindings: Record<string, string> = {};
+  let fail = false;
+  await page.route('**/api/smart/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/settings')) return route.fulfill({ json: { mode: 'control', connected: true, url: '', profile: null, bindings } });
+    if (path.endsWith('/areas')) return route.fulfill({ json: [
+      { id: 'kitchen', name: 'Kitchen', entities: [device('light.ceiling', 'Ceiling'), device('light.window', 'Window')] },
+      { id: 'den', name: 'Den', entities: [device('light.den', 'Reading light')] },
+    ] });
+    if (!path.endsWith('/bindings')) return route.fallback();
+    if (fail) return route.fulfill({ status: 500, json: { error: 'The disk is full.' } });
+    bindings = route.request().postDataJSON();
+    return route.fulfill({ json: bindings });
+  });
+  await page.goto('/smart');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'House settings' });
+  const window = dialog.getByRole('switch', { name: 'Show Window' });
+  await window.uncheck();
+  await dialog.getByRole('button', { name: 'Ceiling' }).click();
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Big light');
+  await dialog.getByRole('textbox', { name: 'Name' }).press('Enter');
+  await expect(dialog.getByText('Saved')).toBeVisible();
+  await expect.poll(() => bindings).toEqual({ 'hide:light.window': '1', 'label:light.ceiling': 'Big light' });
+  fail = true;
+  await window.check();
+  await expect(dialog.getByText('The disk is full.')).toBeVisible();
+  await expect(window).not.toBeChecked();
+  await dialog.getByRole('searchbox').fill('reading');
+  await expect(dialog.getByRole('region', { name: 'Found devices' }).getByRole('switch')).toHaveCount(1);
 });
 
 test('nine cameras fit a wall screen, and an event shows what was recorded', async ({ browser }) => {

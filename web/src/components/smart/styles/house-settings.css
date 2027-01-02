@@ -1,0 +1,53 @@
+/* The settings of the house: rooms on the left, the chosen one on the right. */
+.smart-page .smart-dialog.horizon-dialog { background: var(--solid-panel); text-shadow: none; width: min(68rem, calc(100% - 1.5rem)); }
+.house-settings { display: flex; height: min(46rem, 78dvh); flex-direction: column; gap: 0.8rem; font-size: 1rem; }
+.house-settings :is(button, .house-file, a, input:not(:where([type='checkbox'], [type='radio'], [type='file']))) { min-height: 2.75rem; padding: 0.5rem 1rem; border: 1px solid rgb(var(--hair) / 0.25); border-radius: 1rem; background: rgb(var(--wash) / 0.07); color: var(--color-ink); font-size: 1rem; cursor: pointer; }
+.house-settings input[type='search'] { width: 100%; flex: none; border-radius: 999px; cursor: text; }
+.house-settings :is(button, .house-file, a):hover { background: rgb(var(--wash) / 0.13); }
+.house-settings button:disabled { opacity: 0.5; cursor: default; }
+.house-settings :is(small, p, legend) { color: var(--color-ink-muted); font-size: max(0.9rem, var(--smallest-text)); line-height: 1.4; }
+.house-settings .house-row small, .house-more > small { display: block; }
+.house-columns { display: grid; min-height: 0; flex: 1; grid-template-columns: minmax(0, 1fr); }
+.house-columns > * { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+
+.house-settings .house-columns nav { display: block; }
+.house-settings .house-columns nav h3 { margin: 0.9rem 0.9rem 0.3rem; color: var(--color-ink-muted); font-size: max(0.9rem, var(--smallest-text)); font-weight: 600; }
+.house-settings .house-columns nav h3:first-child { margin-top: 0.2rem; }
+.house-settings .house-columns nav button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 0.75rem; border-color: transparent; background: none; font-weight: 600; text-align: left; }
+.house-settings .house-columns nav button:hover { background: rgb(var(--wash) / 0.08); }
+.house-settings .house-columns nav button[aria-current] { background: rgb(var(--brand-rgb) / 0.2); color: var(--color-brand-soft); }
+
+.house-settings .house-pane > header { display: flex; align-items: center; justify-content: flex-start; gap: 0.8rem; margin-bottom: 0.3rem; }
+.house-pane > header h3 { font-size: 1.5rem; font-weight: 300; letter-spacing: -0.02em; }
+.house-pane h4 { display: flex; justify-content: space-between; margin: 1.1rem 0 0.2rem; color: var(--color-ink-muted); font-weight: 600; }
+.house-pane > section:first-child h4 { margin-top: 0; }
+.house-settings > p[role='status'] { min-height: 1.4em; flex: none; }
+.house-settings > p[data-failed='true'] { color: var(--color-danger); }
+
+.house-row { display: flex; min-height: 3.4rem; align-items: center; justify-content: space-between; gap: 1rem; border-top: 1px solid var(--color-border-subtle); }
+.house-row > :first-child { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.house-row > :not(:first-child) { flex: none; }
+.house-row > :is(.assign, input:not([type='checkbox'], [type='radio'])) { width: min(20rem, 52%); }
+.house-row input[type='radio'] { width: 1.4rem; height: 1.4rem; accent-color: var(--action); }
+label.house-row { cursor: pointer; }
+.house-row .assign { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; text-align: left; }
+.house-settings .house-name { display: flex; align-items: center; gap: 0.5rem; padding-inline: 0; border: 0; background: none; text-align: left; }
+.house-settings .house-name:hover strong { color: var(--color-brand-soft); }
+.house-name svg { flex: none; color: var(--color-ink-muted); transition: rotate 120ms; }
+.house-name[aria-expanded='true'] svg { rotate: 90deg; }
+.house-name strong { font-weight: 600; }
+.house-device[data-hidden='true'] .house-name { opacity: 0.55; }
+/* A switch is easy to hit. */
+.house-switch { display: grid; min-width: 2.75rem; min-height: 2.75rem; place-items: center; cursor: pointer; }
+.house-more { margin: 0 0 0.8rem 1.5rem; padding: 0.2rem 1rem 0.8rem; border-radius: 1rem; background: rgb(var(--wash) / 0.05); }
+.house-more > .house-row:first-child { border: 0; }
+.house-settings .house-file { display: grid; position: relative; align-items: center; }
+.house-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.house-file:has(:focus-visible) { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.house-settings a { display: grid; align-items: center; }
+
+@media (min-width: 48rem) {
+  .house-columns { grid-template-columns: 15rem minmax(0, 1fr); gap: 1.5rem; }
+  .house-settings .house-columns nav { padding-right: 0.6rem; border-right: 1px solid var(--color-border-subtle); }
+  .house-pane { padding-right: 0.9rem; }
+}

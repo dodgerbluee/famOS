@@ -31,6 +31,7 @@ import {
 import { isTelemetry, teslaData } from '../components/smart/tesla';
 import '../components/smart/styles/page.css';
 import '../components/smart/styles/dialogs.css';
+import '../components/smart/styles/house-settings.css';
 import '../components/smart/styles/stage.css';
 import '../components/smart/styles/screens.css';
 import '../components/smart/styles/immersive.css';
@@ -494,7 +495,7 @@ export default function Smart() {
                     : 'An admin can set up Home Assistant.'}
                 </p>
                 {admin && !settings.connected && <button onClick={() => navigate('/integrations/home-assistant')}>Connect Home Assistant</button>}
-                {admin && <button onClick={() => setEditing(true)}>Smart settings</button>}
+                {admin && <button onClick={() => setEditing(true)}>House settings</button>}
               </>
             )}
           </div>

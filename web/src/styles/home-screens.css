@@ -8,5 +8,5 @@
 @media (min-width: 78rem) and (max-width: 81.999rem) and (max-height: 820px) {
   .app-canvas[data-home='true'] .horizon-bottom { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .app-canvas[data-home='true'] .horizon-dock-desktop { grid-area: 1 / 2; max-width: 100%; margin-bottom: 0; }
-  .app-canvas[data-home='true'] .horizon-homelab-status { grid-area: 1 / 1; align-self: end; }
+  .app-canvas[data-home='true'] .horizon-corner { grid-area: 1 / 1; }
 }

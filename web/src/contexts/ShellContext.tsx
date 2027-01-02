@@ -3,8 +3,6 @@ import { createContext, useContext, type ReactNode } from 'react';
 export interface ShellContext {
   editing: boolean;
   setEditing: (v: boolean | ((prev: boolean) => boolean)) => void;
-  /** Where Home puts the temperature, beside the account button. */
-  weatherSlot?: HTMLElement | null;
 }
 
 const ShellStateContext = createContext<ShellContext>({

@@ -1,7 +1,7 @@
 /* Inline symbols keep Home readable on kiosks without emoji fonts. */
 :is(.fixed-horizon-home, .horizon-weather-now) .horizon-icon { display: inline-block; width: 1em; height: 1em; vertical-align: -0.12em; flex: none; }
 .fixed-horizon-home .horizon-empty-icon .horizon-icon { width: 1.25rem; height: 1.25rem; }
-.horizon-topbar .horizon-weather-now .horizon-icon { width: 2.1rem; height: 2.1rem; color: var(--color-brand); }
+.horizon-weather-now .horizon-icon { width: 2.4rem; height: 2.4rem; color: var(--color-brand); }
 .horizon-emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Horizon Emoji", sans-serif; font-size: 1.05rem; font-weight: 400; }
 
 .horizon-celebrations { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }

@@ -4,6 +4,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useServiceConnected } from '../../hooks/useServiceConnected';
 import { useAuth } from '../../contexts/AuthContext';
 import { Dialog } from '../ui/Dialog';
+import { AccountMenu } from './AccountMenu';
 import { navItems } from './navItems';
 
 function DockLink({ item, onClick }: { item: typeof navItems[number]; onClick?: () => void }) {
@@ -69,6 +70,7 @@ export function NavBar() {
       <nav ref={dock} aria-label="Primary" className="horizon-dock horizon-dock-desktop">
         <div className="horizon-dock-links">
           {visible.map(item => <DockLink key={item.label} item={item} />)}
+          <AccountMenu />
         </div>
       </nav>
       <nav aria-label="Primary" className="horizon-dock horizon-dock-mobile">
@@ -91,6 +93,7 @@ export function NavBar() {
             <span>Pages</span>
           </button>
         )}
+        <AccountMenu />
       </nav>
       {pagesOpen && (
         <Dialog title="Pages" onClose={() => setPagesOpen(false)} className="horizon-mobile-pages">

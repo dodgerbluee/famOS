@@ -184,5 +184,4 @@
   .hz-skip { position: fixed; top: 0.5rem; left: 0.5rem; z-index: 60; padding: 0.7rem 1rem; border-radius: 0.6rem; background: var(--color-brand-strong); color: white; font-weight: 700; }
   .hz-skip:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; padding: 0; overflow: hidden; }
   #page:focus { outline: none; }
-  .hz-offline { padding: 0.3rem 0.7rem; border-radius: 999px; background: color-mix(in srgb, var(--color-warning) 18%, transparent); color: var(--color-warning); font-size: max(0.8rem, var(--smallest-text)); font-weight: 650; }
 }

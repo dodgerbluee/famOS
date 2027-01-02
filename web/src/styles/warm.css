@@ -5,8 +5,7 @@
   isolation: isolate;
   color: var(--color-ink);
 
-  .horizon-topbar { border-color: transparent; }
-  .horizon-dock-link[aria-current='page'] { border-color: transparent; background: rgb(var(--brand-rgb) / 0.2); color: var(--color-brand-soft); }
+  .horizon-dock-link:is([aria-current='page'], [data-current='true']) { border-color: transparent; background: rgb(var(--brand-rgb) / 0.2); color: var(--color-brand-soft); }
   .horizon-dock-link[aria-current='page']::after { content: none; }
 }
 
@@ -24,7 +23,7 @@
   content: '';
 }
 .dark-scene :is(.fixed-horizon-top, .fixed-horizon-day-band) { text-shadow: 0 1px 0.5rem rgb(5 8 15 / 0.9); }
-.house-backdrop[data-soft='true'] img { filter: blur(28px) brightness(0.4); mask-image: none; transform: scale(1.12); }
+.house-backdrop[data-soft='true'] img { filter: blur(28px) brightness(0.4); mask-image: linear-gradient(#000 20%, transparent 78%); transform: scale(1.12); }
 html[data-theme='light'] .house-backdrop[data-soft='true'], .app-canvas:has(.christmas-home) .house-backdrop { display: none; }
 @media not all and (min-width: 64rem) and (orientation: landscape) {
   .house-backdrop:not([data-soft='true']) img { height: 62%; }
