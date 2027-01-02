@@ -113,7 +113,7 @@ export function Chores() {
       )} />
       <DayPicker day={dayKey} today={today} hideDone={hideDone} onDay={showDay} onHideDone={setHideDone} />
 
-      {correcting && chores && chores.length > 0 && <p className="text-sm text-ink-muted">This day is over. Ticking a chore corrects the history, the streak and the reward.</p>}
+      {correcting && chores && chores.length > 0 && <p className="text-sm text-ink-muted">This day is over. What you check off here counts for this day, with its streak and reward.</p>}
 
       {error && <LoadError what="chores" shown={chores !== undefined} onRetry={refetch} />}
       {loading && <LoadingRows label="Loading chores" />}

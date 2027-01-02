@@ -57,7 +57,7 @@ func TestAWeeklyChoreWaitsUntilItIsDone(t *testing.T) {
 	tap("uncomplete", `{}`)
 	check("taken back", "false 0 "+was)
 	tap("complete", `{"date":"`+was+`"}`)
-	check("done from its own day", "true 50 "+next)
+	check("done from its own day", "gone 50 "+next) // It counts there, not today.
 	tap("uncomplete", `{"date":"`+was+`"}`)
 	check("taken back from its own day", "false 0 "+was)
 }

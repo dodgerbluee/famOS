@@ -122,7 +122,10 @@ func ListRecurringCompletions(database *db.DB, memberID string, projectID int64)
 	return completions, rows.Err()
 }
 
-func SaveRecurringCompletion(database *db.DB, memberID string, before, after VikunjaTask, dateKey string, now time.Time, kid bool) error {
+// SaveRecurringCompletion keeps the day a repeating item counts for, and when it
+// comes back. dueKey is the day it was due: a weekly chore that is done late
+// still comes back on its own day of the week.
+func SaveRecurringCompletion(database *db.DB, memberID string, before, after VikunjaTask, dateKey, dueKey string, now time.Time, kid bool) error {
 	nextDate := after.StartDate
 	if kid || nextDate == "" {
 		nextDate = after.DueDate
@@ -132,7 +135,7 @@ func SaveRecurringCompletion(database *db.DB, memberID string, before, after Vik
 		next = advanceRecurringDate(now, before)
 	}
 	if interval := fixedCalendarInterval(NormalizeChoreRepeat(before)); kid && interval > 0 {
-		if occurrence, err := time.ParseInLocation(time.DateOnly, dateKey, now.Location()); err == nil {
+		if occurrence, err := time.ParseInLocation(time.DateOnly, dueKey, now.Location()); err == nil {
 			next = occurrence.AddDate(0, 0, interval)
 		}
 	}
@@ -202,10 +205,8 @@ func weeklyChore(task VikunjaTask) bool {
 	return task.Recurring && fixedCalendarInterval(NormalizeChoreRepeat(task)) == 7
 }
 
-// ChoreDayKey returns the occurrence that can be checked now. A fresh
-// occurrence takes precedence over yesterday's grace window. A weekly chore
-// stays open from its day until it is done or its next day comes, and always
-// counts for its own day, so doing it late does not move it.
+// ChoreDayKey returns the day for which a chore is open now. That is today, but
+// a weekly chore stays open from its day until it is done or its next day comes.
 func ChoreDayKey(task VikunjaTask, now time.Time) string {
 	if weeklyChore(task) {
 		for ago := range 7 {
@@ -217,10 +218,6 @@ func ChoreDayKey(task VikunjaTask, now time.Time) string {
 	}
 	if taskDueOn(task, now) {
 		return now.Format(time.DateOnly)
-	}
-	yesterday := now.AddDate(0, 0, -1)
-	if now.Hour() < 3 && taskDueOn(task, yesterday) {
-		return yesterday.Format(time.DateOnly)
 	}
 	if task.Recurring && !task.Done && task.RepeatMode == vikunjaRepeatFromCompletion {
 		anchor := task.DueDate

@@ -36,7 +36,10 @@ type NotNow string
 
 func (e NotNow) Error() string { return string(e) }
 
-const outsideWindow = NotNow("This chore is outside its completion window.")
+const (
+	outsideWindow = NotNow("This chore is not planned for today.")
+	dayIsOver     = NotNow("That day is over. An adult can change it by opening that day.")
+)
 
 // CheckOff is who taps which item.
 type CheckOff struct {
@@ -54,12 +57,6 @@ type CheckOffResult struct {
 	Payout      *ChorePayout
 	// PayoutFailed means the chore is done but its reward could not be paid yet.
 	PayoutFailed bool
-}
-
-// ChoreDeadline gives a kid until three in the morning after the due day.
-func ChoreDeadline(due time.Time, loc *time.Location) time.Time {
-	local := due.In(loc)
-	return time.Date(local.Year(), local.Month(), local.Day()+1, 3, 0, 0, 0, loc)
 }
 
 // checkedItem is a task along with whose it is and its last repeat, if any.
@@ -106,7 +103,8 @@ func (s *CheckOffService) load(ctx context.Context, tap CheckOff) (checkedItem, 
 	return item, nil
 }
 
-// Complete ticks an item. Ticking one that is done already changes nothing.
+// Complete ticks an item. Ticking one that is done already changes nothing. A
+// chore counts for today, also a weekly one that was due earlier.
 func (s *CheckOffService) Complete(ctx context.Context, tap CheckOff, now time.Time) (CheckOffResult, error) {
 	unlock := s.chores.LockTaskChanges()
 	defer unlock()
@@ -114,19 +112,25 @@ func (s *CheckOffService) Complete(ctx context.Context, tap CheckOff, now time.T
 	if err != nil {
 		return CheckOffResult{}, err
 	}
-	return s.complete(ctx, tap, item, now)
+	return s.complete(ctx, tap, item, "", now)
 }
 
-func (s *CheckOffService) complete(ctx context.Context, tap CheckOff, item checkedItem, now time.Time) (CheckOffResult, error) {
+// complete counts a chore for the given day, which is today when it is empty.
+func (s *CheckOffService) complete(ctx context.Context, tap CheckOff, item checkedItem, day string, now time.Time) (CheckOffResult, error) {
 	task := *item.task
 	now = now.In(s.loc)
 	today := now.Format(time.DateOnly)
 	if task.Done || item.completion != nil && item.completion.StillCurrent(task, today) {
 		return CheckOffResult{IsChore: item.chore}, nil
 	}
-	day, err := s.completionDay(item, now)
+	due, err := s.dueDay(item, now)
 	if err != nil {
 		return CheckOffResult{}, err
+	}
+	if !item.chore {
+		day = due
+	} else if day == "" {
+		day = today
 	}
 	if item.chore {
 		normalized := NormalizeChoreRepeat(task)
@@ -143,7 +147,7 @@ func (s *CheckOffService) complete(ctx context.Context, tap CheckOff, item check
 	if err != nil {
 		return CheckOffResult{}, fmt.Errorf("complete task: %w", err)
 	}
-	if err := s.remember(ctx, item, task, updated, day, now); err != nil {
+	if err := s.remember(ctx, item, task, updated, day, due, now); err != nil {
 		_, _ = s.tasks.SetTaskDone(context.WithoutCancel(ctx), task, false, task.Schedule())
 		return CheckOffResult{}, fmt.Errorf("save completion: %w", err)
 	}
@@ -163,8 +167,8 @@ func (s *CheckOffService) complete(ctx context.Context, tap CheckOff, item check
 	return result, nil
 }
 
-// completionDay is the day this counts for, or why it cannot be ticked now.
-func (s *CheckOffService) completionDay(item checkedItem, now time.Time) (string, error) {
+// dueDay is the day this was planned for, or why it cannot be ticked now.
+func (s *CheckOffService) dueDay(item checkedItem, now time.Time) (string, error) {
 	task := *item.task
 	if item.chore && task.Recurring {
 		schedule := task
@@ -186,8 +190,8 @@ func (s *CheckOffService) completionDay(item checkedItem, now time.Time) (string
 		if day > today {
 			return "", NotNow("This chore is scheduled for a future day.")
 		}
-		if now.After(ChoreDeadline(due, s.loc)) {
-			return "", NotNow("This chore is closed. Chores can only be completed up to 3 hours after their due day.")
+		if day < today {
+			return "", dayIsOver
 		}
 	}
 	return day, nil
@@ -195,9 +199,9 @@ func (s *CheckOffService) completionDay(item checkedItem, now time.Time) (string
 
 // remember keeps what the task list forgets: a repeating task moves on to its
 // next date, and a chore's row shows whether that day was done.
-func (s *CheckOffService) remember(ctx context.Context, item checkedItem, task, updated VikunjaTask, day string, now time.Time) error {
+func (s *CheckOffService) remember(ctx context.Context, item checkedItem, task, updated VikunjaTask, day, due string, now time.Time) error {
 	if task.Recurring {
-		return SaveRecurringCompletion(s.db, item.owner, task, updated, day, now, item.chore)
+		return SaveRecurringCompletion(s.db, item.owner, task, updated, day, due, now, item.chore)
 	}
 	if !item.chore {
 		return nil
@@ -208,7 +212,7 @@ func (s *CheckOffService) remember(ctx context.Context, item checkedItem, task, 
 	return err
 }
 
-// Uncomplete unticks an item and takes back its reward.
+// Uncomplete unticks an item and takes back its reward. A chore only on its day.
 func (s *CheckOffService) Uncomplete(ctx context.Context, tap CheckOff, now time.Time) (CheckOffResult, error) {
 	unlock := s.chores.LockTaskChanges()
 	defer unlock()
@@ -216,16 +220,18 @@ func (s *CheckOffService) Uncomplete(ctx context.Context, tap CheckOff, now time
 	if err != nil {
 		return CheckOffResult{}, err
 	}
-	return s.uncomplete(ctx, tap, item, now)
+	return s.uncomplete(ctx, tap, item, false, now)
 }
 
-func (s *CheckOffService) uncomplete(ctx context.Context, tap CheckOff, item checkedItem, now time.Time) (CheckOffResult, error) {
+func (s *CheckOffService) uncomplete(ctx context.Context, tap CheckOff, item checkedItem, pastToo bool, now time.Time) (CheckOffResult, error) {
 	task := *item.task
 	now = now.In(s.loc)
 	today := now.Format(time.DateOnly)
 	schedule, day := task.Schedule(), today
 	if due, err := time.Parse(time.RFC3339, schedule.Due); err == nil {
 		day = due.In(s.loc).Format(time.DateOnly)
+	} else if doneAt, err := time.Parse(time.RFC3339, task.DoneAt); err == nil && item.chore && task.Done && doneAt.Year() > 1 {
+		day = doneAt.In(s.loc).Format(time.DateOnly)
 	}
 	undoRepeat := item.completion != nil && item.completion.StillCurrent(task, today)
 	if undoRepeat {
@@ -237,14 +243,11 @@ func (s *CheckOffService) uncomplete(ctx context.Context, tap CheckOff, item che
 	}
 	reward := ChoreCompletionRef{MemberID: item.owner, TaskID: task.ID, DateKey: day, Recurring: task.Recurring}
 	if item.chore {
-		if at, err := time.ParseInLocation(time.DateOnly, day, s.loc); err == nil {
-			last := at
-			if weeklyChore(task) {
-				last = at.AddDate(0, 0, 6)
-			}
-			if day > today || now.After(ChoreDeadline(last, s.loc)) {
-				return result, outsideWindow
-			}
+		if day > today {
+			return result, outsideWindow
+		}
+		if day < today && !pastToo {
+			return result, dayIsOver
 		}
 		spent, err := s.cash.ChorePayoutSpent(ctx, reward)
 		if err != nil {
