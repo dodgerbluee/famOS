@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/dodgerbluee/famOS/server/internal/frigate"
 	"github.com/dodgerbluee/famOS/server/internal/logs"
@@ -77,6 +78,30 @@ func (h *CamerasHandler) GetEventThumbnail(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Write(data)
+}
+
+// GetEventSnapshot is the picture that the camera kept of an event.
+func (h *CamerasHandler) GetEventSnapshot(w http.ResponseWriter, r *http.Request) {
+	data, contentType, err := h.client.GetEventSnapshot(r.Context(), chi.URLParam(r, "eventId"))
+	if err != nil {
+		writeCameraError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Write(data)
+}
+
+// GetEventClip plays what the camera recorded, from any point in it.
+func (h *CamerasHandler) GetEventClip(w http.ResponseWriter, r *http.Request) {
+	clip, err := h.client.GetEventClip(r.Context(), chi.URLParam(r, "eventId"))
+	if err != nil {
+		writeCameraError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("Cache-Control", "private, no-store")
+	http.ServeContent(w, r, "", time.Time{}, clip.Reader())
 }
 
 func writeCameraError(w http.ResponseWriter, err error) {

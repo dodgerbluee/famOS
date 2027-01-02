@@ -19,6 +19,7 @@ import {
   musicActionBody,
   musicAlbumListingKey,
   musicCountLabel,
+  musicPlaylistListingKey,
   musicControlsDisabled,
   musicErrorPanel,
   musicGridFit,
@@ -43,11 +44,12 @@ import {
   type MusicSectionId,
   type MusicSort,
 } from '../api/music';
-import { readStoredLibrary, readStoredPlayer, writeStoredPlayer, writeStoredLibrary, readStoredMusicConnection, writeStoredMusicConnection, clearStoredAlbumListings } from '../api/musicStorage';
+import { readStoredLibrary, readStoredPlayer, writeStoredPlayer, writeStoredLibrary, readStoredMusicConnection, writeStoredMusicConnection, clearStoredListings } from '../api/musicStorage';
 import { musicErrorMessage, musicIsNotConfigured } from '../api/musicErrors';
 import { ItemArtwork, MediaCard, MusicNoteIcon, PagerArrow, SectionIcon } from '../components/music/MusicParts';
 import { useMusicSlider } from '../hooks/useMusicSlider';
 import { AlbumManager } from '../components/music/AlbumManager';
+import { PlaylistChooser } from '../components/music/PlaylistChooser';
 import { Select } from '../components/ui/Select';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
@@ -74,9 +76,10 @@ export function Music() {
   const canSetUp = hasPermission('settings.edit');
   const familyId = user?.familyId ?? '';
   const canControl = hasPermission('music.control');
-  const canManageAlbums = hasPermission('settings.edit');
+  const canManageAlbums = canSetUp;
+  const [choosingPlaylists, setChoosingPlaylists] = useState(false);
   const [managingAlbums, setManagingAlbums] = useState(false);
-  const [albumsEdited, setAlbumsEdited] = useState(false);
+  const [listingsEdited, setListingsEdited] = useState(false);
   const [preferredPlayer, setPreferredPlayer] = useState(readStoredPlayer);
   const [section, setSection] = useState<MusicSectionId>('playlists');
   const [sort, setSort] = useState<MusicSort>('added');
@@ -174,7 +177,7 @@ export function Music() {
     refetchInterval: MUSIC_LIBRARY_CACHE_MS,
   });
   const connection = speakers.data?.albumServerId || (!online ? readStoredMusicConnection(familyId) : '');
-  const storedLibrary = useMemo(() => persistLibrary && !(albumsEdited && refreshAlbums) ? readStoredLibrary(libraryKey, familyId, connection) : null, [libraryKey, persistLibrary, albumsEdited, refreshAlbums, familyId, connection]);
+  const storedLibrary = useMemo(() => persistLibrary && !(listingsEdited && section !== 'artists') ? readStoredLibrary(libraryKey, familyId, connection) : null, [libraryKey, persistLibrary, listingsEdited, section, familyId, connection]);
   const storedSpeakers = useMemo(() => readStoredLibrary(MUSIC_SPEAKERS_PATH, familyId, connection), [familyId, connection]);
   const refreshLibrary = library.refetch;
   const refreshSpeakers = speakers.refetch;
@@ -313,10 +316,16 @@ export function Music() {
   return (
     <div className="music-page">
       {managingAlbums && canManageAlbums && <AlbumManager online={online} initialSearch={searchQuery} onClose={() => setManagingAlbums(false)} onChange={() => {
-        clearStoredAlbumListings(familyId, library.data?.albumServerId ?? connection);
-        setAlbumsEdited(true);
+        clearStoredListings(familyId, library.data?.albumServerId ?? connection, musicAlbumListingKey);
+        setListingsEdited(true);
         setPage(0);
         discardQueries(musicAlbumListingKey);
+      }} />}
+      {choosingPlaylists && <PlaylistChooser onClose={() => setChoosingPlaylists(false)} onChange={() => {
+        clearStoredListings(familyId, library.data?.albumServerId ?? connection, musicPlaylistListingKey);
+        setListingsEdited(true);
+        setPage(0);
+        discardQueries(musicPlaylistListingKey);
       }} />}
       <header className="music-heading flex shrink-0 items-center gap-2 sm:gap-3">
         <h1 className="text-2xl font-bold">Music</h1>
@@ -365,10 +374,10 @@ export function Music() {
                 {libraryData && <span className="text-sm text-ink-muted sm:text-base">{musicCountLabel(musicSectionCount(section, view, favorites ? view.favorites.length : items.length, searching))}</span>}
               </div>
               <div className="flex items-center gap-1 text-sm sm:text-base">
-                {section === 'albums' && canManageAlbums && <button type="button" disabled={!online} onClick={() => setManagingAlbums(true)}
+                {(section === 'albums' || section === 'playlists') && canSetUp && <button type="button" disabled={!online} onClick={() => (section === 'albums' ? setManagingAlbums(true) : setChoosingPlaylists(true))}
                   className={`${MUSIC_TOUCH_TARGET_CLASS} shrink-0 rounded-control px-2 text-xs font-medium text-ink hover:bg-panel-raised disabled:opacity-50 sm:px-3 sm:text-sm`}
                 >
-                  Manage albums
+                  {section === 'albums' ? 'Manage albums' : 'Choose playlists'}
                 </button>}
                 <span className="text-ink-muted">Sort:</span>
                 <Select aria-label="Sort the listing" value={sort} disabled={view.offline} onValueChange={(value) => {

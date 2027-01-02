@@ -6,20 +6,14 @@
   --horizon-text: linear-gradient(110deg, #fff9e8, #f3c674);
   --horizon-glow: linear-gradient(90deg, #b83142, #ffda8b, #b83142);
 
-  .horizon-topbar { background: linear-gradient(105deg, #751e30, #103c35 65%); }
   .horizon-wordmark::before { content: '❄'; color: #fff1cf; margin-right: 0.45rem; }
   .horizon-dock-link[aria-current='page'] { color: #ffdc99; }
 }
 
-.horizon-topbar {
-  border-bottom: 1px solid rgb(var(--hair) / 0.14);
-  background: var(--bar);
-}
-
-/* The header's first letter and the arrow on the account button sit inside blank
-   space. Both move out, so the header and the page share the same edges. */
-.horizon-topbar .horizon-wordmark { margin-inline-start: -1px; }
-.horizon-account > div > button { margin-inline-end: -11px; }
+/* No bar at the top, so the pages start here. */
+.app-canvas { padding-top: env(safe-area-inset-top); }
+.horizon-page:not(:has(.smart-page)) { padding-top: 0.6rem; }
+.hz-offline { position: fixed; z-index: 50; top: calc(0.6rem + env(safe-area-inset-top)); left: 50%; width: max-content; max-width: calc(100vw - 2rem); padding: 0.5rem 1.1rem; border: 1px solid var(--color-border); border-radius: 999px; background: var(--solid-panel); color: var(--color-ink); box-shadow: 0 0.6rem 2rem var(--shade); font-size: max(0.9rem, var(--smallest-text)); transform: translateX(-50%); }
 
 .horizon-page h1,
 .horizon-entry h1,
@@ -47,7 +41,7 @@
 .horizon-entry > :first-child { margin-block: auto; }
 
 /* The blurred dock is recomposited behind every video frame unless hidden. */
-.app-canvas:has([data-camera-fullscreen]) :is(.horizon-topbar, .horizon-bottom) { visibility: hidden; }
+.app-canvas:has([data-camera-fullscreen]) .horizon-bottom { visibility: hidden; }
 
 .horizon-bottom {
   display: grid;
@@ -64,14 +58,26 @@
   margin: 0.4rem 0 0.35rem;
 }
 
-.horizon-homelab-status { grid-column: 1; margin-inline-start: var(--page-gutter); }
+.horizon-corner { display: grid; z-index: 20; grid-column: 1; min-width: 0; justify-items: start; margin-inline-start: var(--page-gutter); }
+.horizon-wordmark { display: none; font-size: 1.6rem; font-weight: 700; line-height: 1.25; }
+.horizon-account { cursor: pointer; }
+.horizon-account > :last-child { max-width: 4.75rem; overflow: hidden; text-overflow: ellipsis; text-transform: capitalize; white-space: nowrap; }
+/* Where the menu scrolls sideways, this stays in reach. */
+@media (min-width: 48rem) and (max-width: 70rem) {
+  .horizon-dock-desktop .horizon-account:not(#_) { position: sticky; right: 0; background: var(--solid-panel); box-shadow: -0.8rem 0 0.9rem var(--solid-panel); }
+}
+.account-menu { animation: account-menu 140ms ease-out; }
+@keyframes account-menu { from { opacity: 0; transform: translateY(0.5rem); } }
+@media (prefers-reduced-motion: reduce) { .account-menu { animation: none; } }
 /* The build, last in the account menu */
 .horizon-build { display: flex; min-height: 2.75rem; align-items: center; gap: 0.4rem; padding: 0.4rem 1rem 0.4rem 0.75rem; color: var(--color-ink-muted); font-size: max(0.8125rem, var(--smallest-text)); }
 .horizon-build:is(a):is(:hover, :focus-visible) { background: var(--color-panel-hover); color: var(--color-ink); }
 @media (min-width: 82rem) {
   .horizon-bottom { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .horizon-bottom .horizon-dock { grid-area: 1 / 2; max-width: 100%; margin-bottom: 0; }
-  .horizon-homelab-status { grid-area: 1 / 1; align-self: end; }
+  .horizon-corner { grid-area: 1 / 1; }
+  .horizon-wordmark { display: flex; min-height: 2.75rem; align-items: center; }
+  .horizon-wordmark:not(:only-child) { min-height: 2rem; }
 }
 
 .horizon-dock {
@@ -181,7 +187,6 @@
   .horizon-dock { padding: 0.4rem 0.55rem; }
   .horizon-dock-link { min-width: 4.85rem; height: 4rem; padding-inline: 0.35rem; }
 }
-.safe-top { padding-top: env(safe-area-inset-top); }
 .scrollbar-hide { scrollbar-width: none; }
 .scrollbar-hide::-webkit-scrollbar { display: none; }
 .tabular-nums { font-variant-numeric: tabular-nums; }

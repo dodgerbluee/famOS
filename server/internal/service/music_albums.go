@@ -48,13 +48,7 @@ func (s *MusicService) SaveAlbumOverride(ctx context.Context, server *MusicServe
 		return err
 	}
 	defer tx.Rollback()
-	var activeID string
-	var activeRevision int64
-	err = tx.QueryRowContext(ctx, `SELECT id, library_revision FROM music_servers WHERE family_id = ? AND enabled = 1 ORDER BY created_at, rowid LIMIT 1`, server.FamilyID).Scan(&activeID, &activeRevision)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && (activeID != server.ID || activeRevision != server.LibraryRevision)) {
-		return ErrMusicLibraryChanged
-	}
-	if err != nil {
+	if err := sameMusicLibrary(ctx, tx, server); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO music_album_overrides(server_id, album_id, hidden, cover, cover_version)
@@ -76,4 +70,16 @@ func (s *MusicService) AlbumCover(ctx context.Context, server *MusicServer, albu
 		WHERE server_id = ? AND library_revision = ? AND album_id = ?
 		AND cover_version = ? AND cover_version <> '' AND (hidden = 0 OR ?)`, server.ID, server.LibraryRevision, albumID, version, allowHidden).Scan(&cover)
 	return cover, err
+}
+
+// sameMusicLibrary refuses a change that was made for a music server the family
+// no longer uses: its IDs mean something else on the new one.
+func sameMusicLibrary(ctx context.Context, tx *sql.Tx, server *MusicServer) error {
+	var activeID string
+	var activeRevision int64
+	err := tx.QueryRowContext(ctx, `SELECT id, library_revision FROM music_servers WHERE family_id = ? AND enabled = 1 ORDER BY created_at, rowid LIMIT 1`, server.FamilyID).Scan(&activeID, &activeRevision)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (activeID != server.ID || activeRevision != server.LibraryRevision)) {
+		return ErrMusicLibraryChanged
+	}
+	return err
 }

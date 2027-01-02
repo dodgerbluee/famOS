@@ -249,9 +249,11 @@ func (s *MusicService) UpdateServer(id, familyID, name, rawURL, token string, se
 		current.Enabled = enabled
 	}
 
-	if _, err := tx.Exec(`DELETE FROM music_album_overrides WHERE server_id IN
-		(SELECT id FROM music_servers WHERE id = ? AND family_id = ? AND url <> ?)`, id, familyID, current.URL); err != nil {
-		return nil, err
+	for _, table := range []string{"music_album_overrides", "music_hidden_playlists"} {
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE server_id IN
+			(SELECT id FROM music_servers WHERE id = ? AND family_id = ? AND url <> ?)`, id, familyID, current.URL); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.QueryRow(`UPDATE music_servers SET name = ?, library_revision = library_revision + (url <> ?), url = ?, token = ?, enabled = ?
 		WHERE id = ? AND family_id = ? RETURNING library_revision`, current.Name, current.URL, current.URL, s.db.Seal(current.Token), current.Enabled, id, familyID).Scan(&current.LibraryRevision); err != nil {

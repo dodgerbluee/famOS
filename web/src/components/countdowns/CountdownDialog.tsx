@@ -5,6 +5,7 @@ import { defaultCountdownIcon } from '../../lib/countdowns';
 import { formatDate, fromDateKey, useTimezone } from '../../lib/timezone';
 import { FormDialog } from '../ui/FormDialog';
 import { Select } from '../ui/Select';
+import { CountdownCalendars } from './CountdownCalendars';
 
 const CATEGORIES = [
   ['event', 'Event'], ['calendar', 'From calendar'], ['birthday', 'Birthday'], ['anniversary', 'Anniversary'], ['custom', 'Custom'],
@@ -44,6 +45,7 @@ export function CountdownDialog({ countdown, events, onClose, onSaved }: {
       remove={countdown && { action: 'Delete', title: `Delete ${countdown.title}?`, message: 'It goes away for everyone. It cannot be undone.', run: async () => { await api.delete(`/api/countdowns/${countdown.id}`); onSaved(); } }}
       onClose={onClose}
     >
+        {countdown?.calendars && <CountdownCalendars countdown={countdown} />}
         <div className="hz-field"><span>Category</span>
           <Select aria-label="Category" value={draft.category} onValueChange={(value) => { const category = value as Countdown['category']; setDraft({ ...draft, category, icon: defaultCountdownIcon(category), calendarEventId: '' }); }} className="hz-input">
             {CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}

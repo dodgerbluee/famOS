@@ -239,6 +239,7 @@ func (h *FamilyBoardHandler) attachCountdownAvatars(familyID string, countdowns 
 				return
 			}
 			seen[index] = true
+			item.people = append(item.people, index)
 			person := people[index]
 			photo := person.PhotoURL
 			if photo == "" {
@@ -260,7 +261,7 @@ func (h *FamilyBoardHandler) attachCountdownAvatars(familyID string, countdowns 
 			possessiveOrdinals[match[1]] = true
 		}
 		// Prefer a full name to an overlapping first name or nickname.
-		for start := 0; start < len(words) && len(item.Avatars) < 2; start++ {
+		for start := 0; start < len(words) && len(item.people) < 2; start++ {
 			for end := min(start+maxWords, len(words)); end > start; end-- {
 				key := strings.Join(words[start:end], " ")
 				// An age such as "3rd Birthday" is not an alias. An explicit "3rd's Birthday" is.

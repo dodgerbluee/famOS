@@ -2,9 +2,9 @@ import type { Countdown } from '../../api/client';
 import { countdownCategoryLabel, countdownDays, formatCountdownDate } from '../../lib/countdowns';
 import { CountdownEventImage } from './CountdownEventImage';
 
-export function CountdownBannerCard({ countdown, onEdit, nextLabel }: {
+export function CountdownBannerCard({ countdown, onOpen, nextLabel }: {
   countdown: Countdown;
-  onEdit?: () => void;
+  onOpen: () => void;
   nextLabel?: string;
 }) {
   const className = `countdown-banner-card${nextLabel ? ' countdown-banner-card--featured' : ''}`;
@@ -23,6 +23,5 @@ export function CountdownBannerCard({ countdown, onEdit, nextLabel }: {
     </>
   );
 
-  if (onEdit) return <button type="button" onClick={onEdit} className={className} title={`Edit ${countdown.title}`}>{content}</button>;
-  return <article className={className} title={countdown.title}>{content}</article>;
+  return <button type="button" onClick={onOpen} className={className} title={countdown.title}>{content}</button>;
 }

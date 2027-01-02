@@ -64,32 +64,12 @@
     font-size: 10px;
     padding: 6px;
   }
-  .smart-form {
-    height: 74dvh;
-    gap: 9px;
-  }
-  .smart-form nav button,
-  .smart-filters button {
-    font-size: max(11px, var(--smallest-text));
-    padding: 7px 4px;
-  }
   .config-row {
     grid-template-columns: 1fr auto;
     gap: 5px;
   }
-  .entity-title,
   .room-config > div {
     grid-column: 1/-1;
-  }
-  .smart-form .room-config {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 7px;
-  }
-  .smart-form .config-row:not(.room-config) {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .smart-form footer button {
-    padding: 10px;
   }
 }
 @container smart-stage (max-width:720px) {
@@ -106,20 +86,12 @@
 .smart-stage {
   container: smart-stage / inline-size;
 }
-.smart-charger,
-.smart-tesla-settings {
+.smart-charger {
   border: 1px solid var(--smart-white-a11);
   border-radius: 18px;
   background: linear-gradient(120deg, var(--smart-white-a5-2), var(--smart-white-a2-2));
   padding: 16px;
   font-size: 14px;
-}
-.smart-tesla-settings {
-  margin-bottom: 18px;
-}
-.smart-tesla-settings summary {
-  cursor: pointer;
-  color: var(--smart-amber-74-3);
 }
 .smart-charger > div {
   margin-top: 12px;
@@ -170,9 +142,6 @@
   stroke-linecap: round;
   stroke-dasharray: 0.08 7.4;
   filter: drop-shadow(0 0 2px var(--smart-white)) drop-shadow(0 0 5px var(--smart-amber-93)) drop-shadow(0 0 10px var(--smart-amber-80-4));
-}
-.smart-tesla-settings + .smart-tesla-settings {
-  margin-top: 12px;
 }
 .smart-wall {
   position: absolute;
@@ -373,6 +342,19 @@
   width: 100%;
   min-height: 135px;
   background: var(--smart-blue-4);
+}
+.nanit-screen {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  max-height: 68dvh;
+  background: var(--smart-blue-4);
+}
+.smart-feed .nanit-screen :is(video, img) {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  min-height: 0;
+  background: none;
 }
 .smart-feed footer {
   justify-content: space-between;

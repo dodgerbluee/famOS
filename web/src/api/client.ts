@@ -142,6 +142,8 @@ export interface Countdown {
   automatic: boolean;
   avatars?: CountdownAvatar[];
   bannerUrl?: string;
+  /** The calendars that have this day. */
+  calendars?: { name: string; color: string }[];
 }
 
 export interface CountdownPayload {

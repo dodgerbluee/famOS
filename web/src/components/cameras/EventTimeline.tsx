@@ -3,7 +3,7 @@ import { useQuery } from '../../lib/query';
 import { LoadError } from '../ui/States';
 
 /** What the cameras saw last, newest first. */
-export function EventTimeline({ limit = 20, onSelect }: { limit?: number; onSelect: (camera: string) => void }) {
+export function EventTimeline({ limit = 20, onSelect }: { limit?: number; onSelect: (event: CameraEvent) => void }) {
   const path = `/api/cameras/events?limit=${limit}`;
   const { data: events, error, refetch } = useQuery<CameraEvent[]>(path, () => api.get(path), { refetchInterval: 60_000 });
 
@@ -15,7 +15,7 @@ export function EventTimeline({ limit = 20, onSelect }: { limit?: number; onSele
     <ul className="camera-events">
       {events.map((event) => (
         <li key={event.id}>
-          <button type="button" onClick={() => onSelect(event.camera)}>
+          <button type="button" onClick={() => onSelect(event)}>
             {event.thumbnailUrl && <img src={event.thumbnailUrl} alt="" loading="lazy" />}
             <span>
               <b>{event.label.replace(/_/g, ' ')}</b>

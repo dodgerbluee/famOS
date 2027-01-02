@@ -2,6 +2,7 @@ import { Dialog } from '../components/ui/Dialog';
 import { useMemo, useState } from 'react';
 import { api, type Countdown, type CountdownPayload, type DashboardPayload } from '../api/client';
 import { CountdownBannerCard } from '../components/countdowns/CountdownBannerCard';
+import { CountdownDetail } from '../components/countdowns/CountdownDetail';
 import { CountdownDialog } from '../components/countdowns/CountdownDialog';
 import { CountdownListItem } from '../components/countdowns/CountdownListItem';
 import { CountdownViewToggle, type CountdownView } from '../components/countdowns/CountdownViewToggle';
@@ -56,6 +57,7 @@ export function Countdowns() {
   const [sort, setSort] = useState<Sort>('soonest');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Countdown | 'new' | null>(null);
+  const [opened, setOpened] = useState<Countdown | null>(null);
   const [holidayOpen, setHolidayOpen] = useState(false);
   const [savingHolidays, setSavingHolidays] = useState(false);
   const [holidayError, setHolidayError] = useState('');
@@ -72,11 +74,14 @@ export function Countdowns() {
       countdown.title.toLowerCase().includes(term),
     ).sort(compareCountdownDates);
   }, [countdowns, filter, search, today]);
-  const shown = sort === 'name' ? [...visible].sort((a, b) => a.title.localeCompare(b.title)) : visible;
-  const nextUp = nextTypes.flatMap(({ group, label }) => {
+  const nextUp = filter !== 'all' || sort === 'name' || search.trim() ? [] : nextTypes.flatMap(({ group, label }) => {
     const countdown = visible.find(item => countdownGroup(item.category) === group);
     return countdown ? [{ countdown, label }] : [];
   });
+  // Each one is on the page once: what is under "Next up" is not repeated below it.
+  const shown = sort === 'name'
+    ? [...visible].sort((a, b) => a.title.localeCompare(b.title))
+    : visible.filter((item) => !nextUp.some(({ countdown }) => countdown === item));
   const events = useMemo(() => (dashboard?.events ?? []).filter((event) => new Date(event.startAt) > now), [dashboard?.events, now]);
 
   const changeView = (nextView: CountdownView) => {
@@ -88,8 +93,9 @@ export function Countdowns() {
     }
   };
 
-  const openEdit = (countdown: Countdown) => {
-    if (!countdown.automatic) setEditing(countdown);
+  const open = (countdown: Countdown) => {
+    if (canManage && !countdown.automatic) setEditing(countdown);
+    else setOpened(countdown);
   };
 
   const toggleHoliday = async (id: string) => {
@@ -148,7 +154,7 @@ export function Countdowns() {
       </div>
 
       {error && <div className="rounded-card border border-negative/30 bg-negative/10 p-5 text-negative">{data ? 'Could not refresh countdowns.' : 'Could not load countdowns.'}</div>}
-      {filter === 'all' && nextUp.length > 0 && (
+      {nextUp.length > 0 && (
         <section aria-labelledby="next-countdowns" className="mb-4">
           <h2 id="next-countdowns" className="mb-2 text-lg font-semibold text-ink">Next up</h2>
           <ul className="countdown-banner-grid countdown-banner-grid--next">
@@ -157,36 +163,34 @@ export function Countdowns() {
                 <CountdownBannerCard
                   countdown={countdown}
                   nextLabel={label}
-                  onEdit={canManage && !countdown.automatic ? () => openEdit(countdown) : undefined}
+                  onOpen={() => open(countdown)}
                 />
               </li>
             ))}
           </ul>
         </section>
       )}
-      <section aria-labelledby="upcoming-countdowns">
+      {(shown.length > 0 || !nextUp.length) && <section aria-labelledby="upcoming-countdowns">
         <header className="mb-2">
-          <h2 id="upcoming-countdowns" className="text-lg font-semibold text-ink">Upcoming countdowns</h2>
+          <h2 id="upcoming-countdowns" className="text-lg font-semibold text-ink">{nextUp.length > 0 ? 'After that' : 'Upcoming countdowns'}</h2>
         </header>
         {!error && data && !visible.length && (
           <p className="rounded-card border border-dashed border-border bg-panel/50 p-5 text-sm text-ink-muted">No upcoming countdowns in this view.</p>
         )}
-        {visible.length > 0 && (
+        {shown.length > 0 && (
           <ul className={view === 'list' ? 'countdown-list' : 'countdown-banner-grid'}>
-            {shown.map(countdown => {
-              const onEdit = canManage && !countdown.automatic ? () => openEdit(countdown) : undefined;
-              return (
-                <li key={countdown.id}>
-                  {view === 'list'
-                    ? <CountdownListItem countdown={countdown} onEdit={onEdit} />
-                    : <CountdownBannerCard countdown={countdown} onEdit={onEdit} />}
-                </li>
-              );
-            })}
+            {shown.map(countdown => (
+              <li key={countdown.id}>
+                {view === 'list'
+                  ? <CountdownListItem countdown={countdown} onOpen={() => open(countdown)} />
+                  : <CountdownBannerCard countdown={countdown} onOpen={() => open(countdown)} />}
+              </li>
+            ))}
           </ul>
         )}
-      </section>
+      </section>}
 
+      {opened && <CountdownDetail countdown={opened} onClose={() => setOpened(null)} />}
       {editing && (
         <CountdownDialog
           countdown={editing === 'new' ? undefined : editing}

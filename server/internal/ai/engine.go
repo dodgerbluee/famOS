@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -244,8 +245,8 @@ func fallbackBriefingSummary(b DailyBriefing) string {
 }
 
 func (e *Engine) InterpretWeather(ctx context.Context, weatherJSON string) (*WeatherInsight, error) {
-	today := time.Now().Format("2006-01-02")
-	cacheKey := "weather_insight:" + today
+	// The number goes up when the wording changes, so an older answer is not used.
+	cacheKey := "weather_insight:2:" + time.Now().Format("2006-01-02")
 
 	if cached := e.getCache(cacheKey); cached != "" {
 		var result WeatherInsight
@@ -259,9 +260,9 @@ func (e *Engine) InterpretWeather(ctx context.Context, weatherJSON string) (*Wea
 %s
 
 Respond in JSON:
-- "summary": 1-2 sentences about today's weather in plain, friendly language
-- "alerts": any notable alerts like high pollen, UV, or rain (empty string if none)
-- "suggestion": a practical suggestion for the family (what to wear, outdoor activities, etc.)
+- "summary": one short sentence about today's weather, 15 words at most, in plain, friendly language
+- "alerts": one short sentence about high pollen, UV, or rain (empty string if none)
+- "suggestion": one short sentence on what to wear or do
 
 Be concise and practical.`, weatherJSON)
 
@@ -275,9 +276,9 @@ Be concise and practical.`, weatherJSON)
 		return nil, err
 	}
 
-	var result WeatherInsight
-	if err := json.Unmarshal([]byte(extractJSON(resp.Text)), &result); err != nil {
-		result = WeatherInsight{Summary: resp.Text}
+	result := parseWeatherInsight(resp.Text)
+	if result.Summary == "" {
+		return nil, errors.New("the answer about the weather could not be read")
 	}
 
 	if data, err := json.Marshal(result); err == nil {
@@ -285,6 +286,40 @@ Be concise and practical.`, weatherJSON)
 	}
 
 	return &result, nil
+}
+
+// parseWeatherInsight reads the answer, also when it was cut off. What cannot be
+// read is left out: the page has its own words, and JSON is not for the family.
+func parseWeatherInsight(text string) WeatherInsight {
+	var result WeatherInsight
+	fields := completeJSONObjectFields(text)
+	decodeBriefingField(fields, "summary", &result.Summary)
+	decodeBriefingField(fields, "alerts", &result.Alerts)
+	decodeBriefingField(fields, "suggestion", &result.Suggestion)
+	if len(fields) == 0 && !strings.ContainsAny(text, "{}`") {
+		result.Summary = text
+	}
+	result.Summary = shortened(result.Summary, 160)
+	result.Alerts = shortened(result.Alerts, 160)
+	result.Suggestion = shortened(result.Suggestion, 160)
+	return result
+}
+
+// shortened keeps the whole sentences that fit, or else the words that do.
+func shortened(text string, limit int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	cut := string(runes[:limit])
+	if end := max(strings.LastIndex(cut, ". "), strings.LastIndex(cut, "! "), strings.LastIndex(cut, "? ")); end > 0 {
+		return cut[:end+1]
+	}
+	if end := strings.LastIndexByte(cut, ' '); end > 0 {
+		cut = cut[:end]
+	}
+	return strings.TrimRight(cut, " ,;:.") + "…"
 }
 
 func (e *Engine) getCache(key string) string {

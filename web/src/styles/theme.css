@@ -53,7 +53,6 @@
   --dashboard-gap: 10px;
   --day-height: 8rem;
   --smallest-text: 0.8125rem;
-  --topbar-height: 3rem;
   --horizon-sky: #0b1430;
   --horizon-mid: #0a0e18;
   --horizon-glow: linear-gradient(90deg, #ffb76588, transparent 70%);
@@ -75,7 +74,6 @@
   --on-positive: #06281b;
   --tint: 100%;
   --shade: rgb(0 0 0 / 0.4);
-  --bar: transparent;
   --dock: rgb(9 13 21 / 0.9);
   --action: #ffb765;
   --action-hover: #ffca8c;
@@ -237,7 +235,6 @@ html[data-theme='light'] {
   --on-skip: #3c4a68;
   --tint: 40%;
   --shade: rgb(80 50 20 / 0.16);
-  --bar: transparent;
   --dock: rgb(255 253 250 / 0.95);
   --action: #98500c;
   --action-hover: #7d4108;
@@ -280,7 +277,6 @@ html[data-theme='light'] :is(.dark-scene, .app-canvas:has(.smart-page), .app-can
   --on-skip: #c3d0ea;
   --tint: 100%;
   --shade: rgb(0 0 0 / 0.4);
-  --bar: transparent;
   --dock: rgb(9 13 21 / 0.9);
   --action: #ffb765;
   --action-hover: #ffca8c;
@@ -348,6 +344,10 @@ select, input, textarea { user-select: text; -webkit-user-select: text; }
   background: radial-gradient(ellipse at 50% 100%, rgb(var(--brand-rgb) / 0.16), transparent 62%), var(--color-canvas);
 }
 
-.app-canvas[data-home="true"] {
+/* At night every page ends in the blue of Home, all the way under the menu. */
+html:not([data-theme='light']) .app-canvas {
+  background: radial-gradient(ellipse 90% 60% at 50% 108%, rgb(58 92 170 / 0.24), transparent), var(--color-canvas);
+}
+.app-canvas[data-home='true']:not(#_) {
   background: var(--color-canvas);
 }

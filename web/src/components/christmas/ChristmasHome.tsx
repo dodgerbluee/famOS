@@ -41,7 +41,7 @@ export function ChristmasHome({ scene, now, art, family }: Props) {
           </div>
         ) : <h2>{name ? 'For the ' + name + ' family, with love' : 'With love to the whole family'}</h2>}
         <time>{formatTime(now, zone)}</time>
-        <HouseLink className="house-link--plain" />
+        <HouseLink label="Our house" />
       </div>
     </section>
   );

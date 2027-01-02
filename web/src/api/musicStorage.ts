@@ -1,5 +1,5 @@
 // The last library of each speaker server, kept in the browser for an offline reload.
-import { musicAlbumListingKey, type MusicLibraryItem, type MusicLibraryResponse, type MusicLibraryTotals, type MusicPlayerRef } from './music.ts';
+import { type MusicLibraryItem, type MusicLibraryResponse, type MusicLibraryTotals, type MusicPlayerRef } from './music.ts';
 
 /**
  * How old a saved library may be and still paint on an offline reload. The
@@ -24,13 +24,13 @@ export function writeStoredMusicConnection(familyId: string, connection: string)
   catch { /* Offline storage is optional. */ }
 }
 
-export function clearStoredAlbumListings(familyId: string, connection: string): void {
+export function clearStoredListings(familyId: string, connection: string, listed: (key: string) => boolean): void {
   try {
     const storage = window.localStorage;
     const prefix = storedLibraryPrefix(familyId, connection);
     for (let index = storage.length - 1; index >= 0; index--) {
       const key = storage.key(index);
-      if (key?.startsWith(prefix) && musicAlbumListingKey(key.slice(prefix.length))) storage.removeItem(key);
+      if (key?.startsWith(prefix) && listed(key.slice(prefix.length))) storage.removeItem(key);
     }
   } catch { /* Offline storage is optional. */ }
 }

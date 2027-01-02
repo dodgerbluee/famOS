@@ -5,53 +5,6 @@
   border: 1px solid var(--smart-white-a15);
   border-radius: 24px;
 }
-.smart-dialog.horizon-dialog {
-  width: min(850px, 96vw);
-  overflow: hidden;
-}
-.smart-form {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  height: min(680px, 76dvh);
-  gap: 14px;
-  font-size: 14px;
-}
-.smart-form nav,
-.smart-filters,
-.smart-form footer,
-.smart-caption {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-.smart-form nav {
-  background: var(--smart-indigo-8);
-  border-radius: 16px;
-  padding: 5px;
-}
-.smart-form nav button {
-  flex: 1;
-  background: none;
-  border: 0;
-  border-radius: 12px;
-  padding: 11px 6px;
-  font-weight: 550;
-}
-.smart-form button[aria-pressed='true'] {
-  background: var(--smart-amber-22);
-  color: var(--smart-amber-81);
-}
-.smart-scroll {
-  min-height: 0;
-  overflow-y: auto;
-  flex: 1;
-  padding: 0 7px 6px 0;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.smart-form input:not([type='checkbox'], [type='radio']),
 .smart-picker input {
   display: block;
   width: 100%;
@@ -61,77 +14,12 @@
   padding: 12px 14px;
   cursor: text;
 }
-.smart-form label {
-  display: block;
-}
-.smart-form input {
-  margin: 6px 0 10px;
-  accent-color: var(--smart-amber-74);
-}
-.smart-form input[type='file'] {
-  cursor: pointer;
-}
-.smart-form input::file-selector-button {
-  color: var(--smart-amber-81-2);
-  margin-right: 12px;
-  cursor: pointer;
-}
-.smart-form small,
-.smart-form p,
-.smart-form footer span,
 .smart-picker small {
   color: var(--smart-indigo-70);
   font-size: 13px;
   line-height: 1.5;
   display: block;
   overflow-wrap: anywhere;
-}
-.smart-form p {
-  margin-bottom: 14px;
-}
-.smart-form h3 {
-  font-size: 18px;
-  font-weight: 600;
-  margin: 10px 0 5px;
-}
-.smart-form form {
-  border-bottom: 1px solid var(--smart-white-a13-2);
-  padding-bottom: 18px;
-  margin-bottom: 20px;
-}
-.smart-form form button {
-  margin: 4px 8px 4px 0;
-}
-.smart-form footer {
-  border-top: 1px solid var(--smart-white-a13-2);
-  padding-top: 12px;
-}
-.smart-form footer button,
-.smart-form form button[type='submit'] {
-  background: var(--smart-amber-77);
-  border-color: transparent;
-  color: var(--smart-amber-14);
-  font-weight: 650;
-  padding: 11px 20px;
-  white-space: nowrap;
-}
-.smart-filters {
-  justify-content: flex-start;
-  flex-wrap: wrap;
-}
-.smart-filters button {
-  font-size: max(12px, var(--smallest-text));
-  padding: 6px 12px;
-}
-.smart-caption {
-  padding: 4px 3px 10px;
-}
-.device-config {
-  border-top: 1px solid var(--smart-white-a8);
-  padding: 12px 3px;
-}
-.device-config[data-hidden='true'] .entity-title {
-  opacity: 0.55;
 }
 .config-row {
   display: grid;
@@ -146,17 +34,6 @@
   margin-top: 3px;
   font-size: max(12px, var(--smallest-text));
 }
-.config-row button.entity-title {
-  background: transparent;
-  border: 0;
-  padding: 5px 0;
-  text-align: left;
-  overflow-wrap: anywhere;
-  font-size: 14px;
-}
-.entity-title:hover strong {
-  color: var(--smart-amber-79);
-}
 .config-row button.assign {
   min-width: 0;
   max-width: 100%;
@@ -170,40 +47,6 @@
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;
-}
-.smart-extra {
-  background: var(--smart-blue-11-a50);
-  padding: 12px;
-  border-radius: 12px;
-  margin-top: 8px;
-}
-.smart-form .smart-check,
-.smart-form .smart-mode {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  cursor: pointer;
-  margin-top: 10px;
-}
-.smart-form .smart-mode {
-  border: 1px solid var(--smart-white-a13-2);
-  border-radius: 16px;
-  padding: 18px;
-  background: var(--smart-white-a2);
-}
-.smart-mode:has(:checked) {
-  border-color: var(--smart-amber-77-a65);
-  background: var(--smart-amber-77-a5);
-}
-.smart-mode small {
-  margin-top: 5px;
-}
-.smart-check input,
-.smart-mode input {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  margin: 0;
 }
 .room-list {
   display: grid;

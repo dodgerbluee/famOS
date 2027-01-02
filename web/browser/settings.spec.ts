@@ -18,7 +18,7 @@ test('the account menu has everything in order, with the version', async ({ brow
   const page = await pageFor(browser, 'alex', { colorScheme: 'light' });
   await page.goto('/');
   await menu(page).click();
-  const items = page.locator('header').locator('button, a');
+  const items = page.locator('.account-menu').locator('button, a');
   await expect(items).toContainText(['Dark mode', 'Settings', 'Integrations', 'Admin', 'Sign out', 'GitHub', /^\s*(dev|\d+\.\d+\.\d+)\s*$/]);
   await expect(page.getByRole('link', { name: /Version / })).toHaveAttribute('href', 'https://github.com/dodgerbluee/famOS/releases');
   await expect(page.getByRole('link', { name: 'Horizon on GitHub' })).toHaveAttribute('href', 'https://github.com/dodgerbluee/famOS');

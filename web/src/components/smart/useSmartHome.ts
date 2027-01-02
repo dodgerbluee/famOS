@@ -8,7 +8,7 @@ type Snapshot = { settings: Settings; areas: Area[]; at: number };
 
 function prepare(settings: Settings) {
   const profile = settings.profile;
-  if (profile && !validProfile(profile)) settings.profile = null;
+  if (profile && !validProfile(profile, 'server')) settings.profile = null;
   return settings;
 }
 
@@ -41,14 +41,17 @@ export function useSmartHome(editing: boolean) {
     }
   }, []);
   const load = useCallback(async () => {
+    // Both at once: the devices take as long as the rooms.
+    const devices = refresh();
     const next = prepare(await api.get<Settings>(admin ? '/api/smart/settings' : '/api/smart/dashboard'));
-    ++version.current;
     loadedAt.current = Date.now();
     setSettings(next);
-    setError('');
     setCommandError('');
-    if (next.connected) await refresh();
-    else setAreas([]);
+    if (next.connected) return devices;
+    await devices;
+    ++version.current;
+    setAreas([]);
+    setError('');
   }, [admin, refresh]);
 
   useEffect(() => {
