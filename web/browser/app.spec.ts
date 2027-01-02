@@ -278,6 +278,30 @@ test('Home shows the house from Smart when Settings has no photo of its own', as
   await expect(page.getByText(/picture from Smart/)).toBeVisible();
 });
 
+test('Home fits without scrolling on a holiday, with the temperature beside the account button', async ({ browser }) => {
+  const page = await pageFor(browser, 'alex');
+  const now = new Date();
+  const hour = (offset: number) => ({ time: new Date(now.getTime() + offset * 3_600_000).toISOString(), temperature: 46, feelsLike: 43, precipitation: 0, precipProb: 0, humidity: 50, windSpeed: 5, condition: 'Clear' });
+  const weather = { temperature: 46, feelsLike: 43, condition: 'Clear', high: 58, low: 35, units: 'imperial', fetchedAt: now.toISOString(), hourly: [0, 1, 2, 3, 4, 5, 6, 7].map(hour), daily: [] };
+  await page.route('**/api/dashboard', async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({ response, json: { ...data, weather, errors: { ...data.errors, weather: undefined } } });
+  });
+  // Every date near now, because the family may be in another time zone.
+  const holiday = (offset: number) => ({ id: 'holiday:new-year', title: 'New Year’s Day', eventDate: new Date(now.getTime() + offset * 86_400_000).toISOString().slice(0, 10), category: 'holiday', icon: '', daysAway: 0, automatic: true });
+  await page.route('**/api/countdowns*', (route) => route.fulfill({ json: { countdowns: [-1, 0, 1].map(holiday), enabledHolidays: [], holidayOptions: [] } }));
+  for (const [width, height] of [[1920, 1080], [1366, 768], [1180, 820], [1024, 768]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    await expect(page.getByRole('region', { name: 'Happening today' })).toBeVisible();
+    const temperature = (await page.getByRole('link', { name: '46° Weather' }).boundingBox())!;
+    const account = (await page.locator('.horizon-account').boundingBox())!;
+    expect(temperature.x + temperature.width).toBeLessThanOrEqual(account.x);
+    expect(await page.locator('.fixed-horizon-home').evaluate((home) => home.scrollHeight - home.clientHeight), `${width}x${height}`).toBeLessThanOrEqual(1);
+  }
+});
+
 test('nine cameras fit a wall screen, and pressing a small one makes it the large one', async ({ browser }) => {
   const page = await pageFor(browser, 'alex');
   const names = ['front_door', 'driveway', 'garage', 'foyer', 'yard', 'office', 'gate', 'porch', 'street'];

@@ -29,9 +29,8 @@
 .briefing-summary p { font-size: max(1rem, var(--smallest-text)); line-height: 1.45; }
 
 .horizon-weather { flex: none; text-align: right; }
-.horizon-weather-now { display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; }
-.horizon-weather-now > strong { font-size: clamp(2.6rem, 3.8vw, 4rem); font-weight: 250; letter-spacing: -0.05em; line-height: 1; }
-.horizon-weather-details { margin-top: 0.3rem; }
+.horizon-weather-now { display: flex; align-items: center; gap: 0.5rem; }
+.horizon-weather-now > strong { font-size: clamp(2.2rem, 2.8vw, 3rem); font-weight: 250; letter-spacing: -0.05em; line-height: 1; }
 .horizon-hourly { display: flex; justify-content: flex-end; gap: 1.1rem; margin-top: 0.7rem; text-align: center; }
 .horizon-hourly small, .horizon-hourly span, .horizon-hourly b { display: block; font-size: max(0.82rem, var(--smallest-text)); font-weight: 500; }
 .horizon-hourly small { color: var(--color-ink-muted); white-space: nowrap; }
@@ -128,13 +127,34 @@
 .fixed-horizon-skeleton { display: grid; height: 100%; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; gap: 1rem; }
 .fixed-horizon-skeleton i { border-radius: 1.5rem; background: rgb(var(--wash) / 0.04); animation: pulse 1.8s ease-in-out infinite; }
 
-/* The day takes the height that is left, so the house stays in view beside it. */
-@media (min-width: 75rem) {
-  .fixed-horizon-home > .fixed-horizon-day-band { width: clamp(24rem, 30vw, 34rem); flex: 1 1 0; }
+/* A screen wider than it is tall shows all of Home at once. The day takes the height that is left,
+   so the house stays in view beside it. */
+@media (min-width: 64rem) and (orientation: landscape) {
+  .fixed-horizon-home > .fixed-horizon-day-band { width: clamp(22rem, 30vw, 34rem); min-height: 6.4rem; flex: 1 1 0; }
   .fixed-horizon-day-band .horizon-event-stream { position: absolute; inset: 0; }
-  .fixed-horizon-home > .horizon-celebrations { width: clamp(24rem, 30vw, 34rem); grid-template-columns: minmax(0, 1fr); }
 }
-@media (min-width: 75rem) and (max-height: 820px) {
+@media (min-width: 64rem) and (orientation: landscape) and (max-width: 80rem) {
+  .fixed-horizon-lower { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0.6rem; }
+  .home-panel { padding-inline: 0.7rem; }
+  .horizon-week-day { padding-inline: 0.25rem; }
+  /* The weekday goes above the number, because both don't fit in one line. */
+  .horizon-week-date { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; font-size: 1.25rem; line-height: 1.15; }
+  .horizon-people--rings { grid-template-columns: repeat(auto-fit, minmax(4.4rem, 1fr)); }
+  .fixed-horizon-heading { gap: 0; }
+}
+@media (min-width: 64rem) and (orientation: landscape) and (max-width: 69.999rem) {
+  .fixed-horizon-lower { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem; }
+  .briefing-hero { gap: 1.2rem; }
+  .horizon-people { grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); }
+  .horizon-people--rings { grid-template-columns: repeat(auto-fit, minmax(3.7rem, 1fr)); gap: 0.1rem; }
+  .horizon-people:not(.horizon-people--rings) .horizon-person { gap: 0.3rem; padding-inline: 0; }
+  .fixed-horizon-heading :is(button, a) { min-width: 2.75rem; padding-inline: 0.15rem; font-size: max(0.78rem, var(--smallest-text)); }
+  .fixed-horizon-home .fixed-horizon-heading h2 { font-size: 1rem; white-space: nowrap; }
+  .fixed-horizon-home .horizon-countdown-feature { --countdown-avatar-size: 2.1rem; gap: 0.4rem; }
+  .fixed-horizon-home .horizon-countdown-feature .horizon-countdown-copy strong { font-size: 1rem; }
+  .fixed-horizon-home .horizon-countdown-feature-days strong { font-size: 1.8rem; }
+}
+@media (min-width: 64rem) and (orientation: landscape) and (max-height: 820px) {
   .fixed-horizon-home { gap: 0.4rem; }
   .briefing-hero { display: flex; max-width: 52rem; align-items: center; gap: 2rem; }
   .briefing-summary { margin: 0; }
@@ -142,15 +162,35 @@
   .fixed-horizon-week-band .horizon-week-grid { min-height: 9rem; }
   .horizon-person--ring .chore-ring { width: 3.6rem; }
 }
-@media (max-width: 74.999rem) {
+@media (min-width: 64rem) and (orientation: landscape) and (max-height: 730px) {
+  .home-panel { gap: 0.2rem; padding-block: 0.3rem 0.5rem; }
+  .briefing-time { font-size: 3.4rem; }
+  .fixed-horizon-week-band .horizon-week-grid { min-height: 7rem; }
+  .horizon-family-stack { gap: 0.1rem; }
+  .horizon-family-group h2 { min-height: 1.6rem; }
+  .horizon-person--ring .chore-ring { width: 2.9rem; margin-bottom: 0; }
+}
+@media not all and (min-width: 64rem) and (orientation: landscape) {
   .fixed-horizon-lower { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fixed-horizon-week-band, .home-panel--two { grid-column: 1 / -1; }
   .fixed-horizon-day-band .horizon-event-stream { max-height: 22rem; }
 }
-@media (min-width: 48rem) and (max-width: 74.999rem) {
+@media (min-width: 48rem) and (max-width: 63.999rem), (min-width: 48rem) and (orientation: portrait) {
   .horizon-people--rings { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
   .home-panel--two { flex-direction: row; gap: 2rem; }
   .home-panel--two > div { min-width: 0; flex: 1; }
+  .fixed-horizon-week-band .horizon-week-grid { min-height: 9rem; }
+  .briefing-hero { display: flex; align-items: center; gap: 1.2rem; }
+  .briefing-summary { margin: 0; }
+}
+/* An upright tablet */
+@media (min-width: 48rem) and (orientation: portrait) and (max-height: 1100px) {
+  .fixed-horizon-home { gap: 0.4rem; padding-block: 0.2rem; }
+  .fixed-horizon-day-band { min-height: 7rem; }
+  .home-panel { gap: 0.2rem; padding-block: 0.4rem 0.6rem; }
+  .horizon-person--ring .chore-ring { width: 3.6rem; margin-bottom: 0.1rem; }
+  .horizon-family-stack { gap: 0.1rem; }
+  .fixed-horizon-week-band .horizon-week-grid { min-height: 7.6rem; }
 }
 @media (max-width: 47.999rem) {
   .fixed-horizon-home { gap: 0.9rem; padding-block: 0.6rem 1rem; }

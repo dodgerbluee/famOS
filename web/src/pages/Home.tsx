@@ -3,7 +3,7 @@ import { ChristmasHome } from '../components/christmas/ChristmasHome';
 import { christmasDay } from '../components/christmas/dates';
 import { artURL, type ChristmasArt } from '../components/christmas/season';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { api, type AccountWithMember, type CalendarEvent, type ChoreTemplate, type CountdownPayload, type DashboardPayload } from '../api/client';
+import { api, type AccountWithMember, type CalendarEvent, type ChoreTemplate, type Countdown, type CountdownPayload, type DashboardPayload } from '../api/client';
 import { HorizonCelebrations } from '../components/dashboard/HorizonCelebrations';
 import { HorizonIcon } from '../components/dashboard/HorizonIcon';
 import { daySummary } from '../lib/daySummary';
@@ -119,11 +119,9 @@ export function Home() {
     <div className="fixed-horizon-home">
       <h1 className="sr-only">Home</h1>
       <section className="fixed-horizon-top">
-        <SafeSection><BriefingCard now={now} summary={daySummary(loadedEvents, ownChores(dashboard.choreTemplates ?? [], user), todayKey, now, timezone)} /></SafeSection>
+        <SafeSection><BriefingCard now={now} summary={daySummary(loadedEvents, ownChores(dashboard.choreTemplates ?? [], user), todayKey, now, timezone)} today={happeningToday} /></SafeSection>
         <SafeSection><HorizonWeather weather={dashboard.weather} needsLocation={Boolean(dashboard.errors?.weather?.startsWith('weather is not set up'))} canSetUp={hasPermission('settings.edit')} /></SafeSection>
       </section>
-
-      {happeningToday.length > 0 && <HorizonCelebrations items={happeningToday} />}
 
       <section className="fixed-horizon-day-band">
         <BandLabel
@@ -185,7 +183,7 @@ function SafeSection({ children }: { children: ReactNode }) {
   return <ErrorBoundary>{children}</ErrorBoundary>;
 }
 
-function BriefingCard({ now, summary }: { now: Date; summary: string }) {
+function BriefingCard({ now, summary, today }: { now: Date; summary: string; today: Countdown[] }) {
   const timezone = useTimezone();
   return (
     <div className="briefing-hero">
@@ -195,6 +193,7 @@ function BriefingCard({ now, summary }: { now: Date; summary: string }) {
       </div>
       <div className="briefing-summary">
         <DailyBriefingCard otherwise={summary} />
+        {today.length > 0 && <HorizonCelebrations items={today} />}
       </div>
     </div>
   );
