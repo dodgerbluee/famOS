@@ -124,6 +124,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 	weatherHandler := NewWeatherHandler(svc.Weather)
 	aiHandler := NewAIHandler(svc.AI, svc.Weather, svc.Calendar, svc.Cash, loc)
 	camerasHandler := NewCamerasHandler(svc.Frigate, hub)
+	codes := newCameraCodes(database, hub)
 	settingsHandler := &SettingsHandler{db: database, frigate: svc.Frigate, currency: svc.Currency, vikunja: svc.Vikunja, hub: hub, timezone: cfg.Timezone, applyTimezone: svc.ApplyTimezone, applyMQTT: svc.ApplyMQTT}
 	camerasHandler.openURL = func() string { return settingsHandler.getSetting("frigate_open_url") }
 	aiProvidersHandler := NewAIProvidersHandler(database, svc.AI, cfg)
@@ -202,7 +203,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 
 	r.Group(func(r chi.Router) {
 		r.Use(authMw, noteWho)
-		r.With(announceSettings(hub, "/api/smart/connection")).Route("/api/smart", smartRoutes(database))
+		r.With(announceSettings(hub, "/api/smart/connection")).Route("/api/smart", smartRoutes(database, codes))
 		r.With(auth.RequirePermission("dashboard.view")).Route("/api/christmas", christmasRoutes(database, hub))
 		// music.view is what puts the Music dock entry on screen, so the routes
 		// honour the same switch: hiding music from a session has to hide it
@@ -312,8 +313,14 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras", camerasHandler.ListCameras)
 		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/frigate/open", camerasHandler.OpenFrigate)
 		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/status", camerasHandler.GetStatus)
-		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/{name}/snapshot", camerasHandler.GetSnapshot)
-		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/{name}/stream", StreamProxy(svc.Frigate, sessionIsActive))
+		r.With(auth.RequirePermission("cameras.view"), codes.guard).Get("/api/cameras/{name}/snapshot", camerasHandler.GetSnapshot)
+		r.With(auth.RequirePermission("cameras.view"), codes.guard).Get("/api/cameras/{name}/stream", StreamProxy(svc.Frigate, func(r *http.Request) bool {
+			return sessionIsActive(r) && codes.watching(r)
+		}))
+		r.Get("/api/cameras/codes", codes.List)
+		r.Post("/api/cameras/{name}/open", codes.Open)
+		r.Post("/api/cameras/{name}/close", codes.Close)
+		r.With(auth.RequirePermission("settings.edit")).Put("/api/cameras/{name}/code", codes.Set)
 		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/events", camerasHandler.ListEvents)
 		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/events/{eventId}/thumbnail", camerasHandler.GetEventThumbnail)
 		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/events/{eventId}/snapshot", camerasHandler.GetEventSnapshot)

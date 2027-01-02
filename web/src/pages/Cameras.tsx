@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { Camera, CameraEvent } from '../api/client';
+import { CameraCode } from '../components/cameras/CameraCode';
 import { CameraGrid } from '../components/cameras/CameraGrid';
 import { EventTimeline } from '../components/cameras/EventTimeline';
 import { EventViewer } from '../components/cameras/EventViewer';
+import { Dialog } from '../components/ui/Dialog';
 import { Segmented } from '../components/ui/Segmented';
+import { useOpenedCamera } from '../hooks/useCameraCodes';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useIdle, useScreensaverBlock } from '../contexts/IdleContext';
 
@@ -18,10 +21,14 @@ export function Cameras() {
   const isIdle = useIdle();
   useScreensaverBlock(Boolean(selectedCamera) && screensaverLocked);
 
-  const closeCamera = () => {
+  const closeCamera = useCallback(() => {
     setSelectedCamera(null);
     setScreensaverLocked(false);
-  };
+  }, []);
+  const { codes, asks, ready, open } = useOpenedCamera(selectedCamera?.name, closeCamera);
+  const shown = ready ? selectedCamera?.name : undefined;
+  // The screensaver covers the camera, so it asks again after that.
+  if (isIdle && selectedCamera && codes?.includes(selectedCamera.name)) closeCamera();
 
   const selectCamera = (camera: Camera) => {
     setSelectedCamera(camera);
@@ -60,9 +67,10 @@ export function Cameras() {
         {(!narrow || view === 'grid') && (
           <CameraGrid
             onSelect={selectCamera}
-            selectedCameraName={selectedCamera?.name}
-            liveCameraName={isIdle ? undefined : selectedCamera?.name}
-            streamGrid={!isIdle && !selectedCamera}
+            codes={codes}
+            selectedCameraName={shown}
+            liveCameraName={isIdle ? undefined : shown}
+            streamGrid={!isIdle && !shown}
             onClose={closeCamera}
             screensaverLocked={screensaverLocked}
             onToggleScreensaverLock={() => setScreensaverLocked((locked) => !locked)}
@@ -75,6 +83,11 @@ export function Cameras() {
           </section>
         )}
       </div>
+      {asks && selectedCamera && (
+        <Dialog title={selectedCamera.name.replace(/_/g, ' ')} description="Enter the code to watch live." size="small" className="camera-code-dialog" onClose={closeCamera}>
+          <CameraCode key={selectedCamera.name} camera={selectedCamera.name} onOpen={open} />
+        </Dialog>
+      )}
       {event && <EventViewer key={event.id} event={event} onClose={() => setEvent(null)} onLive={() => { setView('grid'); setSelectedCamera(cameraNamed(event.camera)); setEvent(null); }} />}
     </div>
   );

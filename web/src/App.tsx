@@ -135,7 +135,7 @@ function QuerySync() {
       if (msg.type === 'countdowns_updated') invalidateQueriesWithPrefix('/api/countdowns');
       if (msg.type === 'permissions_updated' && (msg.payload as { memberId: string }).memberId === memberId) refreshUser();
       if (msg.type === 'settings_updated') {
-        for (const prefix of ['/api/settings', '/api/config', '/api/weather', '/api/dashboard', '/api/calendar', '/api/chore-templates', '/api/tasks', '/api/activity', '/api/countdowns']) invalidateQueriesWithPrefix(prefix);
+        for (const prefix of ['/api/settings', '/api/config', '/api/weather', '/api/dashboard', '/api/calendar', '/api/chore-templates', '/api/tasks', '/api/activity', '/api/countdowns', '/api/cameras/codes']) invalidateQueriesWithPrefix(prefix);
       }
       if (msg.type === 'timers_updated') invalidateQueriesWithPrefix('/api/timers');
     }, [memberId, refreshUser])

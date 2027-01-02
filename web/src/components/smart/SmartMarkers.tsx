@@ -1,6 +1,8 @@
 import { askConfirm } from '../../lib/confirm';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../api/client';
+import { CameraCode } from '../cameras/CameraCode';
+import { isEntityOf, useCameraCodes, useOpenedCamera } from '../../hooks/useCameraCodes';
 import { Dialog } from '../ui/Dialog';
 import { Choose } from './Choose';
 import { feedAddress, warmUpVideo } from './feed';
@@ -49,6 +51,17 @@ function Icon({ kind }: { kind: Kind }) {
       )}
     </svg>
   );
+}
+
+/** The live picture, after the code if the camera has one. */
+function CodeFirst({ entity, onClose, children }: { entity: string; onClose: () => void; children: ReactNode }) {
+  const camera = useCameraCodes()?.find((name) => isEntityOf(name, entity));
+  const latest = useRef(onClose);
+  useEffect(() => { latest.current = onClose; });
+  const leave = useCallback(() => latest.current(), []);
+  const { codes, asks, open } = useOpenedCamera(camera, leave);
+  if (asks && camera) return <CameraCode camera={camera} onOpen={open} />;
+  return codes ? children : <p role="status">Connecting…</p>;
 }
 
 function Feed({ id, title }: { id: string; title: string }) {
@@ -530,10 +543,10 @@ export function SmartMarkers({
               )}
               {commandError && <p role="alert">{commandError}</p>}
             </>
-          ) : current.kind === 'nanit' ? (
-            <NanitFeed key={selected} id={selected} title={current.label} />
           ) : (
-            <Feed key={selected} id={selected} title={current.label} />
+            <CodeFirst key={selected} entity={current.camera ?? ''} onClose={close}>
+              {current.kind === 'nanit' ? <NanitFeed id={selected} title={current.label} /> : <Feed id={selected} title={current.label} />}
+            </CodeFirst>
           )}
         </Dialog>
       )}

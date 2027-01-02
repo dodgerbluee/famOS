@@ -9,6 +9,8 @@ import { CameraTileStream, effectiveCandidates, hasSubstream, idleSnapshot, orde
 import type { MediaSourceLike, SocketLike, StreamQuality } from './cameraTileStream';
 
 interface CameraGridProps {
+  /** The cameras that ask for a code. Undefined until that is known. */
+  codes?: string[];
   onSelect?: (camera: Camera) => void;
   selectedCameraName?: string;
   liveCameraName?: string;
@@ -23,7 +25,7 @@ type Settings = Record<string, string>;
 const SNAPSHOT_REFRESH_MS = 10_000;
 const QUALITY_KEY = 'camera-quality';
 
-export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, streamGrid = false, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraGridProps) {
+export function CameraGrid({ codes, onSelect, selectedCameraName, liveCameraName, streamGrid = false, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraGridProps) {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [configured, setConfigured] = useState(true);
@@ -182,7 +184,9 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
           fitMode={cameraFitModes[cam.name] || 'cover'}
           disableDrag={isMobile}
           selected={selectedCameraName === cam.name}
-          shouldStream={streamGrid || liveCameraName === cam.name}
+          covered={selectedCameraName !== cam.name && (!codes || codes.includes(cam.name))}
+          coded={codes?.includes(cam.name)}
+          shouldStream={liveCameraName === cam.name || streamGrid && Boolean(codes) && !codes?.includes(cam.name)}
           snapshotVersion={snapshotVersion}
           // Small tiles never need the full stream; decoding several is what heats a Pi.
           quality={selectedCameraName === cam.name ? quality : 'sd'}
@@ -206,6 +210,9 @@ interface CameraTileProps {
   fitMode: 'cover' | 'contain';
   disableDrag?: boolean;
   selected?: boolean;
+  /** Nothing of the picture may show. */
+  covered?: boolean;
+  coded?: boolean;
   shouldStream?: boolean;
   snapshotVersion: number;
   quality: StreamQuality;
@@ -215,7 +222,7 @@ interface CameraTileProps {
   onToggleScreensaverLock?: () => void;
 }
 
-function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragEnd, fitMode, disableDrag, selected = false, shouldStream = false, snapshotVersion, quality, onToggleQuality, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraTileProps) {
+function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragEnd, fitMode, disableDrag, selected = false, covered = false, coded = false, shouldStream = false, snapshotVersion, quality, onToggleQuality, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const controller = useRef<CameraTileStream | null>(null);
   const [stream, setStream] = useState(idleSnapshot);
@@ -297,7 +304,7 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
       onClick={selected ? undefined : () => onSelect?.(camera)}
       role={selected ? undefined : 'button'}
       tabIndex={selected ? undefined : 0}
-      aria-label={selected ? undefined : `Open ${camera.name.replace(/_/g, ' ')}`}
+      aria-label={selected ? undefined : `Open ${camera.name.replace(/_/g, ' ')}${coded ? ', needs a code' : ''}`}
       onKeyDown={selected ? undefined : (event) => {
         if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
         event.preventDefault();
@@ -305,7 +312,7 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
       }}
     >
       <div className={selected ? 'relative h-full w-full bg-black' : 'camera-picture relative w-full bg-black'}>
-        {(!shouldStream || !liveReady) && (
+        {!covered && (!shouldStream || !liveReady) && (
           <img
             src={`${camera.snapshotUrl}?h=${selected ? 1080 : 360}&t=${snapshotVersion}`}
             alt={camera.name}
@@ -361,7 +368,14 @@ function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragE
         </div>
       )}
 
-	  {!shouldStream && !selected && (
+      {coded && !selected && (
+        <div className="camera-covered">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3M12 14.500v2" /></svg>
+          Enter code to watch
+        </div>
+      )}
+
+	  {!shouldStream && !selected && !covered && (
 		<div className="absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-2xs font-semibold uppercase text-white/70">Snapshot</div>
 	  )}
 
