@@ -2,7 +2,7 @@ import { MoneyInput } from '../components/ui/MoneyInput';
 import { display } from '../lib/display';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, type Redemption, type Reward } from '../api/client';
+import { api, REWARDS_PATH, type Redemption, type Reward } from '../api/client';
 import { RewardRequests } from '../components/cash/RewardRequests';
 import { refreshCash, useCanActFor, useCash } from '../components/cash/useCash';
 import { Avatar } from '../components/ui/Avatar';
@@ -24,14 +24,13 @@ const CATEGORIES: Record<string, { label: string; icon: string }> = {
   treats: { label: 'Treats', icon: '🍦' },
   other: { label: 'Other', icon: '🎁' },
 };
-const REWARDS = '/api/rewards?active=true';
 
 export function RewardStore() {
   const { user, hasPermission } = useAuth();
   const currencyName = useCurrencyName();
   const canActFor = useCanActFor();
   const [params, setParams] = useSearchParams();
-  const { data: rewards, error, loading, refetch } = useQuery<Reward[]>(REWARDS, () => api.get(REWARDS));
+  const { data: rewards, error, loading, refetch } = useQuery<Reward[]>(REWARDS_PATH, () => api.get(REWARDS_PATH));
   const { kids, requests } = useCash();
   const [asking, setAsking] = useState<Reward | null>(null);
   const [editing, setEditing] = useState<Reward | 'new' | null>(null);

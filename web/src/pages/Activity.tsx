@@ -9,7 +9,7 @@ import { addDaysInTimezone, formatDate, getDateKey, todayInTimezone, useTimezone
 type Kind = 'chore' | 'task';
 
 function statusClass(total: number, completed: number, today: boolean) {
-  if (total === 0) return 'text-ink-muted bg-panel-hover/60 border-border-subtle';
+  if (total === 0) return 'day-skip';
   if (completed >= total) return 'text-[#07180f] bg-emerald-500 border-emerald-300/40';
   if (completed > 0) return 'text-[#07180f] bg-amber-400 border-amber-200/40';
   if (today) return 'text-ink bg-panel-hover border-brand-soft/70';
@@ -21,7 +21,7 @@ export function Activity({ kind }: { kind: Kind }) {
   const [memberId, setMemberId] = useState('all');
   const [period, setPeriod] = useState(0);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [selectedDate, setSelectedDate] = useState(() => getDateKey(new Date(), timezone));
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const today = useToday();
   const { data = [], error } = useActivity(kind);
   const chores = kind === 'chore';
@@ -49,7 +49,7 @@ export function Activity({ kind }: { kind: Kind }) {
     return result;
   }, [data, kind, memberId]);
 
-  const selectedDay = dates.includes(selectedDate) ? selectedDate : dates[dates.length - 1];
+  const selectedDay = selectedDate && dates.includes(selectedDate) ? selectedDate : dates[dates.length - 1];
   const selectedRows = data.filter((row) => row.kind === kind && row.dateKey === selectedDay && (memberId === 'all' || row.memberId === memberId));
   const selectedTotal = selectedRows.reduce((sum, row) => sum + row.total, 0);
   const selectedCompleted = selectedRows.reduce((sum, row) => sum + row.completed, 0);
@@ -87,6 +87,7 @@ export function Activity({ kind }: { kind: Kind }) {
           <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm bg-emerald-500" />All done</span>
           <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm bg-amber-400" />Some</span>
           <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm bg-rose-500" />Missed</span>
+          <span className="flex items-center gap-1"><i className="day-skip size-2.5 rounded-sm border" />Nothing to do</span>
           <span className="flex items-center gap-1"><i className="size-2.5 rounded-sm border border-brand-soft/70 bg-panel-hover" />Today, not started</span>
         </div>
       </section>

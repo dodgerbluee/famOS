@@ -407,7 +407,7 @@ test('a chore without a reward shows no money', async ({ browser, request }) => 
   const created = await request.post('/api/chore-templates', { data: { title: 'Fold socks', recurrence: 'daily', rewardAmount: 50, assignedMembers: [id] } });
   const page = await pageFor(browser, 'alex');
   await page.goto('/chores');
-  const board = page.getByRole('region', { name: "Juniper's chores" });
+  const board = page.getByRole('region', { name: "Juniper's chores", exact: true });
   await expect(board).toContainText('$0.50');
   await board.getByRole('button', { name: 'Edit Fold socks' }).click();
   await page.getByLabel(/^Reward/).fill('');
@@ -418,6 +418,136 @@ test('a chore without a reward shows no money', async ({ browser, request }) => 
   await expect(board).toContainText('All done!');
   await expect(board).not.toContainText(/\$|Earned/);
   await request.delete(`/api/chore-templates/${(await created.json() as { id: string }).id}`);
+});
+
+test('a long list of chores scrolls by itself, and the page stays put', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await kid(request, 'Hazel');
+  const made: string[] = [];
+  for (let n = 1; n <= 18; n++) {
+    const created = await request.post('/api/chore-templates', { data: { title: `Long list ${n}`, recurrence: 'daily', assignedMembers: [id] } });
+    made.push((await created.json() as { id: string }).id);
+  }
+  const page = await pageFor(browser, 'alex');
+  const list = page.getByRole('region', { name: "Hazel's chores, list" });
+  for (const [width, height] of [[1920, 1080], [1366, 768], [820, 1180]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/chores');
+    await expect(list.getByText('Long list 18')).toBeAttached();
+    expect(await page.locator('#page').evaluate((main) => main.scrollHeight - main.clientHeight), `${width}x${height}`).toBeLessThanOrEqual(1);
+    expect(await list.evaluate((element) => element.scrollHeight - element.clientHeight), `${width}x${height}`).toBeGreaterThan(50);
+  }
+  await page.getByRole('region', { name: "Hazel's chores", exact: true }).getByRole('button', { name: /^\+\d+ more$/ }).click();
+  await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(50);
+  expect(await problems(page)).toEqual([]);
+  for (const one of made) await request.delete(`/api/chore-templates/${one}`);
+});
+
+test('adults have a board each on the other side of Chores', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/chores');
+  await page.getByRole('navigation', { name: 'Whose list' }).getByRole('link', { name: 'Adults' }).click();
+  await expect(page).toHaveURL(/\/tasks$/);
+  await expect(page.getByRole('navigation').last().getByRole('link', { name: 'Chores' })).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: '+ Add task' }).click();
+  await page.getByLabel('Task', { exact: true }).fill('Renew passports');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add task' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const task = page.getByRole('checkbox', { name: /Renew passports/ });
+  await expect(task).toBeEnabled();
+  expect(await problems(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Next day' }).click();
+  await expect(task).toBeHidden();
+  await page.getByRole('button', { name: 'Back to today' }).click();
+  const saved = page.waitForResponse((response) => /\/api\/tasks\/\d+\/complete$/.test(response.url()));
+  await task.click();
+  await saved;
+  await expect(task).toBeChecked();
+  // The page opens on today, even when the family's timezone is known late.
+  await page.route('**/api/config', async (route) => { await new Promise((resolve) => setTimeout(resolve, 600)); await route.fallback(); });
+  await page.reload();
+  await expect(page.getByRole('group', { name: 'Choose a day' })).toContainText('Today');
+  await expect(task).toBeChecked();
+  await page.getByRole('button', { name: 'Edit Renew passports' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('alertdialog').or(page.getByRole('dialog')).last().getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(task).toHaveCount(0);
+});
+
+test('what is playing shows beside the menu and can be paused', async ({ browser }) => {
+  const page = await pageFor(browser, 'alex');
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  let state = 'playing';
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch();
+    const config = await response.json() as { connected?: Record<string, boolean> };
+    await route.fulfill({ response, json: { ...config, connected: { ...config.connected, music: true } } });
+  });
+  await page.route('**/api/music/**', (route) => {
+    const url = route.request().url();
+    if (route.request().method() === 'POST') { state = 'paused'; return route.fulfill({ json: {} }); }
+    if (url.includes('now-playing')) return route.fulfill({ json: { playerId: 'kitchen', playerName: 'Kitchen', track: 'Low Lantern', artist: '', artwork: '', state, volume: 20, available: true } });
+    return route.fulfill({ json: { playlists: [], albums: [], artists: [], players: [{ id: 'kitchen', name: 'Kitchen', default: true, available: true }] } });
+  });
+  await page.goto('/chores');
+  const player = page.getByRole('region', { name: 'Now playing' });
+  await expect(player).toContainText('Low Lantern');
+  await player.getByRole('button', { name: 'Pause' }).click();
+  await expect(player.getByRole('button', { name: 'Play' })).toBeVisible();
+  await player.getByRole('link').click();
+  await expect(page).toHaveURL(/\/music$/);
+  await expect(player).toBeHidden();
+});
+
+test('the house on Home opens the house, and its rooms fill the screen', async ({ browser }) => {
+  const page = await pageFor(browser, 'alex');
+  const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch();
+    const config = await response.json() as { connected?: Record<string, boolean> };
+    await route.fulfill({ response, json: { ...config, connected: { ...config.connected, smart: true } } });
+  });
+  let tapped = '';
+  const light = { id: 'light.office', name: 'Office lamp', state: 'on', kind: 'light', unit: '' };
+  await page.route('**/api/smart/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/settings')) return route.fulfill({ json: { mode: 'admin', connected: true, url: 'http://home', bindings: {}, profile: {
+      version: 1, rooms: ['Office', 'Foyer'],
+      photos: [{ name: 'Front', image: pixel, pins: [{ id: 1, x: 50, y: 60 }] }, { name: 'Office', room: 0, image: pixel, pins: [] }],
+      views: [{ level: 0, flat: false, portrait: false, bounds: [0, 0, 100, 50], pins: [{ id: 0, x: 25, y: 50 }, { id: 1, x: 75, y: 50 }], shapes: [[0, 'M0 0L50 0L50 50L0 50Z', '#8d6a4a', 'surface', '', 0], [1, 'M50 0L100 0L100 50L50 50Z', '#8d6a4a', 'surface', '', 0]] }],
+    } } });
+    if (path.endsWith('/areas')) return route.fulfill({ json: [{ id: 'office', name: 'Office', entities: [light] }, { id: 'foyer', name: 'Foyer', entities: [] }] });
+    if (path.endsWith('/control')) { tapped = route.request().postData() ?? ''; return route.fulfill({ json: {} }); }
+    return route.fallback();
+  });
+  for (const [width, height] of [[1366, 768], [1440, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    // It is opened from the house, so it has no place of its own in the menu.
+    await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'House' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Go inside' }).click();
+    await expect(page).toHaveURL(/\/smart$/);
+    await expect(page.getByRole('heading', { name: 'Our house' })).toBeVisible();
+    const rooms = page.getByRole('navigation', { name: 'Around the house' });
+    await rooms.getByRole('button', { name: /^Office/ }).click();
+    await expect(page.getByRole('heading', { name: 'Office', level: 1 })).toBeVisible();
+    const picture = await page.getByRole('img', { name: 'Office', exact: true }).boundingBox();
+    expect(picture!.width).toBeGreaterThanOrEqual(width);
+    expect(picture!.height).toBeGreaterThanOrEqual(height);
+    expect(Math.abs(picture!.x + picture!.width / 2 - width / 2), 'the picture is centered').toBeLessThan(2);
+    if (width < 1000) await page.getByRole('button', { name: 'Controls', exact: true }).click();
+    await page.getByRole('button', { name: 'Turn room off' }).click();
+    await expect.poll(() => tapped).toContain('light.office');
+    tapped = '';
+    if (width < 1000) await page.getByRole('button', { name: 'Close device panel' }).click();
+    expect(await problems(page)).toEqual([]);
+    await rooms.getByRole('button', { name: 'Floor plan' }).click();
+    await expect(page.getByRole('heading', { name: 'Floor plan' })).toBeVisible();
+    await page.getByRole('button', { name: 'Outside', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(page).toHaveURL(/\/$/);
+  }
 });
 
 test('two devices changing one note keep both versions', async ({ browser, request }) => {
@@ -833,7 +963,7 @@ test('changing page stays cheap with a full calendar', async ({ browser, request
   await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
   const built = () => page.evaluate(() => (window as unknown as { counts: { built: number } }).counts.built);
   const before = await built();
-  for (const name of ['Chores', 'Calendar', 'Tasks', 'Home', 'Calendar']) {
+  for (const name of ['Chores', 'Calendar', 'Notes', 'Home', 'Calendar']) {
     await menu.getByRole('link', { name }).click();
     await expect(page.locator('h1').filter({ visible: true })).toHaveCount(1);
   }

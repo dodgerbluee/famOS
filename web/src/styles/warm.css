@@ -36,7 +36,14 @@ html[data-theme='light'] .house-backdrop[data-soft='true'], .app-canvas:has(.chr
 .horizon-page :is(.horizon-dialog, .horizon-select-options) { --color-panel: var(--solid-panel); }
 .horizon-page:not(:has(.smart-page)) h1 { font-size: clamp(1.65rem, 2.5vw, 2.7rem); font-weight: 300; letter-spacing: -0.04em; line-height: 1.15; }
 
-/* Chores */
+/* Chores and tasks */
+.boards-page { display: flex; min-height: 100%; flex-direction: column; gap: 0.9rem; padding: 0.75rem var(--page-gutter); }
+/* Each list scrolls by itself and the page stays put. On a phone the boards are one column, and the page scrolls. */
+@media (min-width: 48rem) and (min-height: 37.5rem) {
+  .boards-page { height: 100%; }
+  .boards-page > * { flex: none; }
+  .boards-page > .chore-boards { min-height: 0; flex: 1; grid-auto-rows: minmax(19rem, auto); align-content: start; overflow-y: auto; scrollbar-width: thin; }
+}
 .chore-ring { position: relative; display: grid; width: var(--chore-ring-size, 8.5rem); aspect-ratio: 1; flex: none; place-items: center; container-type: inline-size; }
 .chore-ring svg { position: absolute; inset: 0; overflow: visible; transform: rotate(-90deg); }
 .chore-ring circle { fill: none; stroke: rgb(var(--wash) / 0.17); stroke-width: 4.5; stroke-linecap: round; transition: stroke 400ms; }
@@ -46,18 +53,25 @@ html[data-theme='light'] .house-backdrop[data-soft='true'], .app-canvas:has(.chr
 .chore-ring .horizon-avatar > * { font-size: 34cqi; }
 
 .chore-boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: var(--card-gap); }
+/* A wide screen has room for the whole family side by side. */
+@media (min-width: 64rem) { .chore-boards { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); } }
 .chore-board { display: flex; min-width: 0; flex-direction: column; gap: 0.75rem; padding: 1.1rem 1.1rem 0.8rem; border: 1px solid var(--color-border-subtle); border-radius: 1.75rem; background: var(--glass); }
 .chore-board[data-complete='true'] { border-color: rgb(var(--brand-rgb) / 0.6); box-shadow: 0 0 2.5rem rgb(var(--brand-rgb) / 0.14); }
 .chore-board > header { display: grid; justify-items: center; gap: 0.5rem; text-align: center; }
-/* A laptop is short: the name stands beside the photo, so more chores fit. */
-@media (min-width: 48rem) and (max-height: 950px) {
+/* A laptop is short, and a tablet stacks two rows: the name stands beside the photo, so more fits. */
+@media (min-width: 48rem) and (max-height: 950px), (min-width: 48rem) and (max-width: 63.99rem) {
   .chore-board { --chore-ring-size: 5.5rem; }
   .chore-board > header { grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; gap: 1rem; text-align: start; }
 }
 .chore-board h2 { font-size: 1.7rem; font-weight: 600; letter-spacing: -0.03em; line-height: 1.15; overflow-wrap: anywhere; }
 .chore-board[data-complete='true'] > header p { color: var(--color-brand-soft); }
-.chore-board > ul { display: grid; gap: 0.45rem; }
-.chore-board > ul > li { display: flex; gap: 0.25rem; }
+.chore-list { display: flex; min-height: 0; flex-direction: column; gap: 0.45rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.chore-list > * { flex: none; }
+.chore-list ul { display: grid; gap: 0.45rem; }
+.chore-list li { display: flex; gap: 0.25rem; }
+.chore-list h3 { padding: 0.4rem 0.2rem 0; color: var(--color-ink-muted); font-weight: 600; }
+.chore-list [data-overdue='true'] small { color: var(--color-negative); }
+.chore-board > .horizon-more-events { align-self: center; padding-inline: 1rem; }
 .chore-board .hz-check { border-radius: 1.1rem; background: rgb(var(--wash) / 0.06); }
 .chore-board .hz-check:hover:not(:disabled) { background: rgb(var(--wash) / 0.11); }
 .chore-board .hz-check[aria-checked='true'] b { text-decoration: none; }
@@ -87,4 +101,102 @@ html[data-theme='light'] .house-backdrop[data-soft='true'], .app-canvas:has(.chr
   .camera-wall { min-height: 0; grid-template: repeat(var(--rows), minmax(0, 1fr)) / repeat(var(--columns), minmax(0, 1fr)); align-content: stretch; }
   .camera-tile, .camera-tile .camera-picture { height: 100%; aspect-ratio: auto; }
   .camera-wall > [data-large] { grid-area: 1 / 1 / 3 / 3; border-color: rgb(var(--brand-rgb) / 0.6); }
+}
+
+/* Weather: the coming day as one line across the page */
+.weather-page { --cold: #9db4e8; --warm: #ffae63; display: flex; min-height: 100%; flex-direction: column; gap: 1rem; padding: 0.5rem var(--page-gutter) 0.75rem; }
+html[data-theme='light'] .weather-page { --cold: #4a68b0; --warm: #c2600f; }
+.weather-page > header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 0.5rem 2rem; }
+.weather-degrees { font-size: clamp(5rem, 8.5vw, 10rem); font-weight: 200; letter-spacing: -0.06em; line-height: 0.95; }
+.weather-summary { max-width: 32rem; font-size: clamp(1.2rem, 1.7vw, 2rem); font-weight: 300; line-height: 1.3; }
+.weather-hourly { position: relative; flex: none; margin-inline: calc(-1 * var(--page-gutter)); padding-top: 0.75rem; overflow-x: auto; scrollbar-width: thin; }
+.weather-hourly svg:not(.horizon-icon) { position: absolute; top: 0.75rem; left: 0; width: 100%; min-width: calc(24 * 3.5rem); height: var(--chart); overflow: visible; }
+.weather-hourly ol { --chart: clamp(8rem, 24dvh, 17rem); display: grid; min-width: calc(24 * 3.5rem); grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
+.weather-hourly { --chart: clamp(8rem, 24dvh, 17rem); }
+/* The line and the numbers over it share one scale: the warmest hour is at 24% of the chart, the coldest at 62%. */
+.weather-hourly li { position: relative; display: grid; justify-items: center; gap: 0.15rem; padding-top: var(--chart); text-align: center; }
+.weather-hourly b { position: absolute; top: calc(var(--chart) * (0.62 - var(--height) * 0.38) - 2.4rem); font-size: clamp(1.1rem, 1.35vw, 1.6rem); font-weight: 300; }
+.weather-hourly time { color: var(--color-ink-muted); font-size: max(0.85rem, var(--smallest-text)); white-space: nowrap; }
+.weather-hourly small, .weather-rain { min-height: 1.2em; color: var(--color-info); font-size: max(0.8rem, var(--smallest-text)); }
+/* A wall is read from across the room: every other hour, larger. */
+.weather-hourly li:nth-child(even) > * { visibility: hidden; }
+.weather-panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--card-gap); }
+.weather-panels > section { padding: 0.5rem 1.25rem; border: 1px solid var(--color-border-subtle); border-radius: 1.75rem; background: var(--glass); }
+.weather-days { display: grid; height: 100%; }
+.weather-days li { display: grid; min-height: 2.5rem; grid-template-columns: 3.4rem 1.5rem 2.6rem 2.5rem minmax(0, 1fr) 2.5rem; align-items: center; gap: 0.6rem; }
+.weather-days li + li { border-top: 1px solid var(--color-border-subtle); }
+.weather-days b { font-weight: 600; }
+.weather-condition { display: none; color: var(--color-ink-muted); }
+.weather-days i { position: relative; height: 0.4rem; border-radius: 1rem; background: rgb(var(--wash) / 0.1); }
+.weather-days i i { position: absolute; background: linear-gradient(90deg, var(--cold), var(--warm)); }
+.weather-readings { display: grid; height: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: space-evenly; gap: 0.75rem 1rem; padding-block: 0.5rem; }
+.weather-readings dt { color: var(--color-ink-muted); }
+.weather-readings dd { font-size: clamp(1.35rem, 1.5vw, 1.75rem); font-weight: 300; letter-spacing: -0.02em; line-height: 1.25; }
+.weather-readings small { margin-left: 0.4rem; font-size: max(0.85rem, var(--smallest-text)); letter-spacing: 0; }
+@media (min-width: 48rem) {
+  .weather-readings { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .weather-days li { grid-template-columns: 3.6rem 1.5rem 7.5rem 2.6rem 2.5rem minmax(0, 1fr) 2.5rem; }
+  .weather-condition { display: block; }
+}
+@media (min-width: 64rem) {
+  .weather-panels { flex: 1; grid-template-columns: 1.1fr 1fr; }
+  .weather-readings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 64rem) and (max-height: 950px) {
+  .weather-page { gap: 0.5rem; padding-block: 0.25rem; }
+  .weather-page h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .weather-degrees { font-size: 5rem; }
+  .weather-hourly, .weather-hourly ol { --chart: 18dvh; }
+  .weather-days li { min-height: 2.1rem; }
+  .weather-readings { gap: 0.2rem 1rem; padding-block: 0.1rem; }
+  .weather-readings dd { font-size: 1.2rem; }
+}
+
+/* Homelab */
+.lab-page { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--card-gap); }
+.lab-card { min-width: 0; padding: 1.25rem 1.5rem; border: 1px solid var(--color-border-subtle); border-radius: 1.75rem; background: var(--glass); }
+.lab-card h2 { font-size: 1.3rem; font-weight: 600; }
+.lab-count { display: flex; align-items: center; gap: 1.5rem; }
+.lab-count strong { font-size: clamp(4.5rem, 7vw, 8rem); font-weight: 200; letter-spacing: -0.06em; line-height: 1; }
+.lab-count p { font-size: clamp(1.15rem, 1.5vw, 1.7rem); font-weight: 300; line-height: 1.3; }
+.lab-services { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); column-gap: 2.4rem; }
+.lab-services li, .lab-requests li { display: flex; min-height: 3.5rem; align-items: center; gap: 0.75rem; padding-block: 0.5rem; border-top: 1px solid var(--color-border-subtle); }
+.lab-services i { width: 0.7rem; height: 0.7rem; flex: none; border-radius: 50%; background: var(--dot); box-shadow: 0 0 0.9rem var(--dot); }
+.lab-services li { --dot: var(--color-brand); }
+.lab-services [data-status='unstable'] { --dot: var(--color-warning); --tone: var(--color-warning); }
+.lab-services [data-status='failing'] { --dot: var(--color-negative); --tone: var(--color-negative); }
+.lab-card li > span:first-of-type { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.lab-card li b { display: block; font-weight: 600; }
+.lab-card li :is(small, em) { color: var(--tone, var(--color-ink-muted)); font-size: max(0.875rem, var(--smallest-text)); font-style: normal; }
+.lab-card li small { display: block; color: var(--color-ink-muted); }
+@media (min-width: 64rem) { .lab-page { grid-template-columns: 1.6fr 1fr; } }
+
+/* What is playing, beside the menu on every page where there is room */
+.mini-player { display: none; }
+@media (min-width: 82rem) {
+  .mini-player { display: flex; min-width: 0; max-width: 17rem; grid-area: 1 / 3; align-items: center; justify-self: end; gap: 0.5rem; margin-inline-end: var(--page-gutter); padding: 0.4rem 0.6rem 0.4rem 0.4rem; border: 1px solid rgb(var(--hair) / 0.3); border-radius: 1.5rem; background: var(--dock); backdrop-filter: blur(28px); }
+}
+@media not all and (min-width: 100rem) { .mini-player a > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+.mini-player a { display: flex; min-width: 0; min-height: 3rem; align-items: center; gap: 0.7rem; border-radius: 1.1rem; }
+.mini-player a > span:first-child { width: 3rem; flex: none; }
+.mini-player a > span:last-child { min-width: 0; }
+.mini-player :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-player b { font-weight: 600; }
+.mini-player small { color: var(--color-ink-muted); font-size: max(0.8rem, var(--smallest-text)); }
+.mini-player button { display: grid; width: 2.9rem; height: 2.9rem; flex: none; place-items: center; border-radius: 50%; background: var(--action); color: var(--on-action); }
+.mini-player button:disabled { opacity: 0.6; }
+
+/* The store on the Cash page */
+.cash-store { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--card-gap); }
+.cash-store a { display: flex; min-height: 4.5rem; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 1.1rem; border: 1px solid var(--color-border-subtle); border-radius: 1.4rem; background: var(--glass); font-weight: 600; }
+.cash-store a:hover { background: var(--color-panel-hover); }
+.cash-store span:last-child { font-size: 1.25rem; font-weight: 300; }
+
+/* The house on Home is the way into it. Where Home fits one screen, all of the picture beside the day can be tapped. */
+.house-link { display: inline-grid; align-self: flex-start; margin-top: 0.6rem; border-radius: 1.5rem; }
+.house-link > span { display: inline-flex; min-height: 2.75rem; align-items: center; gap: 0.5rem; padding: 0.4rem 1.1rem 0.4rem 0.9rem; border: 1px solid rgb(var(--hair) / 0.35); border-radius: 999px; background: var(--dock); color: var(--color-ink); font-weight: 600; text-shadow: none; }
+.house-link:hover > span { border-color: var(--color-brand); color: var(--color-brand-soft); }
+@media (min-width: 64rem) and (orientation: landscape) {
+  .fixed-horizon-day-band { position: relative; }
+  .house-link:not(.house-link--plain) { position: absolute; z-index: 1; top: 0; bottom: 0; left: calc(100% + 1.5rem); width: calc(100vw - 100% - 1.5rem - 2 * var(--page-gutter)); margin: 0; place-items: end; }
 }

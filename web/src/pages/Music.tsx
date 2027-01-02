@@ -11,6 +11,7 @@ import {
   MUSIC_SEARCH_MAX_CHARS,
   MUSIC_SECTIONS,
   MUSIC_SORTS,
+  MUSIC_SPEAKERS_PATH,
   MUSIC_STATUS_POLL_MS,
   MUSIC_TOUCH_TARGET_CLASS,
   MUSIC_VOLUME_MAX,
@@ -42,7 +43,7 @@ import {
   type MusicSectionId,
   type MusicSort,
 } from '../api/music';
-import { readStoredLibrary, writeStoredLibrary, readStoredMusicConnection, writeStoredMusicConnection, clearStoredAlbumListings } from '../api/musicStorage';
+import { readStoredLibrary, readStoredPlayer, writeStoredPlayer, writeStoredLibrary, readStoredMusicConnection, writeStoredMusicConnection, clearStoredAlbumListings } from '../api/musicStorage';
 import { musicErrorMessage, musicIsNotConfigured } from '../api/musicErrors';
 import { ItemArtwork, MediaCard, MusicNoteIcon, PagerArrow, SectionIcon } from '../components/music/MusicParts';
 import { useMusicSlider } from '../hooks/useMusicSlider';
@@ -53,29 +54,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { discardQueries, invalidateQuery, useQuery } from '../lib/query';
 
 /**
- * The speaker a family member last chose. It only survives if the server still
- * approves it, so a removed speaker falls back to the default one on the next
- * visit instead of sending an id the server would refuse.
- */
-const PLAYER_STORAGE_KEY = 'famos.music.player';
-
-function readStoredPlayer(): string {
-  try {
-    return window.localStorage.getItem(PLAYER_STORAGE_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function writeStoredPlayer(playerId: string) {
-  try {
-    window.localStorage.setItem(PLAYER_STORAGE_KEY, playerId);
-  } catch {
-    // A private browser keeps the choice for this page visit only.
-  }
-}
-
-/**
  * Covers are square and as many fit in a row as the room beside the player
  * allows, so the grid is sized by the artwork. Both
  * the listing and the loading skeleton use it, which is what keeps the page
@@ -83,7 +61,6 @@ function writeStoredPlayer(playerId: string) {
  */
 const MUSIC_GRID_CLASS = 'music-page-grid grid';
 
-const SPEAKERS_KEY = musicLibraryPath({ section: 'players' });
 const TRANSPORT = {
   previous: 'M5 5h2v14H5zm13 0L7 12l11 7z',
   play: 'M8 5v14l11-7z',
@@ -191,14 +168,14 @@ export function Music() {
     staleTime: MUSIC_LIBRARY_CACHE_MS,
     refetchInterval: refreshAlbums && visible ? MUSIC_LIBRARY_CACHE_MS : 0,
   });
-  const speakers = useQuery<MusicLibraryResponse>(SPEAKERS_KEY, () => api.get(SPEAKERS_KEY), {
+  const speakers = useQuery<MusicLibraryResponse>(MUSIC_SPEAKERS_PATH, () => api.get(MUSIC_SPEAKERS_PATH), {
     enabled: online && visible,
     staleTime: MUSIC_LIBRARY_CACHE_MS,
     refetchInterval: MUSIC_LIBRARY_CACHE_MS,
   });
   const connection = speakers.data?.albumServerId || (!online ? readStoredMusicConnection(familyId) : '');
   const storedLibrary = useMemo(() => persistLibrary && !(albumsEdited && refreshAlbums) ? readStoredLibrary(libraryKey, familyId, connection) : null, [libraryKey, persistLibrary, albumsEdited, refreshAlbums, familyId, connection]);
-  const storedSpeakers = useMemo(() => readStoredLibrary(SPEAKERS_KEY, familyId, connection), [familyId, connection]);
+  const storedSpeakers = useMemo(() => readStoredLibrary(MUSIC_SPEAKERS_PATH, familyId, connection), [familyId, connection]);
   const refreshLibrary = library.refetch;
   const refreshSpeakers = speakers.refetch;
   useEffect(() => {
@@ -224,7 +201,7 @@ export function Music() {
     if (musicIsNotConfigured(speakers.error)) writeStoredMusicConnection(familyId, '');
     else if (speakers.data?.albumServerId) {
       writeStoredMusicConnection(familyId, speakers.data.albumServerId);
-      writeStoredLibrary(SPEAKERS_KEY, speakers.data, familyId, speakers.data.albumServerId);
+      writeStoredLibrary(MUSIC_SPEAKERS_PATH, speakers.data, familyId, speakers.data.albumServerId);
     }
   }, [speakers.data, speakers.error, familyId]);
 

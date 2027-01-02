@@ -62,6 +62,9 @@
   /* Thin lines and washes over a panel, and how much of a calendar's own color its text keeps. */
   --hair: 230 214 196;
   --wash: 255 255 255;
+  /* A day with nothing to do. */
+  --skip: #35435f;
+  --on-skip: #c3d0ea;
   /* The bright colors, for washes and lines over a panel in either theme. */
   --brand-rgb: 255 183 101;
   --positive-rgb: 98 232 176;
@@ -129,34 +132,34 @@
   --smart-amber-98: #faf9f8;
   --smart-black-a33: #0005;
   --smart-black-a40: #0006;
-  --smart-blue-11: #091b2e;
-  --smart-blue-11-a15: #14182526;
-  --smart-blue-11-a50: #091b2e80;
-  --smart-blue-12-a48: #091d347a;
-  --smart-blue-12-a95: #0b1b30f2;
-  --smart-blue-13-a70: #0c2035b3;
-  --smart-blue-15: #10243a;
-  --smart-blue-15-2: #10253c;
-  --smart-blue-15-a90: #10223be6;
-  --smart-blue-15-a93: #132837ed;
-  --smart-blue-16: #102941;
-  --smart-blue-17: #142b45;
-  --smart-blue-21-a65: #193651a6;
-  --smart-blue-27: #284360;
-  --smart-blue-28: #244669;
-  --smart-blue-3-a44: #05060970;
-  --smart-blue-31-a36: #2850755c;
-  --smart-blue-32: #315274;
-  --smart-blue-4: #07090e;
-  --smart-blue-84: #afdcff;
-  --smart-blue-84-a19: #afdcff30;
-  --smart-blue-86: #badcff;
-  --smart-blue-87: #cbdcf2;
-  --smart-blue-9-a90: #11151de6;
-  --smart-blue-90: #cde7ff;
-  --smart-blue-91: #d0e5ff;
-  --smart-blue-91-2: #d2eaff;
-  --smart-blue-93: #e2eaf6;
+  --smart-blue-11: #141b23;
+  --smart-blue-11-a15: #191b2026;
+  --smart-blue-11-a50: #141b2380;
+  --smart-blue-12-a48: #151e287a;
+  --smart-blue-12-a95: #161c25f2;
+  --smart-blue-13-a70: #182029b3;
+  --smart-blue-15: #1c252e;
+  --smart-blue-15-2: #1d262f;
+  --smart-blue-15-a90: #1c242fe6;
+  --smart-blue-15-a93: #1d262ded;
+  --smart-blue-16: #1e2933;
+  --smart-blue-17: #222c37;
+  --smart-blue-21-a65: #293541a6;
+  --smart-blue-27: #384450;
+  --smart-blue-28: #384655;
+  --smart-blue-3-a44: #06070870;
+  --smart-blue-31-a36: #3e4f5f5c;
+  --smart-blue-32: #445261;
+  --smart-blue-4: #090a0c;
+  --smart-blue-84: #c6d9e8;
+  --smart-blue-84-a19: #c6d9e830;
+  --smart-blue-86: #cedceb;
+  --smart-blue-87: #d6dde7;
+  --smart-blue-9-a90: #14161ae6;
+  --smart-blue-90: #dce6f0;
+  --smart-blue-91: #dee6f1;
+  --smart-blue-91-2: #dfe9f2;
+  --smart-blue-93: #e8ebf0;
   --smart-cyan-83: #a7e5ff;
   --smart-cyan-85-a54: #b2e6ff8a;
   --smart-gray-43: #696875;
@@ -168,20 +171,20 @@
   --smart-gray-80: #ccc8d1;
   --smart-green-69: #77ebba;
   --smart-green-69-a50: #77ebba80;
-  --smart-indigo-11-a16: #15152129;
-  --smart-indigo-11-a92: #151822eb;
-  --smart-indigo-23-a94: #302b49ef;
-  --smart-indigo-5-a68: #0c0b10ad;
-  --smart-indigo-70: #aaaaba;
-  --smart-indigo-8: #111218;
-  --smart-indigo-83: #d1cfda;
-  --smart-indigo-85-a57: #c2b4ff91;
-  --smart-indigo-9-a91: #13141ce8;
+  --smart-indigo-11-a16: #18181e29;
+  --smart-indigo-11-a92: #191a1eeb;
+  --smart-indigo-23-a94: #363440ef;
+  --smart-indigo-5-a68: #0d0c0fad;
+  --smart-indigo-70: #afafb5;
+  --smart-indigo-8: #131316;
+  --smart-indigo-83: #d3d2d7;
+  --smart-indigo-85-a57: #d0cae991;
+  --smart-indigo-9-a91: #161619e8;
   --smart-pink-15: #2a2227;
   --smart-red-24-a44: #49343270;
   --smart-red-84: #ffbdad;
-  --smart-violet-83: #d3cfd9;
-  --smart-violet-89: #d5c7ff;
+  --smart-violet-83: #d4d2d6;
+  --smart-violet-89: #ddd7ef;
   --smart-white: #fff;
   --smart-white-a10: #ffffff1a;
   --smart-white-a11: #ffffff1c;
@@ -229,6 +232,9 @@ html[data-theme='light'] {
   --horizon-text: linear-gradient(#2a2119, #2a2119);
   --hair: 120 96 68;
   --wash: 74 48 20;
+  /* A day with nothing to do. */
+  --skip: #cfd8ea;
+  --on-skip: #3c4a68;
   --tint: 40%;
   --shade: rgb(80 50 20 / 0.16);
   --bar: transparent;
@@ -269,6 +275,9 @@ html[data-theme='light'] :is(.dark-scene, .app-canvas:has(.smart-page), .app-can
   --horizon-text: linear-gradient(#faf6f0, #faf6f0);
   --hair: 230 214 196;
   --wash: 255 255 255;
+  /* A day with nothing to do. */
+  --skip: #35435f;
+  --on-skip: #c3d0ea;
   --tint: 100%;
   --shade: rgb(0 0 0 / 0.4);
   --bar: transparent;
@@ -285,49 +294,7 @@ html[data-theme='light'] :is(.dark-scene, .app-canvas:has(.smart-page), .app-can
   color-scheme: dark;
 }
 
-/* Smart keeps its own night blue. */
-.app-canvas:has(.smart-page) { --horizon-sky: #152844; --horizon-mid: #0a1525; --horizon-top: #1c3554; --color-canvas: #061019; }
-.smart-page {
-  --radius-control: 12px;
-  --radius-card: 16px;
-  --radius-dialog: 22px;
-  --horizon-glow: linear-gradient(90deg, transparent, #54d7ff, #9673ff, #ff73bb, transparent);
-  --color-canvas: #061019;
-  --color-panel: #0e1d30;
-  --color-panel-raised: #14263d;
-  --color-panel-hover: #203650;
-  --color-border: #344a65;
-  --color-border-subtle: #263950;
-  --color-ink: #f7fbff;
-  --color-ink-muted: #acbacf;
-  --color-ink-faint: #8fa0b7;
-  --color-brand: #a28aff;
-  --color-brand-strong: #6d50d2;
-  --color-brand-soft: #cbbaff;
-  --color-positive: #62e8b0;
-  --color-negative: #ff8ba1;
-  --color-warning: #ffd166;
-  --color-info: #59d8ff;
-  --color-highlight: #ff93cd;
-  --color-accent-peach: #f2ad7f;
-  --horizon-sky: #152844;
-  --horizon-mid: #0a1525;
-  --horizon-top: #1c3554;
-  --horizon-text: linear-gradient(100deg, #fff, #a4ddff 58%, #d0b7ff);
-  --hair: 174 195 225;
-  --wash: 255 255 255;
-  --tint: 100%;
-  --shade: rgb(0 0 0 / 0.4);
-  --bar: rgb(8 18 34 / 0.45);
-  --dock: linear-gradient(160deg, rgb(144 181 231 / 0.19), rgb(17 32 54 / 0.88));
-  --action: var(--color-brand-soft);
-  --action-hover: #ddd1ff;
-  --on-action: #17102e;
-  --color-on-brand: #fff;
-  --brand-rgb: 162 138 255;
-  color: var(--color-ink);
-  color-scheme: dark;
-}
+.smart-page { color: var(--color-ink); color-scheme: dark; }
 
 @media (min-width: 56.25rem) {
   :root { --dashboard-gap: 12px; }

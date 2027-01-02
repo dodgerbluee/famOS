@@ -19,7 +19,8 @@ import { HorizonIcon, HorizonWeatherIcon } from './HorizonIcon';
 import { useAuth } from '../../contexts/AuthContext';
 import { useShell } from '../../contexts/ShellContext';
 import { eventsOn, eventTimeOn } from '../../lib/calendar';
-import { isRecurringTaskUpcoming, taskDateKey } from '../../lib/taskDates';
+import { tasksOn } from '../../lib/dayTasks';
+import { taskDateKey } from '../../lib/taskDates';
 import { invalidateQuery, useQuery } from '../../lib/query';
 import { formatDuration, secondsLeft, isFinished, shownTimers } from '../../lib/timers';
 import { getTimers } from '../../lib/timerQuery';
@@ -153,11 +154,7 @@ function ParentTasks({ member, todayKey }: { member: FamilyMember; todayKey: str
     enabled: location.pathname === '/' && Boolean(member.vikunjaProjectId),
     refetchInterval: 60_000,
   });
-  const relevant = (data ?? []).filter((task) => {
-    if (task.recurring) return !isRecurringTaskUpcoming(task, todayKey, todayKey, timezone);
-    const dueKey = taskDateKey(task.dueDate, timezone);
-    return dueKey !== null && dueKey <= todayKey && (!task.done || dueKey >= todayKey);
-  });
+  const relevant = tasksOn(data ?? [], todayKey, todayKey, (moment) => taskDateKey(moment, timezone)).due;
   const done = relevant.filter((task) => task.done).length;
   const status = !member.vikunjaProjectId ? 'No task list'
     : error ? 'Tasks unavailable'

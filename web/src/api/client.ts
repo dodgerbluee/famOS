@@ -232,6 +232,8 @@ export interface CheckOffResult {
   payoutFailed?: boolean;
 }
 
+export const REWARDS_PATH = '/api/rewards?active=true';
+
 export interface Reward {
   id: string;
   name: string;
@@ -460,6 +462,8 @@ export interface VikunjaTaskSimple {
   title: string;
   description?: string;
   done: boolean;
+  /** The day it was finished. */
+  doneOn?: string;
   startDate?: string;
   dueDate?: string;
   createdAt?: string;

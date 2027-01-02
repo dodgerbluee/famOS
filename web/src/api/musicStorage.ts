@@ -119,3 +119,26 @@ export function writeStoredLibrary(key: string, data: MusicLibraryResponse, fami
     // A private browser keeps the library for this page visit only.
   }
 }
+
+/**
+ * The speaker a family member last chose. It only survives if the server still
+ * approves it, so a removed speaker falls back to the default one on the next
+ * visit instead of sending an id the server would refuse.
+ */
+const PLAYER_STORAGE_KEY = 'famos.music.player';
+
+export function readStoredPlayer(): string {
+  try {
+    return window.localStorage.getItem(PLAYER_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function writeStoredPlayer(playerId: string) {
+  try {
+    window.localStorage.setItem(PLAYER_STORAGE_KEY, playerId);
+  } catch {
+    // A private browser keeps the choice for this page visit only.
+  }
+}

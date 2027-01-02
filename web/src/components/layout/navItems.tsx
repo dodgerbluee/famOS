@@ -7,6 +7,10 @@ export interface NavItem {
   permission: string;
   /** The service this page shows. It stays out of the menu until that is connected. */
   service?: string;
+  /** The other side of the same page. The menu opens it for whoever may not see the first. */
+  other?: { to: string; permission: string };
+  /** Opened from Home, so it is only in the menu of someone without Home. */
+  onHome?: boolean;
   /** Left out of a kid's menu: it is about running the house's computers. */
   grownUps?: boolean;
 }
@@ -41,7 +45,7 @@ export const navItems: NavItem[] = [
     )),
   },
   {
-    to: '/chores', label: 'Chores', permission: 'chores.view',
+    to: '/chores', label: 'Chores', permission: 'chores.view', other: { to: '/tasks', permission: 'tasks.view' },
     icon: (active) => strokeIcon(active, (
       <>
         <polyline points="9 11 12 14 22 4" />
@@ -50,22 +54,9 @@ export const navItems: NavItem[] = [
     )),
   },
   {
-    to: '/smart', label: 'Smart', permission: 'smart.view', service: 'smart',
+    to: '/smart', label: 'House', permission: 'smart.view', service: 'smart', onHome: true,
     icon: (active) => strokeIcon(active, (
       <path d="M3 11 12 3l9 8v10H3zM8 13q4-4 8 0m-6 2.5q2-2 4 0M12 18h.01" />
-    )),
-  },
-  {
-    to: '/tasks', label: 'Tasks', permission: 'tasks.view',
-    icon: (active) => strokeIcon(active, (
-      <>
-        <line x1="8" y1="6" x2="21" y2="6" />
-        <line x1="8" y1="12" x2="21" y2="12" />
-        <line x1="8" y1="18" x2="21" y2="18" />
-        <line x1="3" y1="6" x2="3.01" y2="6" />
-        <line x1="3" y1="12" x2="3.01" y2="12" />
-        <line x1="3" y1="18" x2="3.01" y2="18" />
-      </>
     )),
   },
   {

@@ -46,9 +46,6 @@
   .hz-board > header { display: flex; align-items: center; gap: 0.85rem; }
   .hz-board h2 { font-size: 1.3rem; font-weight: 600; line-height: 1.2; }
   .hz-board > header p { color: var(--color-ink-muted); }
-  .hz-board > ul, .hz-task-list, .hz-task-groups ul { display: grid; gap: 0.4rem; }
-  .hz-board li, .hz-task-list li, .hz-task-groups li { display: flex; gap: 0.25rem; }
-  .hz-board .hz-week li { display: grid; }
 
   .hz-check { display: flex; min-width: 0; min-height: 3.5rem; flex: 1; align-items: center; gap: 0.75rem; padding: 0.45rem 0.75rem; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--color-panel-raised); color: var(--color-ink); text-align: left; transition: background-color 120ms, transform 120ms; }
   .hz-check:hover:not(:disabled) { background: var(--color-panel-hover); }
@@ -73,17 +70,11 @@
   .hz-week i { display: grid; width: 100%; height: 1.15rem; place-items: center; border-radius: 0.35rem; background: rgb(var(--wash) / 0.06); color: var(--on-positive); font-size: max(0.7rem, var(--smallest-text)); font-style: normal; font-weight: 900; }
   .hz-week [data-result='done'] i { background: var(--action); color: var(--on-action); }
   .hz-week [data-result='part'] i { background: linear-gradient(90deg, var(--action) 50%, var(--color-panel-hover) 0); }
+  .hz-week [data-result='free'] i { background: var(--skip); color: var(--on-skip); }
+  .day-skip { border-color: transparent; background: var(--skip); color: var(--on-skip); }
+  .hz-week [data-result='open'] i { background: transparent; box-shadow: inset 0 0 0 1px var(--color-brand); }
   .hz-week [data-result='missed'] i { background: var(--color-panel-hover); box-shadow: inset 0 0 0 1px rgb(var(--negative-rgb) / 0.6); }
 
-  .hz-task-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: var(--card-gap); }
-  .hz-task-groups h2 { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; font-weight: 700; break-after: avoid; }
-  .hz-task-groups h2 span { padding: 0 0.5rem; border-radius: 999px; background: var(--color-panel-hover); color: var(--color-ink-muted); font-size: max(0.8rem, var(--smallest-text)); }
-  .hz-task-groups [data-group='overdue'] h2 { color: var(--color-negative); }
-  .hz-task-groups [data-group='overdue'] .hz-check { border-color: rgb(var(--negative-rgb) / 0.35); }
-  @media (min-width: 64rem) {
-    .hz-task-groups .hz-check { min-height: 4.4rem; padding-inline: 1rem; gap: 1rem; }
-    .hz-task-groups .hz-check-copy b { font-size: 1.2rem; font-weight: 500; }
-  }
   .hz-details summary { min-height: 2.75rem; padding: 0.6rem 0; color: var(--color-ink-muted); font-weight: 600; cursor: pointer; }
 
   .hz-cash-head { display: flex; align-items: center; gap: 0.85rem; border-radius: var(--radius-control); }
@@ -153,10 +144,11 @@
   .hz-tabs a[aria-current='page'] { border-color: color-mix(in srgb, var(--color-brand) 45%, transparent); background: color-mix(in srgb, var(--color-brand) 15%, transparent); color: var(--color-brand-soft); }
 
   .hz-segmented { display: inline-flex; max-width: 100%; flex-wrap: wrap; gap: 0.2rem; padding: 0.2rem; border: 1px solid var(--color-border-subtle); border-radius: 1.6rem; background: var(--color-panel); }
-  .hz-segmented button { min-height: 2.75rem; padding: 0.3rem 0.9rem; border-radius: 1.4rem; color: var(--color-ink-muted); font-weight: 600; }
-  @media (max-width: 30rem) { .hz-segmented button { padding-inline: 0.5rem; } }
-  .hz-segmented button:hover { color: var(--color-ink); }
-  .hz-segmented button[aria-pressed='true'] { background: rgb(var(--brand-rgb) / 0.2); color: var(--color-brand-soft); }
+  .hz-segmented :is(button, a) { min-height: 2.75rem; padding: 0.3rem 0.9rem; border-radius: 1.4rem; color: var(--color-ink-muted); font-weight: 600; }
+  @media (max-width: 30rem) { .hz-segmented :is(button, a) { padding-inline: 0.5rem; } }
+  .hz-segmented :is(button, a):hover { color: var(--color-ink); }
+  .hz-segmented a { display: grid; place-items: center; }
+  .hz-segmented :is(button[aria-pressed='true'], a[aria-current]) { background: rgb(var(--brand-rgb) / 0.2); color: var(--color-brand-soft); }
   .hz-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 1.25rem; }
 
   /* Plain rows with lines between them, narrow enough to follow from a name to its control */

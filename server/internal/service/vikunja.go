@@ -63,6 +63,7 @@ type VikunjaTask struct {
 	Description string          `json:"description,omitempty"`
 	Done        bool            `json:"done"`
 	DoneAt      string          `json:"-"`
+	DoneOn      string          `json:"doneOn,omitempty"` // The day it was finished, set for the Tasks page.
 	Recurring   bool            `json:"recurring,omitempty"`
 	RepeatAfter int64           `json:"-"`
 	Repeat      string          `json:"repeat"`

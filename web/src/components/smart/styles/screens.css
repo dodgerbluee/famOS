@@ -150,11 +150,6 @@
   overflow: hidden;
   line-height: 1.25;
 }
-@media (min-width: 761px) {
-  .smart-page header .tool-controls {
-    display: none;
-  }
-}
 .front-lights {
   margin-left: auto;
   display: flex;
