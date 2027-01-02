@@ -40,3 +40,7 @@ As an admin, open a room photo, the exterior, or either floor and select **Place
 - **Nanit Sound + Light** can link a light or switch plus a separate sound switch or media player. Either source is optional. A player uses play and stop. The volume slider follows the media player or a single 0–100 volume number on the same Home Assistant device. If there are multiple sources or no automatic match, edit the icon and choose **Volume**. The slider sends the selected percentage on release. Existing device visibility and admin-only rules apply. The [Nanit integration](https://github.com/wealthystudent/ha-nanit) must expose controllable entities for these actions.
 
 Icons are private by default. Enable sharing individually to allow kiosks to see them. A view-only kiosk can view shared video but cannot change devices. Hiding an icon does not change the permissions of an underlying light or switch elsewhere in Smart. Mark a device admin-only in Devices to restrict it everywhere in Smart. Saved icons are family settings and survive profile imports. No camera URL or token belongs in a floor plan.
+
+### Flights
+
+The Flights page uses the same connection. Install the [FlightRadar24 integration](https://github.com/AlexandrErohin/home-assistant-flightradar24) in Home Assistant and choose how far around home it watches; the page finds its **Current in area** sensor by itself. Whoever may see Smart may see Flights. Screens receive places as a distance from home, never its coordinates. Aircraft photos load from the address that FlightRadar24 gives.

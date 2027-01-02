@@ -81,3 +81,19 @@ export async function addProvider(request: APIRequestContext, displayName: strin
   expect(response.ok()).toBeTruthy();
   return (await response.json()).id as string;
 }
+
+/** A Home Assistant with the FlightRadar24 integration, which sees `flights`. */
+export async function flightHome(flights: unknown[]) {
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => { body += chunk; }).on('end', () => {
+      const id = 'sensor.flightradar24_current_in_area';
+      const answer = request.url === `/api/states/${id}`
+        ? { state: String(flights.length), attributes: { flights, latitude: 40, longitude: -100, bounds: '40.45,39.55,-100.59,-99.41' } }
+        : body.includes('flightradar24') ? { id, age: 1 } : [];
+      response.setHeader('Content-Type', 'application/json').end(JSON.stringify(answer));
+    });
+  });
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, server };
+}

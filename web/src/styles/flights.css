@@ -1,0 +1,49 @@
+.flights-page { --low: var(--color-warning); --middle: var(--color-info); --high: var(--color-brand); }
+.flights-page [data-height='low'] { --height: var(--low); }
+.flights-page [data-height='middle'] { --height: var(--middle); }
+.flights-page [data-height='high'] { --height: var(--high); }
+
+.flights-layout { display: grid; gap: var(--card-gap); align-items: start; }
+.flights-map, .flights-card { overflow: hidden; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-card); background: var(--color-panel); }
+/* The whole circle fits above the dock on a wide screen. */
+.flights-radar { width: 100%; max-width: max(18rem, calc(100dvh - 22rem)); margin-inline: auto; aspect-ratio: 1; }
+.flights-radar svg { display: block; }
+@media (min-width: 56.25rem) {
+  .flights-layout { grid-template-columns: minmax(0, 1.25fr) minmax(20rem, 1fr); }
+}
+
+.flights-sky { fill: var(--color-panel-raised); }
+.flights-line { fill: none; stroke: rgb(var(--hair) / 0.22); }
+.flights-note, .flights-compass, .flights-label { font-size: var(--text-xs); paint-order: stroke; stroke: var(--color-panel); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.flights-note { fill: var(--color-ink-muted); }
+.flights-compass { fill: var(--color-ink); font-weight: 700; }
+.flights-label { fill: var(--color-ink); font-weight: 600; }
+.flights-label[data-selected='true'] { font-weight: 800; }
+.flights-airport { fill: var(--color-ink-faint); }
+.flights-home circle { fill: var(--color-brand-strong); }
+.flights-home path { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.flights-trail { fill: none; stroke: var(--height); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.35; }
+.flights-trail[data-selected='true'] { stroke-width: 3; opacity: 0.9; }
+.flights-plane { cursor: pointer; fill: var(--height); }
+.flights-touch { fill: transparent; }
+.flights-plane[data-selected='true'] .flights-touch { fill: color-mix(in srgb, var(--height) 20%, transparent); stroke: var(--height); stroke-width: 2; }
+
+.flights-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 1.25rem; padding: 0.5rem 1rem 0.875rem; color: var(--color-ink-muted); font-size: var(--text-sm); }
+.flights-key li { display: flex; align-items: center; gap: 0.4rem; }
+.flights-key li::before, .flights-dot { content: ''; width: 0.7rem; height: 0.7rem; flex-shrink: 0; border-radius: 50%; background: var(--height); }
+
+.flights-photo { width: 100%; height: clamp(9rem, 22vh, 15rem); object-fit: cover; background: var(--color-panel-raised); }
+.flights-progress { height: 0.5rem; overflow: hidden; border-radius: 1rem; background: var(--color-panel-hover); }
+.flights-progress span { display: block; height: 100%; border-radius: inherit; background: var(--color-brand); }
+.flights-page dt { color: var(--color-ink-muted); font-size: var(--text-sm); }
+.flights-page dd { font-weight: 600; }
+.flights-look { display: grid; gap: 0.75rem; padding: 0.75rem 1rem; border-radius: var(--radius-control); background: var(--color-panel-raised); }
+.flights-readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.75rem; font-variant-numeric: tabular-nums; }
+
+.flights-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: var(--card-gap); }
+.flights-facts button { display: grid; padding: 0.75rem 1rem; text-align: left; }
+.flights-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: 0.625rem; }
+.flights-list button { display: flex; width: 100%; height: 100%; align-items: center; gap: 0.75rem; padding: 0.625rem 1rem; text-align: left; }
+.flights-facts button, .flights-list button { border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-panel); }
+.flights-facts button:hover, .flights-list button:hover { background: var(--color-panel-hover); }
+.flights-list button[aria-pressed='true'] { border-color: var(--color-brand); background: rgb(var(--brand-rgb) / 0.14); }

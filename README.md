@@ -15,6 +15,7 @@ A self-hosted family dashboard for a wall-mounted touchscreen and for everyone's
 | **Countdowns** | Birthdays, holidays and your own dates |
 | **Cameras** | Live view from [Frigate](https://frigate.video) |
 | **Smart** | Lights and devices on a floor plan ([setup](docs/smart.md)) |
+| **Flights** | Aircraft around home, where they are going and where to look ([setup](docs/smart.md#flights)) |
 | **Music** | Music Assistant players ([setup](docs/music-assistant.md)) |
 | **Homelab** | Status of the integrations |
 

@@ -45,6 +45,7 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 		r.Get("/camera", h.open(false, "view", h.camera))
 		r.Get("/dashboard", h.open(false, "view", h.settings))
 		r.Get("/areas", h.open(false, "view", h.areas))
+		r.Get("/flights", h.open(false, "view", h.flights))
 		r.Post("/volume", h.open(false, "control", h.volume))
 		r.Post("/control", h.open(false, "control", h.control))
 		r.Get("/settings", h.open(true, "", h.settings))

@@ -28,6 +28,15 @@ import { api, type AccountWithMember, type DashboardPayload, type MotionAlert } 
 
 const Smart = lazyPage(() => import('./pages/Smart'));
 
+const Flights = lazyPage(() => import('./pages/Flights').then((m) => ({ default: m.Flights })));
+
+/** Flights come from the Smart connection, and follow who may see it. */
+function FlightsRoute() {
+  const { allowed, loading } = useSmartAccess();
+  if (loading) return <RouteFallback />;
+  return allowed ? <Flights /> : <Navigate to="/" replace />;
+}
+
 function SmartRoute() {
   const { user } = useAuth();
   const { allowed, loading, revision } = useSmartAccess();
@@ -248,6 +257,7 @@ function Pages() {
                 <Route path="/" element={null} />
                 <Route path="/calendar" element={null} />
                 <Route path="/smart" element={<SmartRoute />} />
+                <Route path="/flights" element={<FlightsRoute />} />
                 <Route path="/cameras" element={<Allowed to="cameras.view"><Cameras /></Allowed>} />
                 <Route path="/cash" element={<Allowed to="sanders_cash.view"><Cash /></Allowed>} />
                 <Route path="/cash/store" element={<Allowed to="rewards.view"><RewardStore /></Allowed>} />
