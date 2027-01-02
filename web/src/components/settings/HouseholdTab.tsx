@@ -6,6 +6,7 @@ import { Segmented } from '../ui/Segmented';
 import { Select } from '../ui/Select';
 import { Section, SettingRow } from '../ui/SettingRow';
 import { LoadError, LoadingRows } from '../ui/States';
+import { HousePhoto } from './HousePhoto';
 import { SettingText } from './SettingText';
 
 const FORMATS = [
@@ -36,6 +37,7 @@ export function HouseholdTab() {
       <Section title="Family" intro="These apply to everyone and to every wall screen. Changes are saved right away.">
         <SettingText label="Family name" name="family-name" saved={saved.family_name ?? ''} required onSave={(name) => void changeSetting('family_name', name)} />
       </Section>
+      <HousePhoto photo={saved.home_photo ?? ''} sky={saved.home_photo_sky || 'little'} />
       <Section title="Dates and units">
         <div className="hz-rows">
           {FORMATS.map(({ key, label, about, options }) => (

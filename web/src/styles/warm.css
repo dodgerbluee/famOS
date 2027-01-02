@@ -1,0 +1,115 @@
+/* The look of the house at night: near black, with warm light on what is done, next or live.
+   Pages that have moved to it carry data-look="warm" on the shell. */
+html:not([data-theme='light']) .app-canvas[data-look='warm']:not(:has(.christmas-home)),
+html[data-theme='light'] .app-canvas.dark-scene[data-look='warm']:not(:has(.christmas-home)) {
+  --color-canvas: #05080f;
+  --color-panel: #0d121c;
+  --color-panel-raised: #151b27;
+  --color-panel-hover: #242b39;
+  --color-border: #454b58;
+  --color-border-subtle: #272d3a;
+  --color-ink: #faf6f0;
+  --color-ink-muted: #c2bbb1;
+  --color-ink-faint: #aba49b;
+  --color-brand: #ffb765;
+  --color-brand-strong: #ffb765;
+  --color-brand-soft: #ffd9a3;
+  --brand-rgb: 255 183 101;
+  --horizon-text: linear-gradient(#faf6f0, #faf6f0);
+  --horizon-glow: linear-gradient(90deg, #ffb76588, transparent 70%);
+  --action: #ffb765;
+  --action-hover: #ffca8c;
+  --on-action: #1d1206;
+  --glass: rgb(9 13 21 / 0.86);
+  --dock: rgb(9 13 21 / 0.9);
+  --bar: transparent;
+  background: radial-gradient(ellipse at 55% 45%, #3a2415, transparent 46%), linear-gradient(#0b1430, #0a0e18 60%, var(--color-canvas));
+}
+html[data-theme='light'] .app-canvas[data-look='warm']:not(.dark-scene, :has(.christmas-home)) {
+  --color-canvas: #f6f1ea;
+  --color-panel: #fffdfa;
+  --color-panel-raised: #faf5ee;
+  --color-panel-hover: #efe5d8;
+  --color-border: #b5a895;
+  --color-border-subtle: #e3d9cb;
+  --color-ink: #2a2119;
+  --color-ink-muted: #5f5347;
+  --color-ink-faint: #6b5e51;
+  --color-brand: #98500c;
+  --color-brand-strong: #98500c;
+  --color-brand-soft: #7d4108;
+  --brand-rgb: 214 128 40;
+  --tint: 40%;
+  --horizon-text: linear-gradient(#2a2119, #2a2119);
+  --horizon-glow: linear-gradient(90deg, #d6802888, transparent 70%);
+  --action: #98500c;
+  --action-hover: #7d4108;
+  --glass: rgb(255 253 250 / 0.94);
+  --dock: rgb(255 253 250 / 0.95);
+  --bar: transparent;
+  background: linear-gradient(#f3e4d0, var(--color-canvas) 55%);
+}
+
+.app-canvas[data-look='warm'] {
+  position: relative;
+  isolation: isolate;
+  color: var(--color-ink);
+
+  .horizon-topbar { border-color: transparent; }
+  .horizon-dock-link[aria-current='page'] { border-color: transparent; background: rgb(var(--brand-rgb) / 0.2); color: var(--color-brand-soft); }
+  .horizon-dock-link[aria-current='page']::after { content: none; }
+}
+
+/* The photo is moved up by part of its height. Its lower edge fades into the page. */
+.house-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.house-backdrop img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; opacity: 0; transform: translateY(var(--sky, 0%)); mask-image: linear-gradient(#000 62%, transparent 97%); transition: opacity 400ms; }
+.house-backdrop img[data-loaded='true'] { opacity: 1; }
+.house-backdrop[data-sky='some'] { --sky: -8%; }
+.house-backdrop[data-sky='little'] { --sky: -15%; }
+/* Keeps the words readable over a bright photo. */
+.house-backdrop:has(img):not([data-soft='true'])::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(5 8 15 / 0.86), rgb(5 8 15 / 0.66) 26%, transparent 46%), linear-gradient(250deg, rgb(5 8 15 / 0.72), transparent 26%), linear-gradient(rgb(5 8 15 / 0.45), transparent 16%);
+  content: '';
+}
+.dark-scene[data-look='warm'] :is(.fixed-horizon-top, .fixed-horizon-day-band) { text-shadow: 0 1px 0.5rem rgb(5 8 15 / 0.9); }
+.house-backdrop[data-soft='true'] img { filter: blur(28px) brightness(0.4); mask-image: none; transform: scale(1.12); }
+html[data-theme='light'] .house-backdrop[data-soft='true'], .app-canvas:has(.christmas-home) .house-backdrop { display: none; }
+@media (max-width: 74.999rem) {
+  .house-backdrop:not([data-soft='true']) img { height: 62%; }
+  .house-backdrop:has(img):not([data-soft='true'])::after { background: linear-gradient(rgb(5 8 15 / 0.72), rgb(5 8 15 / 0.55) 30%, rgb(5 8 15 / 0.8) 55%); }
+}
+
+/* Chores */
+.chore-ring { position: relative; display: grid; width: var(--chore-ring-size, 8.5rem); aspect-ratio: 1; flex: none; place-items: center; container-type: inline-size; }
+.chore-ring svg { position: absolute; inset: 0; overflow: visible; transform: rotate(-90deg); }
+.chore-ring circle { fill: none; stroke: rgb(var(--wash) / 0.17); stroke-width: 4.5; stroke-linecap: round; transition: stroke 400ms; }
+.chore-ring circle[data-lit='true'] { stroke: var(--color-brand); }
+.chore-ring[data-complete='true'] svg { filter: drop-shadow(0 0 0.4rem rgb(var(--brand-rgb) / 0.7)); }
+.chore-ring .horizon-avatar { width: 82%; height: 82%; }
+.chore-ring .horizon-avatar > * { font-size: 34cqi; }
+
+.chore-boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: var(--card-gap); }
+.chore-board { display: flex; min-width: 0; flex-direction: column; gap: 0.75rem; padding: 1.1rem 1.1rem 0.8rem; border: 1px solid var(--color-border-subtle); border-radius: 1.75rem; background: var(--glass); }
+.chore-board[data-complete='true'] { border-color: rgb(var(--brand-rgb) / 0.6); box-shadow: 0 0 2.5rem rgb(var(--brand-rgb) / 0.14); }
+.chore-board > header { display: grid; justify-items: center; gap: 0.5rem; text-align: center; }
+/* A laptop is short: the name stands beside the photo, so more chores fit. */
+@media (min-width: 48rem) and (max-height: 950px) {
+  .chore-board { --chore-ring-size: 5.5rem; }
+  .chore-board > header { grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; gap: 1rem; text-align: start; }
+}
+.chore-board h2 { font-size: 1.7rem; font-weight: 600; letter-spacing: -0.03em; line-height: 1.15; overflow-wrap: anywhere; }
+.chore-board[data-complete='true'] > header p { color: var(--color-brand-soft); }
+.chore-board > ul { display: grid; gap: 0.45rem; }
+.chore-board > ul > li { display: flex; gap: 0.25rem; }
+.chore-board .hz-check { border-radius: 1.1rem; background: rgb(var(--wash) / 0.06); }
+.chore-board .hz-check:hover:not(:disabled) { background: rgb(var(--wash) / 0.11); }
+.chore-board .hz-check[aria-checked='true'] { background: rgb(var(--brand-rgb) / 0.11); }
+.chore-board .hz-check[aria-checked='true'] b { text-decoration: none; }
+.chore-board .hz-check[aria-checked='true'] .hz-check-mark { border-color: var(--action); background: var(--action); color: var(--on-action); }
+.chore-board .hz-check-reward { color: var(--color-ink-muted); font-weight: 500; }
+.chore-board .hz-week [data-result='done'] i { background: var(--action); color: var(--on-action); }
+.chore-board .hz-week [data-result='part'] i { background: linear-gradient(90deg, var(--action) 50%, var(--color-panel-hover) 0); }
+.chore-board-earned { display: flex; align-items: baseline; justify-content: space-between; margin-top: auto; padding: 0.3rem 0.2rem 0; color: var(--color-ink-muted); }
+.chore-board-earned b { color: var(--color-brand-soft); font-size: 1.5rem; font-weight: 300; }

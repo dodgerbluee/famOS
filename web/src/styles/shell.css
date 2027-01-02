@@ -8,7 +8,7 @@
 
   .horizon-topbar { background: linear-gradient(105deg, #751e30, #103c35 65%); }
   .horizon-wordmark::before { content: '❄'; color: #fff1cf; margin-right: 0.45rem; }
-  .dashboard-eyebrow, .horizon-dock-link[aria-current='page'] { color: #ffdc99; }
+  .horizon-dock-link[aria-current='page'] { color: #ffdc99; }
 }
 
 html:not([data-theme='light']) .app-canvas[data-calendar="true"] {

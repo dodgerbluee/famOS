@@ -178,11 +178,11 @@ export function ChoreForm({
           </label>
         )}
         <div>
-          <label htmlFor="chore-reward" className="mb-1 block text-ink-muted">Reward ({currencyName})</label>
+          <label htmlFor="chore-reward" className="mb-1 block text-ink-muted">Reward in {currencyName} (optional)</label>
           <div>
             <MoneyInput
               id="chore-reward"
-              placeholder="0.00"
+              placeholder="None"
               value={reward}
               onChange={(e) => setReward(e.target.value)}
               className="hz-input"

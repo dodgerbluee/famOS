@@ -71,6 +71,7 @@ var everydaySettings = map[string]bool{
 	"family_name": true, "currency_name": true, "currency_name_resolved": true, "sanders_cash_presets": true,
 	"screensaver_timeout": true, "screensaver_style": true, "camera_order": true, "camera_fit_modes": true,
 	"display_units": true, "display_clock": true, "display_week_start": true, "display_currency_symbol": true, "display_timezone": true, "display_christmas": true,
+	"home_photo": true, "home_photo_sky": true,
 }
 
 var serviceSettings = map[string]bool{
@@ -104,6 +105,14 @@ func checkSetting(key, value string) error {
 	case "screensaver_style":
 		if value != "" && value != "photos" && value != "clock" {
 			return errors.New("the screensaver shows photos or a clock")
+		}
+	case "home_photo":
+		if value != "" && !countdownPhotoPath.MatchString(value) {
+			return errors.New("choose a photo that was uploaded here")
+		}
+	case "home_photo_sky":
+		if value != "" && value != "all" && value != "some" && value != "little" {
+			return errors.New("the sky above the house is all, some or little")
 		}
 	case "frigate_url", "frigate_open_url", "gatus_url", "seerr_url", "vikunja_url":
 		if parsed, err := url.Parse(strings.TrimSpace(value)); value != "" && (err != nil || parsed.Host == "" || parsed.Scheme != "http" && parsed.Scheme != "https") {
