@@ -1,20 +1,3 @@
-@media (min-width: 70rem) {
-  .weather-hourly { grid-auto-columns: minmax(0, 1fr); }
-}
-@media (min-width: 64rem) and (max-height: 830px) {
-  .weather-page { padding-block: 0.55rem; gap: 0.5rem; }
-  .weather-page h1 { line-height: 1.08; }
-  .weather-page .weather-now { padding-block: 0.35rem; }
-  .weather-page .weather-current-icon { width: 3rem; height: 3rem; }
-  .weather-page .weather-hourly { --chart: 6rem; padding-block: 0.24rem; }
-  .weather-page .weather-degrees { font-size: 3.4rem; }
-  .weather-page .weather-hour { gap: 0.08rem; }
-  .weather-page .weather-hour svg { width: 1.05rem; height: 1.05rem; }
-  .weather-page .weather-forecast-row { padding-block: 0.12rem; }
-  .weather-page .weather-reading { gap: 0.1rem; padding-block: 0.22rem; }
-  .weather-page .weather-reading p { line-height: 1.15; }
-}
-
 .horizon-celebration .countdown-event-image--avatar { --countdown-avatar-size: 2.1rem; }
 .countdown-event-image[data-holiday-photo='true'] img { object-fit: contain; }
 

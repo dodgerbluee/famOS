@@ -14,13 +14,13 @@ export function WeekStrip({ days, memberId, today }: { days: ActivityDay[]; memb
         const day = byDate.get(dateKey);
         const dayState = dayResult(day);
         // Today is not missed until it is over.
-        const result = dateKey === today && dayState === 'missed' ? 'free' : dayState;
+        const result = dateKey === today && dayState === 'missed' ? 'open' : dayState;
         const label = `${formatDate(date, timezone, { weekday: 'long' })}: ${day?.total ? `${day.completed} of ${day.total} done` : 'nothing to do'}`;
         return (
           <li key={index} data-result={result} title={label}>
             <span className="sr-only">{label}</span>
             <small aria-hidden="true">{formatDate(date, timezone, { weekday: 'narrow' })}</small>
-            <i aria-hidden="true">{result === 'done' ? '✓' : ''}</i>
+            <i aria-hidden="true">{result === 'done' ? '✓' : result === 'free' ? '–' : ''}</i>
           </li>
         );
       })}

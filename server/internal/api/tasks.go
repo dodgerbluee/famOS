@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -57,11 +58,16 @@ func (h *TasksHandler) ListMyTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	today := time.Now().In(h.loc).Format(time.DateOnly)
+	tasks = slices.Clone(tasks) // The list is shared.
 	for i := range tasks {
+		if doneAt, err := time.Parse(time.RFC3339, tasks[i].DoneAt); tasks[i].Done && err == nil && doneAt.Year() > 1 {
+			tasks[i].DoneOn = doneAt.In(h.loc).Format(time.DateOnly)
+		}
 		if completion, ok := completions[tasks[i].ID]; ok && completion.StillCurrent(tasks[i], today) {
 			tasks[i].Done = true
 			tasks[i].DueDate = completion.Original.Due
 			tasks[i].StartDate = completion.Original.Start
+			tasks[i].DoneOn = completion.DateKey
 		}
 	}
 	writeJSON(w, http.StatusOK, tasks)

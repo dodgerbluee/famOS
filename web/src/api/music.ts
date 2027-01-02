@@ -215,6 +215,9 @@ export function musicNowPlayingPath(playerId: string): string {
   return `${MUSIC_NOW_PLAYING_PATH}?player=${encodeURIComponent(playerId)}`;
 }
 
+/** The speakers this family may use. */
+export const MUSIC_SPEAKERS_PATH = musicLibraryPath({ section: 'players' });
+
 /** Write bodies are exact: the server rejects a body with any unknown field. */
 export function musicPlayBody(playerId: string, uri: string): { uri: string; player: string } {
   return { uri, player: playerId };

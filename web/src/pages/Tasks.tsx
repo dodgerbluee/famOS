@@ -1,62 +1,111 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, memberTasksPath, type FamilyMember, type VikunjaTaskSimple } from '../api/client';
-import { useActivity } from '../hooks/useActivity';
-import { WeekStrip } from '../components/chores/RecentActivity';
+import { api, memberTasksPath, type ActivityDay, type FamilyMember, type VikunjaTaskSimple } from '../api/client';
+import { BoardsHeader, DayPicker } from '../components/chores/BoardsHeader';
+import { PersonBoard } from '../components/chores/PersonBoard';
 import { Avatar } from '../components/ui/Avatar';
+import { Celebration } from '../components/ui/Celebration';
 import { FormDialog } from '../components/ui/FormDialog';
 import { Select } from '../components/ui/Select';
-import { EmptyState, LoadError, LoadingRows } from '../components/ui/States';
+import { LoadError, LoadingRows } from '../components/ui/States';
 import { useAuth } from '../contexts/AuthContext';
-import { invalidateQueriesWithPrefix, updateQueryData, useQuery } from '../lib/query';
-import { compareTasks, taskDateKey, taskGroup, type TaskGroup } from '../lib/taskDates';
+import { useActivity } from '../hooks/useActivity';
 import { useToday } from '../hooks/useNow';
+import { tasksOn } from '../lib/dayTasks';
+import { comparePeople } from '../lib/people';
+import { invalidateQueriesWithPrefix, updateQueryData, useQuery } from '../lib/query';
+import { taskDateKey } from '../lib/taskDates';
 import { addDaysInTimezone, formatDate, fromDateKey, getDateKey, useTimezone } from '../lib/timezone';
 import { toast, toastError } from '../lib/toast';
 
-const GROUPS: { id: Exclude<TaskGroup, 'done'>; title: string }[] = [
-  { id: 'overdue', title: 'Overdue' },
-  { id: 'today', title: 'Today' },
-  { id: 'week', title: 'Next 7 days' },
-  { id: 'anytime', title: 'Anytime' },
-  { id: 'later', title: 'Later' },
-];
-
+/** The adults' side of Chores: a board for each of them. */
 export function Tasks() {
   const { user, hasPermission } = useAuth();
   const timezone = useTimezone();
   const today = useToday();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const [selectedDay, setSelectedDay] = useState(today);
+  const [hideDone, setHideDone] = useState(false);
   const [editing, setEditing] = useState<VikunjaTaskSimple | null>(null);
   const [adding, setAdding] = useState(false);
-  const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());
+  const [celebrating, setCelebrating] = useState(false);
+  const stopCelebrating = useCallback(() => setCelebrating(false), []);
   const { data: members, error: familyError, refetch: reloadFamily } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'));
-  const adults = (members ?? []).filter((member) => member.role === 'admin' || member.role === 'parent');
-  const wanted = params.get('memberId') ?? user?.memberId;
-  const person = adults.find((member) => member.id === wanted) ?? adults[0];
-  const path = person?.vikunjaProjectId ? memberTasksPath(person.id) : null;
-  const { data: tasks, error, loading, refetch } = useQuery<VikunjaTaskSimple[]>(path, () => api.get(path!), { refetchInterval: 60_000 });
   const { data: activity = [] } = useActivity('task');
   const canManage = hasPermission('tasks.manage');
-  const canComplete = hasPermission('tasks.complete');
+  const day = selectedDay < today ? today : selectedDay;
+  const adults = (members ?? [])
+    .filter((member) => member.role === 'admin' || member.role === 'parent')
+    .sort(comparePeople(params.get('memberId') ?? user?.memberId));
+  const withList = adults.filter((member) => member.vikunjaProjectId);
 
-  const sorted = [...(tasks ?? [])].sort(compareTasks);
-  const inGroup = (group: TaskGroup) => sorted.filter((task) => taskGroup(task, today, timezone) === group);
-  const done = inGroup('done');
-  const open = sorted.length - done.length;
-  const pressing = inGroup('overdue').length + inGroup('today').length;
+  return (
+    <div className="boards-page">
+      {celebrating && <Celebration onDone={stopCelebrating} />}
+      <BoardsHeader side="adults" actions={(
+        <>
+          <Link to="/tasks/activity" className="hz-button">History</Link>
+          {canManage && withList.length > 0 && <button type="button" className="hz-button hz-button--primary" onClick={() => setAdding(true)}>+ Add task</button>}
+        </>
+      )} />
+      <DayPicker day={day} today={today} earliest={today} hideDone={hideDone} onDay={setSelectedDay} onHideDone={setHideDone} />
 
-  const refresh = () => {
-    for (const prefix of ['/api/tasks', '/api/activity', '/api/dashboard']) invalidateQueriesWithPrefix(prefix);
-  };
+      {familyError && <LoadError what="your family" shown={members !== undefined} onRetry={reloadFamily} />}
+      {!members && !familyError && <LoadingRows label="Loading tasks" />}
+      <div className="chore-boards">
+        {adults.map((person) => (
+          <AdultBoard
+            key={person.id}
+            person={person}
+            day={day}
+            today={today}
+            timezone={timezone}
+            hideDone={hideDone}
+            activity={activity}
+            canComplete={hasPermission('tasks.complete')}
+            onEdit={canManage ? setEditing : undefined}
+            onAllDone={() => setCelebrating(true)}
+          />
+        ))}
+      </div>
+
+      {adding && <AddTask people={withList} today={today} onClose={() => setAdding(false)} onSaved={refreshTasks} />}
+      {editing && <EditTask task={editing} timezone={timezone} onClose={() => setEditing(null)} onSaved={refreshTasks} />}
+    </div>
+  );
+}
+
+function refreshTasks() {
+  for (const prefix of ['/api/tasks', '/api/activity', '/api/dashboard']) invalidateQueriesWithPrefix(prefix);
+}
+
+function AdultBoard({ person, day, today, timezone, hideDone, activity, canComplete, onEdit, onAllDone }: {
+  person: FamilyMember;
+  day: string;
+  today: string;
+  timezone: string;
+  hideDone: boolean;
+  activity: ActivityDay[];
+  canComplete: boolean;
+  onEdit?: (task: VikunjaTaskSimple) => void;
+  onAllDone: () => void;
+}) {
+  const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());
+  const path = memberTasksPath(person.id);
+  const { data: tasks, error, refetch } = useQuery<VikunjaTaskSimple[]>(path, () => api.get(path), { enabled: Boolean(person.vikunjaProjectId), refetchInterval: 60_000 });
+  const { due, anytime, later, finished } = tasksOn(tasks ?? [], day, today, (moment) => taskDateKey(moment, timezone));
+  const done = due.filter((task) => task.done).length;
+  const shown = hideDone ? due.filter((task) => !task.done) : due;
+  const preview = day !== today;
 
   const toggle = async (task: VikunjaTaskSimple) => {
-    if (!path || busy.has(task.id)) return;
-    const show = (value: boolean) => updateQueryData<VikunjaTaskSimple[]>(path, (list) => list.map((item) => (item.id === task.id ? { ...item, done: value } : item)));
+    if (busy.has(task.id)) return;
+    const show = (value: boolean) => updateQueryData<VikunjaTaskSimple[]>(path, (list) => list.map((item) => (item.id === task.id ? { ...item, done: value, doneOn: value ? today : undefined } : item)));
     setBusy((current) => new Set(current).add(task.id));
     show(!task.done);
     try {
       await api.post(`/api/tasks/${task.id}/${task.done ? 'uncomplete' : 'complete'}`, {});
+      if (!task.done && due.some((other) => other.id === task.id) && due.every((other) => other.done || other.id === task.id)) onAllDone();
     } catch (err) {
       show(task.done);
       toastError(err, 'Could not save that. Try again.');
@@ -66,73 +115,38 @@ export function Tasks() {
         next.delete(task.id);
         return next;
       });
-      refresh();
+      refreshTasks();
     }
   };
 
-  const row = (task: VikunjaTaskSimple) => (
-    <TaskRow key={task.id} task={task} today={today} disabled={!canComplete || busy.has(task.id)} onToggle={() => toggle(task)} onEdit={canManage ? () => setEditing(task) : undefined} />
+  const list = (items: VikunjaTaskSimple[]) => (
+    <ul>
+      {items.map((task) => (
+        <TaskRow key={task.id} task={task} today={today} disabled={!canComplete || preview || busy.has(task.id)} onToggle={() => toggle(task)} onEdit={onEdit && !preview ? () => onEdit(task) : undefined} />
+      ))}
+    </ul>
   );
 
   return (
-    <div className="space-y-4 px-[var(--page-gutter)] py-3">
-      <header className="horizon-page-header flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Tasks</h1>
-          {tasks && <p className="text-sm text-ink-muted">{open === 0 ? 'All caught up' : pressing ? `${pressing} ${pressing === 1 ? 'needs' : 'need'} attention today` : `Nothing due today · ${open} open`}</p>}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link to="/tasks/activity" className="hz-button">History</Link>
-          {canManage && person?.vikunjaProjectId ? <button type="button" className="hz-button hz-button--primary" onClick={() => setAdding(true)}>Add task</button> : null}
-        </div>
-      </header>
-
-      {adults.length > 1 && (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Whose tasks">
-          {adults.map((member) => (
-            <button key={member.id} type="button" className="hz-person" aria-pressed={member.id === person?.id} onClick={() => setParams({ memberId: member.id }, { replace: true })}>
-              <Avatar name={member.name} color={member.color} photo={member.avatarUrl} size={32} />{member.name}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {familyError && <LoadError what="your family" shown={members !== undefined} onRetry={reloadFamily} />}
+    <PersonBoard
+      person={person}
+      label={`${person.name}'s tasks`}
+      done={done}
+      total={due.length}
+      activity={activity}
+      today={today}
+      note={preview && due.length > 0 ? 'You can check these off on the day.' : undefined}
+      entries={shown.length + anytime.length + later.length}
+    >
+      {!person.vikunjaProjectId && <p className="text-sm text-ink-muted">This list is being made. If this stays, check that Vikunja is reachable.</p>}
       {error && <LoadError what="tasks" shown={tasks !== undefined} onRetry={refetch} />}
-      {loading && <LoadingRows label="Loading tasks" />}
-      {person && !person.vikunjaProjectId && (
-        <EmptyState icon="list" title={`${person.name} has no task list yet`}>
-          It is being made now. If this stays, check that Vikunja is reachable.
-        </EmptyState>
-      )}
-      {tasks && open === 0 && !error && (
-        <EmptyState icon="check" title="All caught up">{canManage ? 'Add something when it comes to mind.' : 'Nothing left to do.'}</EmptyState>
-      )}
-
-      <div className="hz-task-groups">
-        {GROUPS.map(({ id, title }) => {
-          const items = inGroup(id);
-          if (!items.length) return null;
-          return (
-            <section key={id} data-group={id} aria-label={title}>
-              <h2>{title} <span>{items.length}</span></h2>
-              <ul>{items.map(row)}</ul>
-            </section>
-          );
-        })}
-      </div>
-
-      {done.length > 0 && (
-        <details className="hz-details">
-          <summary>Done ({done.length})</summary>
-          <ul className="hz-task-list">{done.slice(0, 50).map(row)}</ul>
-        </details>
-      )}
-      {person && activity.length > 0 && <div className="max-w-sm"><WeekStrip days={activity} memberId={person.id} today={today} /></div>}
-
-      {adding && person && <AddTask person={person} today={today} onClose={() => setAdding(false)} onSaved={refresh} />}
-      {editing && <EditTask task={editing} timezone={timezone} onClose={() => setEditing(null)} onSaved={refresh} />}
-    </div>
+      {person.vikunjaProjectId && !tasks && !error && <LoadingRows label="Loading tasks" />}
+      {shown.length > 0 && list(shown)}
+      {hideDone && due.length > 0 && !shown.length && <p className="text-sm text-ink-muted">Finished tasks are hidden.</p>}
+      {anytime.length > 0 && <><h3>Anytime</h3>{list(anytime)}</>}
+      {later.length > 0 && <details className="hz-details"><summary>Coming up ({later.length})</summary>{list(later)}</details>}
+      {finished.length > 0 && !hideDone && <details className="hz-details"><summary>Done before ({finished.length})</summary>{list(finished.slice(0, 50))}</details>}
+    </PersonBoard>
   );
 }
 
@@ -159,7 +173,7 @@ function TaskRow({ task, today, disabled, onToggle, onEdit }: { task: VikunjaTas
     task.priority >= 3 && 'High priority',
   ].filter(Boolean);
   return (
-    <li>
+    <li data-overdue={Boolean(due && due < today && !task.done)}>
       <button type="button" role="checkbox" aria-checked={task.done} className="hz-check" disabled={disabled} onClick={onToggle}>
         <span aria-hidden="true" className="hz-check-mark">✓</span>
         <span className="hz-check-copy"><b>{task.title}</b>{notes.length > 0 && <small>{notes.join(' · ')}</small>}</span>
@@ -169,7 +183,7 @@ function TaskRow({ task, today, disabled, onToggle, onEdit }: { task: VikunjaTas
   );
 }
 
-function AddTask({ person, today, onClose, onSaved }: { person: FamilyMember; today: string; onClose: () => void; onSaved: () => void }) {
+function AddTask({ people, today, onClose, onSaved }: { people: FamilyMember[]; today: string; onClose: () => void; onSaved: () => void }) {
   const { user } = useAuth();
   const timezone = useTimezone();
   const [title, setTitle] = useState('');
@@ -178,6 +192,8 @@ function AddTask({ person, today, onClose, onSaved }: { person: FamilyMember; to
   const [repeat, setRepeat] = useState('none');
   const tomorrow = getDateKey(addDaysInTimezone(fromDateKey(today, timezone), 1, timezone), timezone);
   const options = [{ label: 'Today', value: today }, { label: 'Tomorrow', value: tomorrow }, { label: 'Anytime', value: '' }];
+  const [personId, setPersonId] = useState((people.find((one) => one.id === user?.memberId) ?? people[0]).id);
+  const person = people.find((one) => one.id === personId) ?? people[0];
   const mine = person.id === user?.memberId;
   const save = async () => {
     await api.post('/api/tasks', { title: title.trim(), startDate: start || undefined, dueDate: due || undefined, repeat, memberId: person.id });
@@ -185,8 +201,17 @@ function AddTask({ person, today, onClose, onSaved }: { person: FamilyMember; to
     onSaved();
   };
   return (
-    <FormDialog title={mine ? 'Add a task' : `Add a task for ${person.name}`} action="Add task" canSave={Boolean(title.trim())} save={save} onClose={onClose}>
+    <FormDialog title="Add a task" action="Add task" canSave={Boolean(title.trim())} save={save} onClose={onClose}>
       <label className="hz-field">Task<input className="hz-input" required value={title} maxLength={250} onChange={(event) => setTitle(event.target.value)} /></label>
+      {people.length > 1 && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Whose task">
+          {people.map((one) => (
+            <button key={one.id} type="button" className="hz-person" aria-pressed={one.id === person.id} onClick={() => setPersonId(one.id)}>
+              <Avatar name={one.name} color={one.color} photo={one.avatarUrl} size={32} />{one.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2" role="group" aria-label="When">
         {options.map((option) => <button key={option.label} type="button" className="hz-button" aria-pressed={due === option.value} onClick={() => setDue(option.value)}>{option.label}</button>)}
       </div>

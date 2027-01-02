@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type CheckOffResult, type ChoreTemplate, type FamilyMember } from '../api/client';
 import { ChoreForm } from '../components/chores/ChoreForm';
+import { BoardsHeader, DayPicker } from '../components/chores/BoardsHeader';
 import { KidBoard, type KidChore } from '../components/chores/KidBoard';
 import { useActivity } from '../hooks/useActivity';
 import { Celebration } from '../components/ui/Celebration';
@@ -12,7 +13,7 @@ import { useCurrencyName } from '../hooks/useCurrencyName';
 import { formatMoney } from '../lib/money';
 import { invalidateQueriesWithPrefix, updateQueryData, useQuery } from '../lib/query';
 import { useToday } from '../hooks/useNow';
-import { addDaysInTimezone, formatDate, fromDateKey, getDateKey, useTimezone } from '../lib/timezone';
+import { addDaysInTimezone, fromDateKey, getDateKey, useTimezone } from '../lib/timezone';
 import { toast, toastError } from '../lib/toast';
 
 const byTitle = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -31,7 +32,6 @@ export function Chores() {
 
   const dayKey = selectedDay ?? today;
   const preview = dayKey !== today;
-  const day = fromDateKey(dayKey, timezone);
   const correcting = dayKey < today && (user?.role === 'admin' || user?.role === 'parent')
     && dayKey >= getDateKey(addDaysInTimezone(fromDateKey(today, timezone), -14, timezone), timezone);
   const canManage = user?.role !== 'kiosk' && hasPermission('chores.manage');
@@ -40,8 +40,7 @@ export function Chores() {
   const { data: members } = useQuery<FamilyMember[]>('/api/family', () => api.get('/api/family'));
   const { data: activity = [] } = useActivity('chore');
 
-  const moveDay = (days: number) => {
-    const next = getDateKey(addDaysInTimezone(day, days, timezone), timezone);
+  const showDay = (next: string) => {
     setSelectedDay(next === today ? null : next);
     setEditing(null);
   };
@@ -103,26 +102,16 @@ export function Chores() {
   const loading = !error && (!chores || !members);
 
   return (
-    <div className="space-y-4 px-[var(--page-gutter)] py-3">
+    <div className="boards-page">
       {celebrating && <Celebration onDone={stopCelebrating} />}
-      <header className="horizon-page-header flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">Chores</h1>
-        <div className="flex flex-wrap gap-2">
+      <BoardsHeader side="kids" actions={(
+        <>
           <Link to="/chores/activity" className="hz-button">History</Link>
           {canManage && <Link to="/chores/manage" className="hz-button">Manage</Link>}
           {canManage && <button type="button" className="hz-button hz-button--primary" onClick={() => setEditing('new')}>+ Add chore</button>}
-        </div>
-      </header>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1" role="group" aria-label="Choose a day">
-          <button type="button" className="hz-button hz-button--square" aria-label="Previous day" onClick={() => moveDay(-1)}>‹</button>
-          <p aria-live="polite" className="min-w-28 text-center font-semibold text-ink">{preview ? formatDate(day, timezone, { weekday: 'short', month: 'short', day: 'numeric' }) : 'Today'}</p>
-          <button type="button" className="hz-button hz-button--square" aria-label="Next day" onClick={() => moveDay(1)}>›</button>
-          {preview && <button type="button" className="hz-button" onClick={() => setSelectedDay(null)}>Back to today</button>}
-        </div>
-        <button type="button" className="hz-button ms-auto" aria-pressed={hideDone} onClick={() => setHideDone((value) => !value)}>Hide finished</button>
-      </div>
+        </>
+      )} />
+      <DayPicker day={dayKey} today={today} hideDone={hideDone} onDay={showDay} onHideDone={setHideDone} />
 
       {correcting && chores && chores.length > 0 && <p className="text-sm text-ink-muted">This day is over. Ticking a chore corrects the history, the streak and the reward.</p>}
 

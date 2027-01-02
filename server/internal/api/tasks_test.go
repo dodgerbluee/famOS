@@ -195,7 +195,7 @@ func TestRecurringCompletionStaysVisibleAndCanBeUndone(t *testing.T) {
 		t.Fatalf("next chore missing: %s", preview)
 	}
 	adult := request(http.MethodGet, "/api/tasks", http.StatusOK)
-	if !strings.Contains(adult, `"done":true,"recurring":true`) {
+	if !strings.Contains(adult, `"done":true,"doneOn":"`+current.Format(time.DateOnly)+`","recurring":true`) {
 		t.Fatalf("adult occurrence missing: %s", adult)
 	}
 	for _, id := range []int{41, 42} {

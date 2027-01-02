@@ -5,6 +5,7 @@ import { Suspense, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { AccountMenu } from './AccountMenu';
 import { HouseBackdrop } from './HouseBackdrop';
+import { MiniPlayer } from './MiniPlayer';
 import { NavBar } from './NavBar';
 import { KeepAlivePages, RouteFallback } from './KeepAlivePages';
 import { useAuth } from '../../contexts/AuthContext';
@@ -56,6 +57,7 @@ export function Shell() {
       </main>
       <div className="horizon-bottom">
         <NavBar />
+        <MiniPlayer />
         {isHome && user?.role !== 'kid' && hasPermission('dashboard.view') && connected('homelab') && <HomelabSignal />}
       </div>
       <KioskKeyboard />

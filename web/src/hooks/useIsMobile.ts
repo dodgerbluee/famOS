@@ -1,28 +1,22 @@
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 
-const query = '(min-width: 768px)';
+const queries = new Map<string, MediaQueryList>();
 
-let mql: MediaQueryList | null = null;
-
-function getMql() {
-  if (!mql) mql = window.matchMedia(query);
-  return mql;
+function listFor(query: string) {
+  const list = queries.get(query) ?? window.matchMedia(query);
+  queries.set(query, list);
+  return list;
 }
 
-function subscribe(cb: () => void) {
-  const m = getMql();
-  m.addEventListener('change', cb);
-  return () => m.removeEventListener('change', cb);
-}
-
-function getSnapshot() {
-  return !getMql().matches;
-}
-
-function getServerSnapshot() {
-  return false;
+export function useMediaQuery(query: string): boolean {
+  const subscribe = useCallback((changed: () => void) => {
+    const list = listFor(query);
+    list.addEventListener('change', changed);
+    return () => list.removeEventListener('change', changed);
+  }, [query]);
+  return useSyncExternalStore(subscribe, () => listFor(query).matches);
 }
 
 export function useIsMobile(): boolean {
-  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  return !useMediaQuery('(min-width: 768px)');
 }

@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { api, REWARDS_PATH, type Reward } from '../api/client';
 import { AwardModal } from '../components/cash/AwardModal';
 import { EarningsBars } from '../components/cash/EarningsBars';
 import { GoalDialog, GoalProgress } from '../components/cash/Goals';
@@ -12,6 +13,7 @@ import { EmptyState, LoadError, LoadingRows } from '../components/ui/States';
 import { useAuth } from '../contexts/AuthContext';
 import { useCurrencyName } from '../hooks/useCurrencyName';
 import { formatMoney } from '../lib/money';
+import { useQuery } from '../lib/query';
 
 export function Cash() {
   const { hasPermission } = useAuth();
@@ -21,6 +23,7 @@ export function Cash() {
   const { kids, requests, loading, error, refetch } = useCash();
   const [awarding, setAwarding] = useState<KidCash[] | null>(null);
   const [addingGoal, setAddingGoal] = useState<KidCash | null>(null);
+  const { data: rewards = [] } = useQuery<Reward[]>(REWARDS_PATH, () => api.get(REWARDS_PATH), { enabled: hasPermission('rewards.view') });
   const earned = kids.map((kid) => kid.insight?.earnedThisWeek ?? 0);
   const best = Math.max(0, ...earned);
   const oneBest = best > 0 && earned.filter((amount) => amount === best).length === 1;
@@ -63,7 +66,7 @@ export function Cash() {
                     {insight.choreStreak >= 2 && <span className="hz-chip">🔥 {insight.choreStreak} chore days in a row</span>}
                     {topEarner && <span className="hz-chip">⭐ Top earner</span>}
                   </div>
-                  <EarningsBars weeks={insight.weeklyEarned} />
+                  <EarningsBars weeks={insight.weeklyEarned} large />
                 </>
               )}
               {next
@@ -74,6 +77,15 @@ export function Cash() {
           );
         })}
       </div>
+
+      {rewards.length > 0 && (
+        <section aria-labelledby="cash-store" className="space-y-3">
+          <h2 id="cash-store" className="text-lg font-semibold">Reward store</h2>
+          <ul className="cash-store">
+            {[...rewards].sort((a, b) => a.cost - b.cost).map((reward) => <li key={reward.id}><Link to="/cash/store"><span>{reward.name}</span><span>{formatMoney(reward.cost)}</span></Link></li>)}
+          </ul>
+        </section>
+      )}
 
       {awarding && <AwardModal accounts={awarding.map((kid) => kid.account)} onAwarded={refreshCash} onClose={() => setAwarding(null)} />}
       {addingGoal && <GoalDialog memberId={addingGoal.account.memberId} name={addingGoal.account.memberName} onClose={() => setAddingGoal(null)} />}

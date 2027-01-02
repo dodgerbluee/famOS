@@ -62,6 +62,9 @@
   /* Thin lines and washes over a panel, and how much of a calendar's own color its text keeps. */
   --hair: 230 214 196;
   --wash: 255 255 255;
+  /* A day with nothing to do. */
+  --skip: #35435f;
+  --on-skip: #c3d0ea;
   /* The bright colors, for washes and lines over a panel in either theme. */
   --brand-rgb: 255 183 101;
   --positive-rgb: 98 232 176;
@@ -229,6 +232,9 @@ html[data-theme='light'] {
   --horizon-text: linear-gradient(#2a2119, #2a2119);
   --hair: 120 96 68;
   --wash: 74 48 20;
+  /* A day with nothing to do. */
+  --skip: #cfd8ea;
+  --on-skip: #3c4a68;
   --tint: 40%;
   --shade: rgb(80 50 20 / 0.16);
   --bar: transparent;
@@ -269,6 +275,9 @@ html[data-theme='light'] :is(.dark-scene, .app-canvas:has(.smart-page), .app-can
   --horizon-text: linear-gradient(#faf6f0, #faf6f0);
   --hair: 230 214 196;
   --wash: 255 255 255;
+  /* A day with nothing to do. */
+  --skip: #35435f;
+  --on-skip: #c3d0ea;
   --tint: 100%;
   --shade: rgb(0 0 0 / 0.4);
   --bar: transparent;
@@ -316,6 +325,9 @@ html[data-theme='light'] :is(.dark-scene, .app-canvas:has(.smart-page), .app-can
   --horizon-text: linear-gradient(100deg, #fff, #a4ddff 58%, #d0b7ff);
   --hair: 174 195 225;
   --wash: 255 255 255;
+  /* A day with nothing to do. */
+  --skip: #35435f;
+  --on-skip: #c3d0ea;
   --tint: 100%;
   --shade: rgb(0 0 0 / 0.4);
   --bar: rgb(8 18 34 / 0.45);

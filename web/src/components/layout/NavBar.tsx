@@ -26,14 +26,17 @@ export function NavBar() {
   const dock = useRef<HTMLElement>(null);
   const [pagesOpen, setPagesOpen] = useState(false);
   const connected = useServiceConnected();
-  const visible = navItems.filter(item => !item.service || connected(item.service)).filter(item =>
+  const under = (to: string) => pathname === to || pathname.startsWith(to + '/');
+  const visible = navItems.map(item => item.other && hasPermission(item.other.permission) && (under(item.other.to) || !hasPermission(item.permission))
+    ? { ...item, ...item.other }
+    : item).filter(item => !item.service || connected(item.service)).filter(item =>
     item.permission === 'smart.view'
       ? allowed
       : hasPermission(item.permission) && !(item.grownUps && user?.role === 'kid')
   );
   const primary = visible.slice(0, 4);
   const morePages = visible.slice(4);
-  const activePage = morePages.find(item => pathname === item.to || pathname.startsWith(item.to + '/'));
+  const activePage = morePages.find(item => under(item.to));
 
   useEffect(() => {
     const element = dock.current;
@@ -65,11 +68,11 @@ export function NavBar() {
     <>
       <nav ref={dock} aria-label="Primary" className="horizon-dock horizon-dock-desktop">
         <div className="horizon-dock-links">
-          {visible.map(item => <DockLink key={item.to} item={item} />)}
+          {visible.map(item => <DockLink key={item.label} item={item} />)}
         </div>
       </nav>
       <nav aria-label="Primary" className="horizon-dock horizon-dock-mobile">
-        {primary.map(item => <DockLink key={item.to} item={item} />)}
+        {primary.map(item => <DockLink key={item.label} item={item} />)}
         {morePages.length > 0 && (
           <button
             type="button"
@@ -92,7 +95,7 @@ export function NavBar() {
       {pagesOpen && (
         <Dialog title="Pages" onClose={() => setPagesOpen(false)} className="horizon-mobile-pages">
           <nav aria-label="All pages" className="grid grid-cols-3 gap-2">
-            {visible.map(item => <DockLink key={item.to} item={item} onClick={() => setPagesOpen(false)} />)}
+            {visible.map(item => <DockLink key={item.label} item={item} onClick={() => setPagesOpen(false)} />)}
           </nav>
         </Dialog>
       )}
