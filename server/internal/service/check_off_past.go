@@ -51,6 +51,11 @@ func (s *CheckOffService) Correct(ctx context.Context, tap CheckOff, day string,
 			return s.complete(ctx, tap, item, now)
 		}
 	}
+	// A weekly chore that turns out not to be done is open again this week.
+	if !done && weeklyChore(task) && item.completion != nil && item.completion.DateKey == day &&
+		item.completion.StillCurrent(task, now.Format(time.DateOnly)) {
+		return s.uncomplete(ctx, tap, item, now)
+	}
 
 	reward := ChoreCompletionRef{MemberID: item.owner, TaskID: task.ID, Title: task.Title, Labels: task.Labels, DateKey: day, Recurring: task.Recurring}
 	if !done {

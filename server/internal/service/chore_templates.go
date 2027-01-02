@@ -26,6 +26,7 @@ type ChoreTemplateService struct {
 	vikunja VikunjaClient
 	loc     *time.Location
 	editMu  sync.Mutex
+	now     func() time.Time
 }
 
 func NewChoreTemplateService(database *db.DB, vikunja VikunjaClient, locations ...*time.Location) *ChoreTemplateService {
@@ -33,7 +34,7 @@ func NewChoreTemplateService(database *db.DB, vikunja VikunjaClient, locations .
 	if len(locations) > 0 && locations[0] != nil {
 		loc = locations[0]
 	}
-	return &ChoreTemplateService{db: database, vikunja: vikunja, loc: loc}
+	return &ChoreTemplateService{db: database, vikunja: vikunja, loc: loc, now: time.Now}
 }
 
 type TemplateTask struct {

@@ -96,7 +96,7 @@ func (s *ChoreTemplateService) ListTemplatesForDay(ctx context.Context, day time
 
 	memberProjects := make(map[string]int64)
 	projectTasks := make(map[int64][]VikunjaTask)
-	now := time.Now().In(s.loc)
+	now := s.now().In(s.loc)
 	if day.IsZero() {
 		day = now
 	}
@@ -135,7 +135,7 @@ func (s *ChoreTemplateService) ListTemplatesForDay(ctx context.Context, day time
 			if preview {
 				return taskDueOn(task, day), dayKey < today && task.Done, nil
 			}
-			return taskVisibleOnChores(task, now, s.loc), task.Done, nil
+			return taskVisibleOnChores(task, now, s.loc) && !finishedBefore(task, today, s.loc), task.Done, nil
 		}
 		if completions[memberID] == nil {
 			saved, err := ListRecurringCompletions(s.db, memberID, task.ProjectID)
@@ -149,9 +149,14 @@ func (s *ChoreTemplateService) ListTemplatesForDay(ctx context.Context, day time
 				return true, true, nil
 			}
 			effective := completion.ChoreSchedule(task, s.loc)
-			if !preview && now.Hour() < 3 && completion.DateKey == now.AddDate(0, 0, -1).Format(time.DateOnly) &&
+			late := completion.DateKey < dayKey && weeklyChore(task) ||
+				now.Hour() < 3 && completion.DateKey == now.AddDate(0, 0, -1).Format(time.DateOnly)
+			if !preview && late &&
 				ChoreDayKey(effective, now) == "" && completion.StillCurrent(task, dayKey) {
-				return true, true, nil
+				// Ticked today for an earlier day, so it stays in view to be
+				// taken back. What was finished yesterday is over.
+				ticked, err := s.tickedOn(ctx, memberID, task.ID, completion.DateKey, today)
+				return ticked, ticked, err
 			}
 			task = effective
 		}
@@ -253,4 +258,30 @@ func (s *ChoreTemplateService) loadProjectTasks(ctx context.Context, cache map[i
 	}
 	cache[projectID] = tasks
 	return tasks, nil
+}
+
+// finishedBefore is true for a one-time chore that was finished before today,
+// unless today is the day it was meant for.
+func finishedBefore(task VikunjaTask, today string, loc *time.Location) bool {
+	doneAt, err := time.Parse(time.RFC3339, task.DoneAt)
+	if !task.Done || err != nil || doneAt.Year() <= 1 || doneAt.In(loc).Format(time.DateOnly) >= today {
+		return false
+	}
+	due, err := time.Parse(time.RFC3339, task.DueDate)
+	return err != nil || due.In(loc).Format(time.DateOnly) != today
+}
+
+// tickedOn says whether the chore of one day was checked off on another day.
+func (s *ChoreTemplateService) tickedOn(ctx context.Context, memberID string, taskID int64, dateKey, day string) (bool, error) {
+	var completedAt string
+	err := s.db.QueryRowContext(ctx, `SELECT completed_at FROM chore_occurrence_completions
+		WHERE member_id = ? AND task_id = ? AND date_key = ?`, memberID, taskID, dateKey).Scan(&completedAt)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	at, err := time.Parse(time.RFC3339, completedAt)
+	return err == nil && at.In(s.loc).Format(time.DateOnly) == day, nil
 }

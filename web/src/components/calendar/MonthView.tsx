@@ -16,14 +16,22 @@ interface MonthViewProps {
   showHeader?: boolean;
 }
 
+// Pixels, because the heights are counted out. A wall screen's larger rem would not fit.
 const LANE = 24;
-const ROW = 26;
+const ROW = 24;
 /** The least a week is given; a short screen scrolls instead. */
-const WEEK_MIN = 104;
+const WEEK_MIN = 96;
 /** The day number, and the space around the list. */
-const DAY_CHROME = 44;
+const DAY_CHROME = 36;
+/** Every day has room for this many events, also when the month has to scroll for it. */
+const ALWAYS_SHOWN = 4;
 const GAP = 4;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** "3p" and "3:30p", so the title gets the room. A 24-hour time stays whole. */
+function shortTime(time: string) {
+  return time.replace(/^(\d+)(?::00|(:\d\d))\s?([AP])M$/i, (_, hour, minutes = '', half) => `${hour}${minutes}${half.toLowerCase()}`);
+}
 
 interface EventSegment {
   event: CalendarEvent;
@@ -118,7 +126,7 @@ export function MonthView({ date, events, onDateChange, onDaySelect, onEventSele
     const laneCount = segments.length > 0 ? Math.max(...segments.map((s) => s.lane)) + 1 : 0;
     const busiest = Math.max(...week.map((day) => singleDay.filter((ev) => eventSpansDate(ev, day, timezone)).length));
     const chrome = laneCount * LANE + DAY_CHROME;
-    return { week, segments, laneCount, chrome, least: Math.max(WEEK_MIN, chrome + (busiest > 0 ? ROW : 0)), wanted: chrome + busiest * ROW };
+    return { week, segments, laneCount, chrome, least: Math.max(WEEK_MIN, chrome + Math.min(busiest, ALWAYS_SHOWN) * ROW), wanted: chrome + busiest * ROW };
   });
   const heights = weekHeights(gridHeight - GAP * (weeks.length - 1), weekRows);
 
@@ -187,7 +195,7 @@ export function MonthView({ date, events, onDateChange, onDaySelect, onEventSele
                         key={dayStr}
                         data-outside={outside || undefined}
                         onClick={() => onDaySelect?.(fromDateKey(dayStr, timezone))}
-                        className={`group flex min-h-0 flex-col rounded-xl border p-1.5 text-left transition-all ${
+                        className={`group flex min-h-0 flex-col rounded-xl border px-1 py-[4px] text-left transition-all ${
                           isToday
                             ? 'border-brand/50 bg-gradient-to-br from-brand/20 to-brand/5 shadow-inner shadow-brand/10'
                             : daySingleEvents.length > 0
@@ -196,25 +204,25 @@ export function MonthView({ date, events, onDateChange, onDaySelect, onEventSele
                         } ${outside ? 'border-dashed bg-transparent' : ''}`}
                       >
                         <div className="flex items-center gap-1">
-                          <span className={`grid h-6 min-w-6 place-items-center self-start whitespace-nowrap rounded-full px-1 text-xs wall:h-7 wall:min-w-7 font-semibold ${isToday ? 'bg-brand-strong text-on-brand shadow-md shadow-brand/30' : 'text-ink-muted group-hover:text-ink'}`}>
+                          <span className={`grid h-[24px] min-w-[24px] place-items-center self-start whitespace-nowrap rounded-full px-1 text-xs font-semibold ${isToday ? 'bg-brand-strong text-on-brand shadow-md shadow-brand/30' : 'text-ink-muted group-hover:text-ink'}`}>
                           {outside && dayStr.endsWith('-01') ? formatDate(`${dayStr}T12:00:00Z`, 'UTC', { month: 'short', day: 'numeric' }) : dayStr.slice(-2).replace(/^0/, '')}
                         </span>
                           {overflow > 0 && (
-                            <button type="button" onClick={(event) => { event.stopPropagation(); onDaySelect?.(fromDateKey(dayStr, timezone)); }} className="h-6 min-w-0 flex-1 truncate px-1 text-right text-2xs font-semibold text-brand-soft hover:text-ink">
+                            <button type="button" onClick={(event) => { event.stopPropagation(); onDaySelect?.(fromDateKey(dayStr, timezone)); }} className="h-[24px] min-w-0 flex-1 truncate px-1 text-right text-2xs font-semibold text-brand-soft hover:text-ink">
                               +{overflow} more
                             </button>
                           )}
                         </div>
-                        <div className="mt-0.5 flex-1">
+                        <div className="mt-[2px] flex-1">
                           {visible.map((ev) => (
                             <button
                               key={ev.id}
                               onClick={(e) => { e.stopPropagation(); onEventSelect?.(ev); }}
-                              className="flex h-[26px] w-full items-center gap-1.5 rounded-md px-1 text-left transition-colors hover:bg-panel-hover"
+                              className="flex h-[24px] w-full items-center gap-1.5 rounded-md px-1 text-left transition-colors hover:bg-panel-hover"
                             >
                               <div className="h-1.5 w-1.5 flex-shrink-0 rounded-full shadow-[0_0_8px_currentColor]" style={{ backgroundColor: ev.sourceColor || '#6366f1', color: tinted(ev.sourceColor || '#6366f1') }} />
-                              <span className="text-2xs text-ink truncate leading-[14px] wall:leading-5">
-                                {ev.allDay ? ev.title : `${formatTime(ev.startAt, timezone)} ${ev.title}`}
+                              <span className="truncate text-sm leading-[24px] text-ink">
+                                {!ev.allDay && <span className="text-ink-muted">{shortTime(formatTime(ev.startAt, timezone))} </span>}{ev.title}
                               </span>
                             </button>
                           ))}

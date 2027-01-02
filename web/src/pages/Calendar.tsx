@@ -5,7 +5,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { getCalendarEventDateKey } from '../lib/calendar';
 import { api, type CalendarEvent, type CalendarSource } from '../api/client';
 import { useWebSocket } from '../hooks/useWebSocket';
-import { DayView } from '../components/calendar/DayView';
 import { WeekView } from '../components/calendar/WeekView';
 import { MonthView } from '../components/calendar/MonthView';
 import { MonthAgendaView } from '../components/calendar/MonthAgendaView';
@@ -16,9 +15,9 @@ import { invalidateQueriesWithPrefix, useQuery } from '../lib/query';
 import { useToday } from '../hooks/useToday';
 import { useContainerWidth } from '../hooks/useContainerWidth';
 import { useWallRest } from '../lib/wallRest';
-import { addDaysInTimezone, addMonthsInTimezone, fromDateKey, endOfDayInTimezone, endOfMonthInTimezone, endOfWeekInTimezone, formatDate, getDateKey, startOfDayInTimezone, startOfMonthInTimezone, startOfWeekInTimezone, todayInTimezone, useTimezone } from '../lib/timezone';
+import { addDaysInTimezone, addMonthsInTimezone, fromDateKey, endOfMonthInTimezone, endOfWeekInTimezone, formatDate, getDateKey, startOfMonthInTimezone, startOfWeekInTimezone, todayInTimezone, useTimezone } from '../lib/timezone';
 
-type ViewMode = 'day' | 'week' | 'month';
+type ViewMode = 'week' | 'month';
 
 const EMPTY_EVENTS: CalendarEvent[] = [];
 
@@ -28,12 +27,6 @@ interface SyncResult {
 }
 
 function viewRange(currentDate: Date, viewMode: ViewMode, timezone: string) {
-  if (viewMode === 'day') {
-    return {
-      start: startOfDayInTimezone(currentDate, timezone),
-      end: endOfDayInTimezone(currentDate, timezone),
-    };
-  }
   if (viewMode === 'week') {
     return {
       start: startOfWeekInTimezone(currentDate, timezone),
@@ -51,9 +44,11 @@ export function Calendar() {
   const { hasPermission } = useAuth();
   const canEdit = hasPermission('calendar.edit');
   const [hiddenSources, setHiddenSources] = useState<string[]>([]);
-  const [manualView, setManualView] = useState<ViewMode | null>(null);
+  const [viewMode, setViewMode] = useState<ViewMode>('week');
+  /** The day someone tapped in the month, which its week opens at. */
+  const [pickedDay, setPickedDay] = useState('');
   const [currentDate, setCurrentDate] = useState(() => new Date());
-  useWallRest(() => { setCurrentDate(new Date()); setManualView(null); });
+  useWallRest(() => { setCurrentDate(new Date()); setViewMode('week'); setPickedDay(''); });
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState('');
   const [adding, setAdding] = useState(false);
@@ -67,8 +62,6 @@ export function Calendar() {
     setFollowed(today);
   }
   const { ref: containerRef, width: containerWidth } = useContainerWidth<HTMLDivElement>();
-  const automaticView: ViewMode = containerWidth === 0 ? 'month' : containerWidth < 720 ? 'day' : containerWidth < 1100 ? 'week' : 'month';
-  const viewMode = manualView ?? automaticView;
   const compactWeek = containerWidth > 0 && containerWidth < 760;
   const stackedToolbar = containerWidth > 0 && containerWidth < 860;
   const agendaMonth = containerWidth > 0 && containerWidth < 720;
@@ -122,13 +115,19 @@ export function Calendar() {
   };
 
   const navigate = (dir: -1 | 1) => {
+    setPickedDay('');
     setCurrentDate(date => viewMode === 'month'
       ? addMonthsInTimezone(startOfMonthInTimezone(date, timezone), dir, timezone)
-      : addDaysInTimezone(date, dir * (viewMode === 'week' ? 7 : 1), timezone));
+      : addDaysInTimezone(date, dir * 7, timezone));
+  };
+
+  const openWeekOf = (day: Date) => {
+    setCurrentDate(day);
+    setPickedDay(getDateKey(day, timezone));
+    setViewMode('week');
   };
 
   const heading = (() => {
-    if (viewMode === 'day') return formatDate(currentDate, timezone, { weekday: 'long', month: 'long', day: 'numeric' });
     if (viewMode === 'week') {
       const start = startOfWeekInTimezone(currentDate, timezone);
       const end = addDaysInTimezone(start, 6, timezone);
@@ -145,18 +144,18 @@ export function Calendar() {
     <div ref={containerRef} className="relative flex h-full min-h-0 flex-col overflow-hidden px-[var(--page-gutter)] pt-1">
       <div className={`relative mb-1.5 flex shrink-0 gap-1.5 ${stackedToolbar ? 'flex-col' : 'items-center justify-between'}`}>
         <div className="flex min-w-0 items-center gap-3">
-          <h1 className={`min-w-0 text-lg leading-tight font-bold tracking-tight text-ink sm:text-2xl ${viewMode === 'day' ? '' : 'shrink-0 whitespace-nowrap'}`}>
+          <h1 className="min-w-0 shrink-0 whitespace-nowrap text-lg leading-tight font-bold tracking-tight text-ink sm:text-2xl">
             {heading}
           </h1>
           <div className="flex shrink-0 items-center rounded-full border border-border-subtle bg-panel">
             <button type="button" onClick={() => navigate(-1)} aria-label={`Previous ${viewMode}`} className="grid size-11 place-items-center text-xl text-ink-muted hover:text-ink">‹</button>
-            <button type="button" onClick={() => setCurrentDate(todayInTimezone(timezone))} className="min-h-11 px-2.5 text-sm text-brand-soft hover:text-ink">Today</button>
+            <button type="button" onClick={() => { setPickedDay(''); setCurrentDate(todayInTimezone(timezone)); }} className="min-h-11 px-2.5 text-sm text-brand-soft hover:text-ink">Today</button>
             <button type="button" onClick={() => navigate(1)} aria-label={`Next ${viewMode}`} className="grid size-11 place-items-center text-xl text-ink-muted hover:text-ink">›</button>
           </div>
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-2">
-          <Segmented<typeof viewMode> label="Calendar view" name="calendar-view" options={[['day', 'Day'], ['week', 'Week'], ['month', 'Month']]} value={viewMode} onChange={setManualView} />
+          <Segmented<typeof viewMode> label="Calendar view" name="calendar-view" options={[['week', 'Week'], ['month', 'Month']]} value={viewMode} onChange={setViewMode} />
 
           {activeSources.length > 0 && (
             <details className="relative z-30">
@@ -238,18 +237,6 @@ export function Calendar() {
           </div>
         ) : (
           <>
-            {viewMode === 'day' && (
-              <div className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
-                <DayView
-                  date={currentDate}
-                  events={events}
-                  showHeader={false}
-                  narrow
-                  onDateChange={setCurrentDate}
-                  onEventSelect={setSelectedEvent}
-                />
-              </div>
-            )}
             {viewMode === 'week' && (
               <WeekView
                 startDate={weekStart}
@@ -259,6 +246,7 @@ export function Calendar() {
                 showHeader={false}
                 compact={compactWeek}
                 autoScrollRelevant
+                focusDay={pickedDay}
                 fill
               />
             )}
@@ -267,7 +255,7 @@ export function Calendar() {
                 date={currentDate}
                 events={events}
                 autoScrollRelevant
-                onDaySelect={(date) => { setCurrentDate(date); setManualView('day'); }}
+                onDaySelect={openWeekOf}
                 onEventSelect={setSelectedEvent}
               />
             )}
@@ -276,10 +264,7 @@ export function Calendar() {
                 date={currentDate}
                 events={events}
                 onDateChange={setCurrentDate}
-                onDaySelect={(d) => {
-                  setCurrentDate(d);
-                  setManualView('day');
-                }}
+                onDaySelect={openWeekOf}
                 onEventSelect={setSelectedEvent}
                 showHeader={false}
               />

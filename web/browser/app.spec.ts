@@ -923,7 +923,7 @@ test('a wall screen left alone goes back to today on Home', async ({ browser, re
   await page.clock.fastForward('20:00');
   await expect(page).toHaveURL(/notes/);
   await page.getByRole('link', { name: 'Calendar' }).click();
-  await expect(page.getByRole('button', { name: 'Next month' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next week' })).toBeVisible();
   await page.clock.fastForward('06:00');
   await expect(today).toBeVisible();
 
@@ -956,16 +956,23 @@ test('an open calendar moves on at midnight, and a full month fits a wall screen
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.clock.install({ time: new Date('2027-01-30T23:58:00-06:00') });
   await page.goto('/calendar');
-  await expect(page.getByText('Full 8')).toBeVisible();
-  const more = page.getByRole('button', { name: /^\+\d more$/ }).last();
+  // The calendar opens at the week. Saturday night is the end of one.
+  await expect(page.getByRole('heading', { name: 'Jan 24 – Jan 30' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Day', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  for (const hour of [8, 9, 10, 11]) await expect(page.getByText(`${hour}a Full ${hour}`, { exact: true })).toBeInViewport({ ratio: 1 });
+  const more = page.getByRole('button', { name: /^\+\d+ more$/ }).last();
   await expect(more).toBeInViewport({ ratio: 1 });
-  await page.getByRole('button', { name: 'Day', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /January 30/ })).toBeVisible();
+  await more.click();
+  await expect(page.getByRole('heading', { name: 'Jan 31 – Feb 6' })).toBeVisible();
+  await expect(page.getByText('Full 21')).toBeVisible();
+  await page.getByRole('button', { name: 'Previous week' }).click();
+  await page.getByRole('button', { name: 'Today' }).click();
   await page.clock.fastForward('03:00');
-  await expect(page.getByRole('heading', { name: /January 31/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Previous day' }).click();
+  await expect(page.getByRole('heading', { name: 'Jan 31 – Feb 6' })).toBeVisible();
+  await page.getByRole('button', { name: 'Previous week' }).click();
   await page.clock.fastForward('24:00:00');
-  await expect(page.getByRole('heading', { name: /January 30/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Jan 24 – Jan 30' })).toBeVisible();
   for (const id of ids) await request.delete(`/api/calendar/events/${id}`);
 });
 
@@ -1312,6 +1319,18 @@ test('Homelab says how to set up what is missing, also when opened from Home', a
   await expect(page.getByText(/^Service status is not set up\. Add Gatus/)).toBeVisible();
 });
 
+test('Homelab puts what is down first, and the rest by group', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex');
+  const services = [{ name: 'Plex', group: 'Media', status: 'healthy' }, { name: 'Backups', group: 'Core', status: 'failing' }, { name: 'Router', group: 'Core', status: 'healthy' }, { name: 'Frigate', group: '', status: 'unstable' }];
+  await page.route('**/api/gatus/status', (route) => route.fulfill({ json: { total: 4, healthy: 2, unstable: 1, failing: 1, services } }));
+  await page.goto('/homelab');
+  await expect(page.getByRole('heading', { name: '2 of 4 services need a look' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Needs a look' }).getByRole('listitem')).toHaveText([/Backups.*Down/, /Frigate.*Unstable/]);
+  await expect(page.getByRole('heading', { level: 3 })).toHaveText([/Core.*1 of 2 up/, /Media.*1 up/, /Other.*0 of 1 up/]);
+  expect(await problems(page)).toEqual([]);
+});
+
 test('an adult approves a media request, and a kid only sees it', async ({ browser, request }) => {
   await adminApi(request);
   await kid(request, 'Remy');
@@ -1471,4 +1490,25 @@ test('Flights shows what is overhead, where it goes and where to look', async ({
     home.server.closeAllConnections();
     home.server.close();
   }
+});
+
+test('Home says in few words what the homelab needs', async ({ browser }) => {
+  const page = await pageFor(browser, 'alex');
+  const needs = { failing: 1, unstable: 1, pending: 3 };
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch();
+    const config = await response.json();
+    await route.fulfill({ response, json: { ...config, connected: { ...config.connected, homelab: true } } });
+  });
+  await page.route('**/api/gatus/status', (route) => route.fulfill({ json: { total: 9, healthy: 7, failing: needs.failing, unstable: needs.unstable, services: [] } }));
+  await page.route('**/api/seerr/requests', (route) => route.fulfill({ json: { total: 9, pending: needs.pending, approved: 6, pendingItems: [] } }));
+  await page.goto('/');
+  const signal = page.locator('.horizon-signal');
+  await expect(signal).toHaveText('Homelab: 1 down · 1 unstable · 3 requests');
+  await expect(signal).toHaveAttribute('data-level', 'failing');
+  Object.assign(needs, { failing: 0, unstable: 0, pending: 1 });
+  await page.reload();
+  await expect(signal).toHaveText('Homelab: 1 request');
+  await signal.click();
+  await expect(page).toHaveURL(/\/homelab$/);
 });

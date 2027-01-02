@@ -58,6 +58,7 @@ export function JoinFamily() {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               required
+              autoCapitalize="none"
               autoComplete="username"
               className="hz-input"
             />

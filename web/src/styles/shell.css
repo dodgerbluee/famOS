@@ -6,7 +6,9 @@
   --horizon-text: linear-gradient(110deg, #fff9e8, #f3c674);
   --horizon-glow: linear-gradient(90deg, #b83142, #ffda8b, #b83142);
 
-  .horizon-wordmark::before { content: '❄'; color: #fff1cf; margin-right: 0.45rem; }
+  .horizon-wordmark { color: #fff1cf; }
+  .horizon-wordmark::before { content: '❄'; margin-right: 0.45rem; }
+  .horizon-wordmark .horizon-mark { display: none; }
   .horizon-dock-link[aria-current='page'] { color: #ffdc99; }
 }
 
@@ -16,8 +18,7 @@
 .hz-offline { position: fixed; z-index: 50; top: calc(0.6rem + env(safe-area-inset-top)); left: 50%; width: max-content; max-width: calc(100vw - 2rem); padding: 0.5rem 1.1rem; border: 1px solid var(--color-border); border-radius: 999px; background: var(--solid-panel); color: var(--color-ink); box-shadow: 0 0.6rem 2rem var(--shade); font-size: max(0.9rem, var(--smallest-text)); transform: translateX(-50%); }
 
 .horizon-page h1,
-.horizon-entry h1,
-.horizon-wordmark {
+.horizon-entry h1 {
   width: fit-content;
   max-width: 100%;
   background: var(--horizon-text);
@@ -58,10 +59,23 @@
   margin: 0.4rem 0 0.35rem;
 }
 
-.horizon-corner { display: grid; z-index: 20; grid-column: 1; min-width: 0; justify-items: start; margin-inline-start: var(--page-gutter); }
-.horizon-wordmark { display: none; font-size: 1.6rem; font-weight: 700; line-height: 1.25; }
+.horizon-corner { display: flex; z-index: 20; grid-column: 1; min-width: 0; flex-wrap: wrap; align-items: center; gap: 0.3rem 1.1rem; margin-inline-start: var(--page-gutter); }
+.horizon-wordmark { display: none; color: var(--color-ink); font-size: 2.1rem; }
+.horizon-logo { display: inline-flex; align-items: center; gap: 0.32em; color: var(--color-ink); }
+.app-canvas .horizon-logo { color: inherit; }
+.horizon-mark { flex: none; color: var(--color-ink); }
+.horizon-logo .horizon-mark { width: 1.2em; height: 1.2em; }
+.horizon-name { width: auto; height: 0.8em; }
+/* Small, but with a color of its own: something at home needs a look. */
+.horizon-signal { --tone: var(--brand-rgb); position: relative; display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0.75rem; border: 1px solid rgb(var(--tone) / 0.6); border-radius: 999px; background: linear-gradient(rgb(var(--tone) / 0.2), rgb(var(--tone) / 0.2)), var(--solid-panel); color: var(--color-ink); font-size: var(--smallest-text); font-weight: 600; line-height: 1.4; white-space: nowrap; }
+.horizon-signal[data-level='unstable'] { --tone: var(--warning-rgb); }
+.horizon-signal[data-level='failing'] { --tone: var(--negative-rgb); }
+.horizon-signal:hover { border-color: rgb(var(--tone)); }
+.horizon-signal i { width: 0.55rem; height: 0.55rem; flex: none; border-radius: 50%; background: rgb(var(--tone)); }
+/* Easier to hit than it looks, without reaching into the menu above it. */
+.horizon-signal::after { position: absolute; inset: -0.15rem -0.3rem -0.6rem; content: ''; }
 .horizon-account { cursor: pointer; }
-.horizon-account > :last-child { max-width: 4.75rem; overflow: hidden; text-overflow: ellipsis; text-transform: capitalize; white-space: nowrap; }
+.horizon-account > :last-child { max-width: 4.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Where the menu scrolls sideways, this stays in reach. */
 @media (min-width: 48rem) and (max-width: 70rem) {
   .horizon-dock-desktop .horizon-account:not(#_) { position: sticky; right: 0; background: var(--solid-panel); box-shadow: -0.8rem 0 0.9rem var(--solid-panel); }
@@ -77,7 +91,6 @@
   .horizon-bottom .horizon-dock { grid-area: 1 / 2; max-width: 100%; margin-bottom: 0; }
   .horizon-corner { grid-area: 1 / 1; }
   .horizon-wordmark { display: flex; min-height: 2.75rem; align-items: center; }
-  .horizon-wordmark:not(:only-child) { min-height: 2rem; }
 }
 
 .horizon-dock {

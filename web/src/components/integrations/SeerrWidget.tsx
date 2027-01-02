@@ -29,24 +29,24 @@ export function SeerrWidget() {
   };
 
   return (
-    <section className="lab-card" aria-labelledby="lab-requests">
-      <h2 id="lab-requests">Media requests</h2>
-      {error ? <p role="status" className="mt-2 text-ink-muted">{notSetUp ? `Media requests are not set up.${hasPermission('settings.edit') ? ' Add Overseerr in Settings › Integrations.' : ''}` : 'Could not read media requests. Horizon keeps trying.'}</p>
-        : !data ? <p role="status" className="mt-2 text-ink-muted">Checking requests…</p> : (
+    <section className="lab-card lab-media" aria-labelledby="lab-requests">
+      <h2 id="lab-requests">Media requests{data && !error && data.pending > 0 && <small>{data.pending} waiting</small>}</h2>
+      {error ? <p role="status" className="text-ink-muted">{notSetUp ? `Media requests are not set up.${hasPermission('settings.edit') ? ' Add Overseerr in Settings › Integrations.' : ''}` : 'Could not read media requests. Horizon keeps trying.'}</p>
+        : !data ? <p role="status" className="text-ink-muted">Checking requests…</p> : (
           <>
-            <p className="mb-4 text-ink-muted">{data.pending} pending, {data.approved} approved{data.total !== undefined && `, ${data.total} in total`}</p>
             {data.pendingItems?.length ? (
-              <ul className="lab-requests">
+              <ul>
                 {data.pendingItems.map((item) => (
                   <li key={item.id}>
                     <span><b>{item.title}</b><small>{item.mediaType === 'movie' ? 'Movie' : 'Series'}{item.requestedBy && `, asked by ${item.requestedBy}`}</small></span>
                     {hasPermission('settings.edit')
                       ? <button type="button" className="hz-button hz-button--primary shrink-0" aria-label={`Approve ${item.title}`} disabled={busy !== null} onClick={() => approve(item)}>{busy === item.id ? 'Approving…' : 'Approve'}</button>
-                      : <em>Pending</em>}
+                      : <em>Waiting</em>}
                   </li>
                 ))}
               </ul>
-            ) : <p>{data.pending ? 'Request details are unavailable.' : 'No requests are waiting for approval.'}</p>}
+            ) : <p>{data.pending ? 'Request details are unavailable.' : 'Nothing is waiting for approval.'}</p>}
+            <p className="lab-media-total">{data.approved} approved so far</p>
           </>
         )}
     </section>
