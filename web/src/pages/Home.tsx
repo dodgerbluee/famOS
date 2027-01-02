@@ -125,57 +125,44 @@ export function Home() {
 
       {happeningToday.length > 0 && <HorizonCelebrations items={happeningToday} />}
 
-      <section className="fixed-horizon-band fixed-horizon-day-band">
+      <section className="fixed-horizon-day-band">
         <BandLabel
           period="day"
-          eyebrow="Flow of the day"
           title={dayOffset === 0 ? 'Today' : formatDate(viewDay, timezone, { weekday: 'short', month: 'short', day: 'numeric' })}
           onPrevious={() => setDayOffset((value) => value - 1)}
           onNext={() => setDayOffset((value) => value + 1)}
           onReset={dayOffset === 0 ? undefined : () => setDayOffset(0)}
         />
-        <SafeSection><HorizonDay date={viewDay} isToday={dayOffset === 0} events={dayEvents} missing={missing(farDay, farDayEvents, farDayError)} onOpen={setOpenEvent} /></SafeSection>
-      </section>
-
-      <section className="fixed-horizon-band fixed-horizon-week-band">
-        <BandLabel
-          period="week"
-          title={weekOffset === 0 ? 'This Week' : formatWeekLabel(viewWeekStart, timezone)}
-          onPrevious={() => setWeekOffset((value) => value - 1)}
-          onNext={() => setWeekOffset((value) => value + 1)}
-          onReset={weekOffset === 0 ? undefined : () => setWeekOffset(0)}
-        />
-        <SafeSection><HorizonWeek startDate={viewWeekStart} todayKey={todayKey} events={weekEvents} missing={missing(farWeek, farWeekEvents, farWeekError)} onOpen={setOpenEvent} onPickDay={(day) => setDayOffset(daysBetween(todayKey, day))} /></SafeSection>
+        <SafeSection><HorizonDay date={viewDay} now={dayOffset === 0 ? now : undefined} events={dayEvents} missing={missing(farDay, farDayEvents, farDayError)} onOpen={setOpenEvent} /></SafeSection>
       </section>
 
       <section className="fixed-horizon-lower">
-        <div className="fixed-horizon-stream fixed-horizon-family">
-          <SafeSection>
-            <p className="dashboard-eyebrow">Family progress · today</p>
-            <FamilyProgressWidget members={dashboard.family ?? []} templates={dashboard.choreTemplates ?? []} failed={Boolean(dashboard.errors?.choreTemplates)} todayKey={todayKey} />
-          </SafeSection>
+        <div className="home-panel fixed-horizon-week-band">
+          <BandLabel
+            period="week"
+            title={weekOffset === 0 ? 'This week' : formatWeekLabel(viewWeekStart, timezone)}
+            onPrevious={() => setWeekOffset((value) => value - 1)}
+            onNext={() => setWeekOffset((value) => value + 1)}
+            onReset={weekOffset === 0 ? undefined : () => setWeekOffset(0)}
+          />
+          <SafeSection><HorizonWeek startDate={viewWeekStart} todayKey={todayKey} events={weekEvents} missing={missing(farWeek, farWeekEvents, farWeekError)} onOpen={setOpenEvent} onPickDay={(day) => setDayOffset(daysBetween(todayKey, day))} /></SafeSection>
         </div>
 
-        <div className="fixed-horizon-stream fixed-horizon-money">
-          <p className="dashboard-eyebrow">Money and milestones</p>
-          <div className="fixed-horizon-money-grid">
-            <div>
-              <div className="fixed-horizon-heading"><h2>{currencyName}</h2><button onClick={() => navigate('/cash')}>View all</button></div>
-              <CashStream accounts={accounts} onOpen={() => navigate('/cash')} />
-            </div>
-            <div>
-              <div className="fixed-horizon-heading"><h2>Coming Up</h2><Link to="/countdowns" aria-label="View all countdowns">View All</Link></div>
-              <HorizonCountdowns items={countdownData && upcoming} failed={Boolean(countdownError)} />
-            </div>
+        <div className="home-panel fixed-horizon-family">
+          <SafeSection><FamilyProgressWidget members={dashboard.family ?? []} templates={dashboard.choreTemplates ?? []} failed={Boolean(dashboard.errors?.choreTemplates)} todayKey={todayKey} /></SafeSection>
+        </div>
+
+        <div className="home-panel">
+          <div className="fixed-horizon-heading"><h2>Coming up</h2><Link to="/countdowns" aria-label="View all countdowns">View all</Link></div>
+          <SafeSection><HorizonCountdowns items={countdownData && upcoming} failed={Boolean(countdownError)} /></SafeSection>
+        </div>
+
+        <div className="home-panel home-panel--two">
+          <div><SafeSection><HorizonTimers /></SafeSection></div>
+          <div>
+            <div className="fixed-horizon-heading"><h2>{currencyName}</h2><button type="button" onClick={() => navigate('/cash')}>View all</button></div>
+            <CashStream accounts={accounts} onOpen={() => navigate('/cash')} />
           </div>
-        </div>
-
-        <div className="fixed-horizon-stream fixed-horizon-timer-stream">
-          <SafeSection>
-            <p className="dashboard-eyebrow">Running now</p>
-            <h2>Timers</h2>
-            <HorizonTimers />
-          </SafeSection>
         </div>
       </section>
       {openEvent && <EventDetail event={openEvent} onClose={() => setOpenEvent(null)} onUpdated={() => { invalidateQueriesWithPrefix('/api/calendar/events'); reloadDashboard(); }} />}
@@ -207,16 +194,14 @@ function BriefingCard({ now, summary }: { now: Date; summary: string }) {
         <p className="briefing-time">{formatTime(now, timezone, { hour: 'numeric', minute: '2-digit' })}</p>
       </div>
       <div className="briefing-summary">
-        <p className="dashboard-eyebrow"><HorizonIcon name="milestone" /> Family summary</p>
         <DailyBriefingCard otherwise={summary} />
       </div>
     </div>
   );
 }
 
-function BandLabel({ period, eyebrow, title, onPrevious, onNext, onReset }: {
+function BandLabel({ period, title, onPrevious, onNext, onReset }: {
   period: 'day' | 'week';
-  eyebrow?: string;
   title: string;
   onPrevious: () => void;
   onNext: () => void;
@@ -224,10 +209,7 @@ function BandLabel({ period, eyebrow, title, onPrevious, onNext, onReset }: {
 }) {
   return (
     <div className="fixed-horizon-band-label">
-      <div>
-        {eyebrow && <p className="dashboard-eyebrow">{eyebrow}</p>}
-        <h2 aria-live="polite" data-date-range={period === 'week' && Boolean(onReset)}>{title}</h2>
-      </div>
+      <h2 aria-live="polite">{title}</h2>
       <div className="horizon-period-nav" role="group" aria-label={`${period === 'day' ? 'Day' : 'Week'} navigation`}>
         <button type="button" onClick={onPrevious} aria-label={`Previous ${period}`}><HorizonIcon name="previous" /></button>
         {onReset && <button type="button" onClick={onReset} aria-label={period === 'day' ? 'Back to today' : 'Back to this week'}>Now</button>}

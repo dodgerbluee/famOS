@@ -24,16 +24,19 @@ import { getTimers } from '../../lib/timerQuery';
 import { asOf, WEATHER_GONE, WEATHER_OLD } from '../../lib/weatherAge';
 import { toastError } from '../../lib/toast';
 import { useNow } from '../../hooks/useNow';
+import { Avatar } from '../ui/Avatar';
+import { ChoreRing } from '../chores/ChoreRing';
 import { FormDialog } from '../ui/FormDialog';
 import { addDaysInTimezone, formatDate, formatTime, getDateKey, useTimezone } from '../../lib/timezone';
 
 /** Why a day has no events to show yet, or nothing when they are known. */
 export type EventsMissing = 'loading' | 'failed' | undefined;
 
-export function HorizonDay({ date, isToday, events, missing, onOpen }: { date: Date; isToday: boolean; events: CalendarEvent[]; missing?: EventsMissing; onOpen: (event: CalendarEvent) => void }) {
+export function HorizonDay({ date, now, events, missing, onOpen }: { date: Date; /** Only for today. */ now?: Date; events: CalendarEvent[]; missing?: EventsMissing; onOpen: (event: CalendarEvent) => void }) {
   const timezone = useTimezone();
   const dayKey = getDateKey(date, timezone);
   const sorted = useMemo(() => eventsOn(events, dayKey, timezone), [events, dayKey, timezone]);
+  const next = now && sorted.find((event) => !event.allDay && Date.parse(event.startAt) > now.getTime());
   return (
     <div className="horizon-day h-full min-h-0">
       {missing ? (
@@ -41,21 +44,30 @@ export function HorizonDay({ date, isToday, events, missing, onOpen }: { date: D
       ) : sorted.length === 0 ? (
         <div className="horizon-empty-state">
           <span className="horizon-empty-icon"><HorizonIcon name="calendar" /></span>
-          <div><b>{isToday ? 'No events today' : `Nothing on ${formatDate(date, timezone, { weekday: 'long' })}`}</b><p>{isToday ? 'Your day is open. Enjoy the breathing room.' : 'The day is open.'}</p></div>
+          <div><b>{now ? 'No events today' : `Nothing on ${formatDate(date, timezone, { weekday: 'long' })}`}</b><p>{now ? 'Your day is open. Enjoy the breathing room.' : 'The day is open.'}</p></div>
         </div>
       ) : (
         <EventScroller className="horizon-event-stream" label="Day events" count={sorted.length}>
           {sorted.map((event) => (
-            <button key={event.id} type="button" onClick={() => onOpen(event)} className="horizon-event" style={{ '--event-color': event.sourceColor || '#59d8ff' } as CSSProperties}>
+            <button key={event.id} type="button" onClick={() => onOpen(event)} className="horizon-event" data-next={event === next} data-over={now && Date.parse(event.endAt) <= now.getTime()} style={{ '--event-color': event.sourceColor || 'var(--color-brand)' } as CSSProperties}>
               <time>{eventTimeOn(event, dayKey, timezone)}</time>
-              <b>{event.title}</b>
-              <small>{event.location || event.sourceCalendarName || formatDate(date, timezone, { weekday: 'long' })}</small>
+              <span>
+                <b>{event.title}</b>
+                {(event.location || event.sourceCalendarName) && <small>{event.location || event.sourceCalendarName}</small>}
+              </span>
+              {event === next && <i>{untilStart(event, now!)}</i>}
             </button>
           ))}
         </EventScroller>
       )}
     </div>
   );
+}
+
+/** How long until an event starts, in words short enough for the end of its line. */
+function untilStart(event: CalendarEvent, now: Date) {
+  const minutes = Math.ceil((Date.parse(event.startAt) - now.getTime()) / 60_000);
+  return minutes < 60 ? `in ${minutes} min` : `in ${Math.round(minutes / 60)} h`;
 }
 
 export function HorizonWeek({ startDate, todayKey, events, missing, onOpen, onPickDay }: {
@@ -82,10 +94,10 @@ export function HorizonWeek({ startDate, todayKey, events, missing, onOpen, onPi
 
   return (
     <div ref={weekRef} className="horizon-week-grid" role="region" aria-label="Week events" tabIndex={0}>
-      {days.map((day, index) => {
+      {days.map((day) => {
         const dayKey = getDateKey(day, timezone);
         const dayEvents = eventsOn(events, dayKey, timezone);
-        const color = dayEvents[0]?.sourceColor || ['#59d8ff', '#62e2ac', '#ffd166', '#ff72b9', '#9a7dff', '#ff956e', '#72d7c5'][index];
+        const color = dayEvents[0]?.sourceColor || 'var(--color-border)';
         return (
           <div key={dayKey} className="horizon-week-day" data-past={dayKey < todayKey} aria-current={dayKey === todayKey ? 'date' : undefined} style={{ '--event-color': color } as CSSProperties}>
             <button type="button" className="horizon-week-date" onClick={() => onPickDay(dayKey)}>
@@ -130,10 +142,6 @@ export function HorizonWeather({ weather, needsLocation, canSetUp }: { weather: 
   );
 }
 
-function MemberAvatar({ member }: { member: FamilyMember }) {
-  return <span className="horizon-person-avatar" aria-hidden="true">{member.avatarUrl ? <img src={member.avatarUrl} alt="" /> : member.name.slice(0, 1)}</span>;
-}
-
 function ParentTasks({ member, todayKey }: { member: FamilyMember; todayKey: string }) {
   const timezone = useTimezone();
   const location = useLocation();
@@ -153,8 +161,8 @@ function ParentTasks({ member, todayKey }: { member: FamilyMember; todayKey: str
     : !data ? 'Loading tasks…' : '';
 
   return (
-    <Link to={`/tasks?memberId=${encodeURIComponent(member.id)}`} className="horizon-person" style={{ '--person-color': member.color || '#8170ff' } as CSSProperties}>
-      <MemberAvatar member={member} />
+    <Link to={`/tasks?memberId=${encodeURIComponent(member.id)}`} className="horizon-person">
+      <Avatar name={member.name} color={member.color} photo={member.avatarUrl} size={34} />
       <span><b>{member.name}</b>{status && <small>{status}</small>}</span>
       {(!member.vikunjaProjectId || (data && !error)) && <strong>{relevant.length ? `${done}/${relevant.length}` : '–'}</strong>}
     </Link>
@@ -168,16 +176,16 @@ export function FamilyProgressWidget({ members, templates, failed = false, today
   return (
     <div className="horizon-family-stack">
       <div className="horizon-family-group">
-        <h3>Kids{failed && ' · chores unavailable'}</h3>
-        <div className={`horizon-people ${kids.length === 2 ? 'horizon-people--two' : ''}`}>
+        <h2>Kids{failed && ' · chores unavailable'}</h2>
+        <div className="horizon-people horizon-people--rings">
           {kids.map((member) => {
             const assigned = templates.filter((template) => template.assignedMembers.includes(member.id));
             const done = assigned.filter((template) => template.tasks?.some((task) => task.memberId === member.id && task.done)).length;
             return (
-              <Link key={member.id} to="/chores" className="horizon-person" style={{ '--person-color': member.color || '#8170ff' } as CSSProperties}>
-                <MemberAvatar member={member} />
-                <span><b>{member.name}</b><small>{assigned.length ? `${assigned.length - done} left` : failed ? '' : 'No chores'}</small></span>
-                <strong>{assigned.length ? `${done}/${assigned.length}` : '–'}</strong>
+              <Link key={member.id} to="/chores" className="horizon-person horizon-person--ring">
+                <ChoreRing name={member.name} color={member.color} photo={member.avatarUrl} done={done} total={assigned.length} />
+                <b>{member.name}</b>
+                <small data-complete={assigned.length > 0 && done === assigned.length}>{!assigned.length ? (failed ? '' : 'No chores') : done === assigned.length ? 'All done' : `${assigned.length - done} to go`}</small>
               </Link>
             );
           })}
@@ -186,8 +194,8 @@ export function FamilyProgressWidget({ members, templates, failed = false, today
       </div>
       {hasPermission('tasks.view') && (
         <div className="horizon-family-group">
-          <h3>Parents</h3>
-          <div className="horizon-people horizon-people--two">
+          <h2>Parents</h2>
+          <div className="horizon-people">
             {parents.map((member) => <ParentTasks key={member.id} member={member} todayKey={todayKey} />)}
             {!parents.length && <p className="horizon-inline-empty">No parents in this family.</p>}
           </div>
@@ -269,7 +277,8 @@ export function HorizonTimers() {
   const next = timers.find((timer) => !isFinished(timer, now));
   return (
     <div className="horizon-timers">
-      <div className="horizon-timer-actions">
+      <div className="fixed-horizon-heading">
+        <h2>Timers</h2>
         {canManage && <button type="button" onClick={() => setAdding(true)}>+ Timer</button>}
         <button type="button" aria-expanded={!collapsed} onClick={toggleCollapsed}>{collapsed ? 'Expand' : 'Collapse'}</button>
       </div>

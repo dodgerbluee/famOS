@@ -275,7 +275,7 @@ html[data-theme='light'] {
 }
 
 /* Pictures, video and rooms at night stay dark, with everything on top of them. */
-html[data-theme='light'] :is(.dark-scene, .app-canvas[data-music='true'], .app-canvas:has(.smart-page), .app-canvas:has(.christmas-home), .screensaver, .horizon-celebration, .horizon-timer) {
+html[data-theme='light'] :is(.dark-scene, .app-canvas[data-music='true'], .app-canvas:has(.smart-page), .app-canvas:has(.christmas-home), .screensaver, .horizon-celebration) {
   --color-canvas: #061019;
   --color-panel: #0e1d30;
   --color-panel-raised: #14263d;

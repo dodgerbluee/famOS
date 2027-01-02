@@ -44,3 +44,21 @@ func TestSettingsGet_DoesNotDeadlockOnNestedQuery(t *testing.T) {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestHousePhotoMustBeAnUpload(t *testing.T) {
+	for value, ok := range map[string]bool{
+		"": true,
+		"/api/uploads/11111111-1111-4111-8111-111111111111.jpg": true,
+		"https://example.com/house.jpg":                         false,
+		"/api/uploads/../settings":                              false,
+	} {
+		if err := checkSetting("home_photo", value); (err == nil) != ok {
+			t.Errorf("home_photo %q: %v", value, err)
+		}
+	}
+	for value, ok := range map[string]bool{"": true, "little": true, "most": false} {
+		if err := checkSetting("home_photo_sky", value); (err == nil) != ok {
+			t.Errorf("home_photo_sky %q: %v", value, err)
+		}
+	}
+}

@@ -1,358 +1,169 @@
-/* Home dashboard visual hierarchy. The card ID supplies restrained semantic
-   color while every layout tier keeps the same surface language. */
-
-.dashboard-eyebrow {
-  color: var(--color-ink-faint);
-  font-size: max(0.625rem, var(--smallest-text));
-  font-weight: 800;
-  letter-spacing: 0.16em;
-  line-height: 1.2;
-  text-transform: uppercase;
-}
-
-/* Living Horizon Home -----------------------------------------------------
-   Wide screens use continuous information streams instead of a wall of
-   identical boxes. Edit mode deliberately restores bounded surfaces so the
-   existing drag/resize geometry remains obvious and usable. */
-
-.briefing-clock { min-width: clamp(15rem, 27vw, 34rem); }
-.briefing-date { color: var(--color-ink); font-size: clamp(1rem, 1.2vw, 1.3rem); font-weight: 750; }
-.briefing-time { margin-top: 0.1rem; font-size: clamp(3.2rem, 4.3vw, 5.25rem); line-height: 0.92; letter-spacing: -0.075em; }
-.briefing-summary { max-height: 100%; }
-.briefing-summary > div > div > p { line-height: 1.45; }
+/* Home: the day on the left, the house beside it, and everything else along the bottom. */
 
 .horizon-empty-state { display: flex; min-height: 4.5rem; align-items: center; gap: 0.75rem; color: var(--color-ink-muted); }
-.horizon-empty-state b { display: block; color: var(--color-ink); font-size: 0.875rem; }
+.horizon-empty-state b { display: block; color: var(--color-ink); font-size: max(0.95rem, var(--smallest-text)); }
 .horizon-empty-state p { margin-top: 0.1rem; font-size: max(0.78rem, var(--smallest-text)); }
-.horizon-empty-icon { display: grid; width: 2.5rem; height: 2.5rem; flex: 0 0 auto; place-items: center; border: 1px solid rgb(var(--info-rgb) / 0.3); border-radius: 999px; background: rgb(var(--info-rgb) / 0.07); color: var(--color-info); }
-
-.horizon-event-stream { display: grid; height: 100%; min-height: 0; grid-auto-columns: minmax(9rem, 1fr); grid-auto-flow: column; overflow-x: auto; }
-.horizon-event { line-height: 1.2; --event-color: #59d8ff; position: relative; min-width: 0; padding: 0.55rem 0.8rem 0.5rem 1rem; border-left: 1px solid rgb(var(--wash) / 0.09); text-align: left; }
-.horizon-event::before { content: ''; position: absolute; left: -2px; top: 0.62rem; width: 4px; height: 1.7rem; border-radius: 999px; background: var(--event-color); box-shadow: 0 0 0.75rem color-mix(in srgb, var(--event-color) 50%, transparent); }
-.horizon-event time { display: block; color: var(--event-color); font-size: max(0.7rem, var(--smallest-text)); font-weight: 850; text-transform: uppercase; }
-.horizon-event b { display: block; margin-top: 0.15rem; overflow: hidden; color: var(--color-ink); font-size: 0.86rem; text-overflow: ellipsis; white-space: nowrap; }
-.horizon-event small { display: block; margin-top: 0.1rem; overflow: hidden; color: var(--color-ink-faint); font-size: max(0.7rem, var(--smallest-text)); text-overflow: ellipsis; white-space: nowrap; }
-
-.horizon-week-grid { display: grid; height: 100%; min-height: 0; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.4rem; }
-.horizon-week-day { --event-color: #8f75ff; min-width: 0; padding: 0.5rem; border-top: 2px solid var(--event-color); background: linear-gradient(180deg, color-mix(in srgb, var(--event-color) 8%, transparent), transparent); }
-.horizon-week-date { display: block; width: 100%; min-height: 2.75rem; text-align: left; color: var(--color-ink-muted); font-size: max(0.7rem, var(--smallest-text)); text-transform: uppercase; }
-.horizon-week-event { line-height: 1.25; display: flex; width: 100%; min-height: 2.75rem; align-items: center; text-align: left; justify-content: space-between; gap: 0.35rem; border-top: 1px solid rgb(var(--wash) / 0.055); font-size: max(0.7rem, var(--smallest-text)); }
-.horizon-week-event span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.horizon-week-day time { flex: 0 0 auto; color: var(--color-ink-faint); font-size: max(0.65rem, var(--smallest-text)); }
-.horizon-week-day > small { display: block; margin-top: 0.35rem; color: var(--color-brand-soft); font-size: max(0.65rem, var(--smallest-text)); font-weight: 800; }
-.horizon-week-day > i { display: block; margin-top: 0.6rem; color: var(--color-ink-faint); font-size: max(0.7rem, var(--smallest-text)); font-style: normal; }
-
-.horizon-weather { display: flex; height: 100%; flex-direction: column; justify-content: center; gap: 0.45rem; }
-.horizon-weather-now { display: flex; align-items: center; gap: 0.5rem; }
-.horizon-weather-now > span { font-size: clamp(1.5rem, 2.4vw, 2.7rem); }
-.horizon-weather-now > strong { color: var(--color-ink); font-size: clamp(1.8rem, 3vw, 3.2rem); line-height: 1; }
-.horizon-weather-now p { color: var(--color-ink-muted); font-size: max(0.58rem, var(--smallest-text)); line-height: 1.3; }
-.horizon-hourly { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.2rem; }
-.horizon-hourly div { min-width: 0; padding-top: 0.35rem; border-top: 1px solid rgb(var(--info-rgb) / 0.18); text-align: center; }
-.horizon-hourly small,.horizon-hourly span,.horizon-hourly b { display: block; }
-.horizon-hourly small { overflow: hidden; color: var(--color-ink-faint); font-size: max(0.625rem, var(--smallest-text)); text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
-.horizon-hourly span { font-size: max(0.7rem, var(--smallest-text)); }
-.horizon-hourly b { font-size: max(0.72rem, var(--smallest-text)); }
-
-.horizon-family-stack { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 0.55rem; }
-.horizon-family-group { min-height: 0; }
-.horizon-family-group h3 { margin-bottom: 0.32rem; color: var(--color-ink); font-size: max(0.78rem, var(--smallest-text)); }
-.horizon-people { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
-.horizon-people--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.horizon-person { --person-color: #8170ff; display: grid; min-width: 0; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.4rem; padding: 0.55rem 0.45rem; border-top: 3px solid var(--person-color); background: linear-gradient(180deg, color-mix(in srgb, var(--person-color) 9%, transparent), transparent); text-align: left; }
-.horizon-person-avatar { display: grid; width: 1.55rem; height: 1.55rem; place-items: center; overflow: hidden; border-radius: 0.5rem; background: color-mix(in srgb, var(--person-color) 55%, #162033); color: white; font-size: max(0.58rem, var(--smallest-text)); font-weight: 850; }
-.horizon-person-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.horizon-person b,.horizon-person small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.horizon-person b { font-size: max(0.8rem, var(--smallest-text)); }
-.horizon-person small { color: var(--color-ink-faint); font-size: max(0.68rem, var(--smallest-text)); }
-.horizon-person strong { color: var(--color-positive); font-size: 1.125rem; font-variant-numeric: tabular-nums; }
-.horizon-family-group:last-child .horizon-person strong { color: var(--color-brand-soft); }
-.horizon-inline-empty { grid-column: 1 / -1; padding: 0.6rem; color: var(--color-ink-faint); font-size: max(0.78rem, var(--smallest-text)); }
-
-.horizon-countdowns { container-type: inline-size; }
+.horizon-empty-icon { display: grid; width: 2.5rem; height: 2.5rem; flex: 0 0 auto; place-items: center; border: 1px solid rgb(var(--brand-rgb) / 0.3); border-radius: 999px; background: rgb(var(--brand-rgb) / 0.07); color: var(--color-brand); }
 
 
-.horizon-timers { display: flex; min-height: 0; flex: 1; flex-direction: column; }
-.horizon-timer-actions { position: absolute; top: 0.6rem; right: 0.65rem; display: flex; gap: 0.3rem; }
-.horizon-timer-actions button { min-height: 2.75rem; padding: 0.25rem 0.8rem; border: 1px solid rgb(var(--wash) / 0.11); border-radius: 999px; color: var(--color-ink-muted); font-size: max(0.75rem, var(--smallest-text)); font-weight: 700; }
-.horizon-timer-grid { display: grid; min-height: 0; flex: 1; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr)); gap: 0.4rem; }
-.horizon-timer { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 0.35rem; padding: 0.5rem; border: 1px solid rgb(93 220 255 / 0.18); border-radius: 0.7rem; background: linear-gradient(145deg, rgb(42 114 144 / 0.72), rgb(20 46 80 / 0.82)); }
-.horizon-timer:nth-child(2n) { border-color: rgb(241 124 200 / 0.18); background: linear-gradient(145deg, rgb(128 64 111 / 0.72), rgb(67 39 96 / 0.82)); }
-.horizon-timer.is-complete { opacity: 0.62; filter: saturate(0.5); }
-.horizon-timer b,.horizon-timer strong,.horizon-timer small { display: block; }
-.horizon-timer b { overflow: hidden; font-size: max(0.55rem, var(--smallest-text)); text-overflow: ellipsis; white-space: nowrap; }
-.horizon-timer strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
-.horizon-timer small { color: rgb(255 255 255 / 0.55); font-size: max(0.67rem, var(--smallest-text)); text-transform: capitalize; }
-.horizon-timer > span { display: flex; gap: 0.25rem; }
-.horizon-timer > span .horizon-icon { width: 1.1rem; height: 1.1rem; margin: auto; }
-.horizon-timer > span button { width: 2.75rem; height: 2.75rem; border-radius: 999px; background: rgb(0 0 0 / 0.16); color: rgb(255 255 255 / 0.72); font-size: max(0.55rem, var(--smallest-text)); }
-.horizon-timer-collapsed { display: flex; min-height: 3.2rem; align-items: center; gap: 0.55rem; padding: 0.45rem 0.65rem; border: 1px solid rgb(93 220 255 / 0.2); border-radius: 0.85rem; background: linear-gradient(90deg, rgb(40 113 139 / 0.32), rgb(123 62 112 / 0.28)); text-align: left; }
-.horizon-timer-collapsed > i,.horizon-empty-timers > i { width: 0.5rem; height: 0.5rem; flex: 0 0 auto; border-radius: 999px; background: #6f7d91; }
-.horizon-timer-collapsed > i.is-live { background: #63e4ff; box-shadow: 0 0 0.7rem #63e4ff; }
-.horizon-timer-collapsed span { min-width: 0; flex: 1; }
-.horizon-timer-collapsed b,.horizon-timer-collapsed small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.horizon-timer-collapsed b { font-size: max(0.8rem, var(--smallest-text)); }.horizon-timer-collapsed small { color: var(--color-ink-muted); font-size: max(0.72rem, var(--smallest-text)); }
-.horizon-timer-collapsed strong { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
-.horizon-empty-timers { display: flex; min-height: 3.2rem; align-items: center; gap: 0.6rem; padding: 0.55rem 0.65rem; border: 1px dashed rgb(var(--wash) / 0.14); border-radius: 0.85rem; }
-.horizon-empty-timers b { font-size: max(0.8rem, var(--smallest-text)); }.horizon-empty-timers p { color: var(--color-ink-faint); font-size: max(0.72rem, var(--smallest-text)); }
-
-@media (max-width: 74.999rem) {
-  .briefing-hero { flex-wrap: wrap; }
-  .briefing-clock { min-width: min(100%, 17rem); }
-  .briefing-time { font-size: clamp(2.8rem, 10vw, 5rem); }
-  .horizon-week-grid { min-width: 42rem; overflow-x: auto; }
-}
-
-@media (max-width: 37.499rem) {
-  .briefing-summary { min-width: 100%; padding-inline: 0; }
-  .horizon-event-stream { grid-auto-columns: minmax(11rem, 78%); }
-  .horizon-week-grid { display: flex; min-width: 0; overflow-x: auto; }
-  .horizon-week-day { min-width: 9rem; }
-  .horizon-people,.horizon-people--two { grid-template-columns: 1fr; }
-  .horizon-hourly { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .horizon-hourly div:nth-child(n+5) { display: none; }
-}
-
-/* Fixed Living Horizon ---------------------------------------------------
-   Home intentionally does not use the editable card grid. These dimensions,
-   colors, and continuous streams mirror the approved Living Horizon study. */
 .fixed-horizon-home {
   position: relative;
-  isolation: isolate;
   display: flex;
   width: 100%;
   height: 100%;
   min-height: 0;
   flex-direction: column;
-  gap: clamp(0.4rem, 0.9dvh, 0.75rem);
-  --home-hero-height: clamp(9.75rem, 19.5dvh, 13rem);
-  --home-top-padding: 0.2rem;
-  padding: var(--home-top-padding) var(--page-gutter) 1rem;
+  gap: clamp(0.6rem, 1.6dvh, 1.2rem);
+  padding: 0.4rem var(--page-gutter) 0.5rem;
   overflow: hidden auto;
   color: var(--color-ink);
-  background: linear-gradient(
-    var(--horizon-sky) 0 calc(var(--home-hero-height) + var(--home-top-padding)),
-    var(--horizon-mid) calc(var(--home-hero-height) + var(--home-top-padding)),
-    var(--color-canvas) 78%
-  ) local;
 }
 .fixed-horizon-home > section { flex: none; }
-.fixed-horizon-top::after {
-  content: '';
-  position: absolute;
-  top: 100%;
-  inset-inline: calc(-1 * var(--page-gutter));
-  pointer-events: none;
-  height: 2px;
-  background: var(--horizon-glow);
-  box-shadow: 0 0 30px #748fff;
-}
-.fixed-horizon-home .dashboard-eyebrow {
-  color: var(--color-ink-faint);
-  font-size: max(0.64rem, var(--smallest-text));
-  font-weight: 900;
-  letter-spacing: 0.106rem;
-  text-transform: uppercase;
-}
-.fixed-horizon-top {
-  position: relative;
-  display: grid;
-  min-height: var(--home-hero-height);
-  grid-template-columns: minmax(0, 1fr) minmax(18rem, 22%);
-  align-items: center;
-  gap: clamp(1rem, 2vw, 3rem);
-}
-.fixed-horizon-top .briefing-hero {
-  display: grid;
-  min-width: 0;
-  height: 100%;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: center;
-  gap: clamp(1.1rem, 3.2vw, 3.7rem);
-}
-.fixed-horizon-top .briefing-clock { min-width: 0; }
-.fixed-horizon-top .briefing-date { color: var(--color-ink); font-size: clamp(1.2rem, 1.5vw, 1.5rem); font-weight: 750; }
-.fixed-horizon-top .briefing-time {
-  margin-top: 0.1rem;
-  color: transparent;
-  background: var(--horizon-text);
-  background-clip: text;
-  width: fit-content;
-  font-size: clamp(3.575rem, 7.04vw, 6.325rem);
-  font-weight: 950;
-  line-height: 0.95;
-  letter-spacing: -0.075em;
-  word-spacing: 0.06em;
-  font-variant-numeric: tabular-nums;
-}
-.fixed-horizon-top .briefing-summary { width: 100%; min-width: 0; max-width: 42rem; justify-self: center; color: color-mix(in srgb, var(--color-ink) 45%, var(--color-ink-muted)); font-size: 0.875rem; line-height: 1.55; }
-.fixed-horizon-top .briefing-summary .dashboard-eyebrow { margin-bottom: 0.32rem; color: var(--color-brand-soft); font-size: max(0.8rem, var(--smallest-text)); letter-spacing: 0.025em; }
-.fixed-horizon-top .briefing-summary .text-ink { color: color-mix(in srgb, var(--color-ink) 45%, var(--color-ink-muted)); line-height: 1.55; }
-.fixed-horizon-top .briefing-summary .text-ink-muted { color: var(--color-ink-faint); }
-.fixed-horizon-top .horizon-weather { align-items: stretch; text-align: right; }
-.fixed-horizon-top .horizon-weather-now { justify-content: flex-end; }
-.horizon-weather-details { color: var(--color-ink-muted); font-size: max(0.78rem, var(--smallest-text)); }
-.fixed-horizon-top .horizon-weather-now > strong { font-size: clamp(2.3rem, 3vw, 2.8rem); font-weight: 900; }
-.fixed-horizon-top .horizon-hourly { gap: clamp(0.3rem, 0.75vw, 0.95rem); }
+.fixed-horizon-home h2 { font-size: 1.1rem; font-weight: 600; line-height: 1.3; }
 
-.fixed-horizon-band { display: grid; min-width: 0; grid-template-columns: 8.45rem minmax(0, 1fr); }
-.fixed-horizon-band-label { min-width: 0; padding: 0.22rem 0.5rem 0.22rem 0; }
-.fixed-horizon-band-label h2 { margin: 0.12rem 0; color: var(--color-ink); font-size: clamp(1.1rem, 1.35vw, 1.35rem); font-weight: 750; line-height: 1.15; }
-.fixed-horizon-band-label h2[data-date-range="true"] { font-size: 0.925rem; white-space: nowrap; }
-.fixed-horizon-band-label .dashboard-eyebrow { letter-spacing: 0.08em; }
-.horizon-period-nav { display: flex; width: 100%; align-items: center; gap: 0.08rem; margin-top: 0.32rem; padding: 0.12rem; border-radius: 0.55rem; background: rgb(var(--wash) / 0.035); }
-.horizon-period-nav button { display: grid; min-width: 0; min-height: 2.75rem; flex: 1; place-items: center; padding-inline: 0.22rem; border-radius: 0.45rem; color: var(--color-ink-muted); font-size: max(0.68rem, var(--smallest-text)); font-weight: 550; }
-.horizon-period-nav button:hover { color: var(--color-ink); background: var(--color-panel-hover); }
-.fixed-horizon-home .horizon-period-nav .horizon-icon { width: 0.85rem; height: 0.85rem; stroke-width: 1.8; }
-.horizon-period-nav button:is(:hover, :focus-visible) .horizon-icon { opacity: 1; }
-.fixed-horizon-day-band .horizon-event-stream { max-height: var(--day-height); grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); grid-auto-rows: minmax(max-content, auto); grid-auto-flow: row; overflow: hidden auto; }
-.fixed-horizon-day-band .horizon-event { padding: 0.38rem 0.8rem; }
-.fixed-horizon-day-band .horizon-empty-state { min-height: 100%; border-left: 1px solid rgb(var(--wash) / 0.09); padding-left: 2.2rem; }
-.fixed-horizon-week-band .horizon-week-grid { min-height: 6.55rem; }
-.fixed-horizon-week-band .horizon-week-day { display: flex; flex-direction: column; min-height: 0; }
-.horizon-week-events { contain: size; flex: 1; min-height: 0; overflow-y: auto; }
-.horizon-week-day[data-past='true'] { --past-ink: var(--color-ink-muted); border-top-color: #6f7986; background: linear-gradient(180deg, #a4aeba16, transparent); color: var(--past-ink); }
-.horizon-week-day[data-past='true'] :is(.horizon-week-date, time, small, i) { color: var(--past-ink); }
-.horizon-week-day[aria-current='date'] .horizon-week-date { color: var(--color-ink); }
+.fixed-horizon-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 2rem; }
+.briefing-hero { min-width: 0; max-width: 34rem; }
+.briefing-date { font-size: clamp(1rem, 1.3vw, 1.4rem); font-weight: 600; line-height: 1.3; }
+.briefing-time { margin-left: -0.04em; font-size: clamp(4rem, 7.4vw, 7.5rem); font-weight: 200; letter-spacing: -0.06em; line-height: 1; word-spacing: 0.08em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.briefing-summary { margin-top: 0.5rem; }
+.briefing-summary p { font-size: max(1rem, var(--smallest-text)); line-height: 1.45; }
 
-.fixed-horizon-lower {
-  display: grid;
-  min-height: 0;
-  --home-stream-gap: clamp(0.8rem, 1.25vw, 1.5rem);
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.6fr) minmax(0, 0.85fr);
-  align-items: start;
-  gap: var(--home-stream-gap);
-  padding-top: 0.65rem;
+.horizon-weather { flex: none; text-align: right; }
+.horizon-weather-now { display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; }
+.horizon-weather-now > strong { font-size: clamp(2.6rem, 3.8vw, 4rem); font-weight: 250; letter-spacing: -0.05em; line-height: 1; }
+.horizon-weather-details { margin-top: 0.3rem; }
+.horizon-hourly { display: flex; justify-content: flex-end; gap: 1.1rem; margin-top: 0.7rem; text-align: center; }
+.horizon-hourly small, .horizon-hourly span, .horizon-hourly b { display: block; font-size: max(0.82rem, var(--smallest-text)); font-weight: 500; }
+.horizon-hourly small { color: var(--color-ink-muted); white-space: nowrap; }
+
+.fixed-horizon-band-label { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.fixed-horizon-band-label h2 { white-space: nowrap; }
+.horizon-period-nav { display: flex; }
+.horizon-period-nav button { display: grid; min-width: 2.75rem; min-height: 2.75rem; place-items: center; border-radius: 999px; color: var(--color-ink-muted); font-size: max(0.85rem, var(--smallest-text)); font-weight: 600; }
+.horizon-period-nav button:hover { background: var(--color-panel-hover); color: var(--color-ink); }
+
+.fixed-horizon-day-band { display: flex; min-height: 9rem; flex-direction: column; }
+.fixed-horizon-day-band .horizon-day { position: relative; flex: 1; }
+.fixed-horizon-day-band .horizon-event-stream { max-height: 100%; overflow: hidden auto; }
+.horizon-event { position: relative; display: grid; width: 100%; min-height: 3.5rem; grid-template-columns: 6rem minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; padding: 0.45rem 0.9rem; border: 1px solid transparent; border-radius: 1.1rem; line-height: 1.25; text-align: left; }
+.horizon-event:hover { background: rgb(var(--wash) / 0.08); }
+.horizon-event::before { position: absolute; top: 28%; bottom: 28%; left: 0.15rem; width: 3px; border-radius: 999px; background: var(--event-color); content: ''; }
+.horizon-event time { color: var(--color-ink-muted); font-size: max(0.95rem, var(--smallest-text)); font-variant-numeric: tabular-nums; }
+.horizon-event b { display: block; font-size: 1.1rem; font-weight: 600; overflow-wrap: anywhere; }
+.horizon-event small { display: block; overflow: hidden; color: var(--color-ink-muted); font-size: max(0.85rem, var(--smallest-text)); text-overflow: ellipsis; white-space: nowrap; }
+.horizon-event i { color: var(--color-brand-soft); font-size: max(0.95rem, var(--smallest-text)); font-style: normal; font-weight: 600; white-space: nowrap; }
+.horizon-event[data-over='true'] b { color: var(--color-ink-muted); font-weight: 500; }
+.horizon-event[data-next='true'] { border-color: rgb(var(--brand-rgb) / 0.55); background: linear-gradient(100deg, rgb(var(--brand-rgb) / 0.26), rgb(var(--brand-rgb) / 0.1)); }
+.horizon-event[data-next='true'] time { color: var(--color-brand-soft); font-weight: 600; }
+
+.fixed-horizon-lower { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--card-gap); }
+.home-panel { display: flex; min-width: 0; flex-direction: column; gap: 0.5rem; padding: 0.7rem 1rem 0.9rem; border: 1px solid var(--color-border-subtle); border-radius: 1.5rem; background: var(--glass); }
+.fixed-horizon-heading { display: flex; min-height: 2.75rem; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.fixed-horizon-heading h2 { flex: 1; }
+.fixed-horizon-heading :is(button, a) { display: flex; min-width: 2.75rem; min-height: 2.75rem; align-items: center; justify-content: center; padding-inline: 0.4rem; border-radius: 999px; color: var(--color-ink-muted); font-size: max(0.85rem, var(--smallest-text)); font-weight: 600; white-space: nowrap; }
+.fixed-horizon-heading :is(button, a):hover { background: var(--color-panel-hover); color: var(--color-ink); }
+
+.fixed-horizon-week-band .horizon-week-grid { display: grid; min-height: 11.5rem; flex: 1; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.15rem; }
+.horizon-week-day { position: relative; display: flex; min-width: 0; flex-direction: column; padding: 0.35rem 0.45rem; border-radius: 1rem; }
+.horizon-week-day[aria-current='date'] { background: linear-gradient(rgb(var(--brand-rgb) / 0.26), rgb(var(--brand-rgb) / 0.06)); }
+.horizon-week-date { display: flex; min-height: 2.75rem; flex-direction: row-reverse; align-items: baseline; justify-content: flex-end; gap: 0.3rem; font-size: 1.5rem; font-weight: 300; line-height: 2.75rem; text-align: left; }
+.horizon-week-date b { color: var(--color-ink-muted); font-size: max(0.8rem, var(--smallest-text)); font-weight: 500; }
+.horizon-week-events { contain: size; min-height: 0; flex: 1; overflow: hidden auto; }
+.horizon-week-event { display: block; width: 100%; min-height: 2.75rem; padding-block: 0.15rem; font-size: max(0.85rem, var(--smallest-text)); line-height: 1.25; text-align: left; }
+.horizon-week-event span { display: -webkit-box; overflow: hidden; font-weight: 500; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.horizon-week-event time { color: var(--color-ink-muted); font-size: max(0.8rem, var(--smallest-text)); }
+.horizon-week-day > i { color: var(--color-ink-muted); font-size: max(0.85rem, var(--smallest-text)); font-style: normal; }
+.horizon-week-day[data-past='true'] :is(.horizon-week-date, .horizon-week-event span) { color: var(--color-ink-muted); }
+.horizon-more-events { align-self: flex-start; min-width: 2.75rem; min-height: 2.75rem; padding-inline: 0.5rem; border-radius: 999px; background: var(--color-panel-hover); color: var(--color-brand-soft); font-size: max(0.8rem, var(--smallest-text)); font-weight: 600; }
+.fixed-horizon-day-band .horizon-more-events { position: absolute; right: 0; bottom: 0; }
+
+.horizon-family-stack { display: flex; flex: 1; flex-direction: column; justify-content: space-between; gap: 0.5rem; }
+.horizon-family-group h2 { min-height: 2rem; align-content: center; }
+.horizon-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr)); gap: 0.3rem; }
+.horizon-people--rings { grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr)); }
+.horizon-person { display: grid; min-width: 0; min-height: 2.75rem; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; padding: 0.25rem 0.4rem; border-radius: 1rem; }
+.horizon-person:hover { background: var(--color-panel-hover); }
+.horizon-person b, .horizon-person small { display: block; overflow: hidden; font-size: max(0.95rem, var(--smallest-text)); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.horizon-person small { color: var(--color-ink-muted); font-size: max(0.85rem, var(--smallest-text)); font-weight: 500; }
+.horizon-person strong { color: var(--color-ink-muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.horizon-person--ring { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 0.1rem; text-align: center; }
+.horizon-person--ring > :is(b, small) { max-width: 100%; }
+.horizon-person--ring .chore-ring { width: 4.6rem; margin-bottom: 0.25rem; }
+.horizon-person small[data-complete='true'] { color: var(--color-brand-soft); }
+.horizon-inline-empty { padding-block: 0.6rem; color: var(--color-ink-muted); font-size: max(0.85rem, var(--smallest-text)); }
+
+.fixed-horizon-home .horizon-countdown-preview[data-has-timeline] { grid-template-columns: minmax(0, 1fr); }
+.fixed-horizon-home .horizon-countdown-feature { --countdown-avatar-size: 3.2rem; gap: 0.5rem 0.7rem; padding: 0.3rem 0; border: 0; background: none; }
+.fixed-horizon-home .horizon-countdown-feature-label { display: none; }
+.fixed-horizon-home .horizon-countdown-feature .horizon-countdown-copy strong { font-size: 1.1rem; font-weight: 600; }
+.fixed-horizon-home .horizon-countdown-feature-days strong { margin: 0; font-size: 2.3rem; font-weight: 250; letter-spacing: -0.05em; line-height: 1; }
+.fixed-horizon-home .horizon-countdown-timeline { --countdown-avatar-size: 1.9rem; gap: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.fixed-horizon-home .horizon-countdown-timeline::before, .fixed-horizon-home .horizon-countdown-timeline a::before { content: none; }
+.fixed-horizon-home .horizon-countdown-timeline a { min-height: 2.75rem; gap: 0.6rem; border-top: 1px solid var(--color-border-subtle); border-radius: 0; }
+
+.home-panel--two { justify-content: space-between; }
+.fixed-horizon-cash { display: grid; width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); column-gap: 1.2rem; }
+.fixed-horizon-cash > span { display: flex; min-height: 2rem; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: max(0.95rem, var(--smallest-text)); }
+.fixed-horizon-cash b { min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.fixed-horizon-cash strong { color: var(--color-brand-soft); font-weight: 500; font-variant-numeric: tabular-nums; }
+.fixed-horizon-empty-copy { color: var(--color-ink-muted); font-size: max(0.85rem, var(--smallest-text)); }
+
+.horizon-timer, .horizon-timer-collapsed { display: flex; width: 100%; min-height: 3rem; align-items: center; justify-content: space-between; gap: 0.6rem; text-align: left; }
+.horizon-timer + .horizon-timer { border-top: 1px solid var(--color-border-subtle); }
+.horizon-timer > div, .horizon-timer-collapsed > span { display: grid; min-width: 0; flex: 1; }
+.horizon-timer b { order: 1; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.horizon-timer b .horizon-icon { display: none; }
+.horizon-timer strong { color: var(--color-brand-soft); font-size: 1.7rem; font-weight: 250; letter-spacing: -0.03em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.horizon-timer small, .horizon-timer-collapsed small { display: none; }
+.horizon-timer.is-complete small { display: block; order: 2; color: var(--color-ink-muted); font-size: max(0.8rem, var(--smallest-text)); }
+.horizon-timer > span { display: flex; flex: none; }
+.horizon-timer > span button { display: grid; width: 2.75rem; height: 2.75rem; place-items: center; border-radius: 999px; color: var(--color-ink-muted); }
+.horizon-timer > span button:hover { background: var(--color-panel-hover); color: var(--color-ink); }
+.horizon-timer-collapsed > i, .horizon-empty-timers > i { display: none; }
+.horizon-timer-collapsed b, .horizon-empty-timers b { font-weight: 500; }
+.horizon-timer-collapsed strong { font-variant-numeric: tabular-nums; }
+.horizon-empty-timers p { color: var(--color-ink-muted); font-size: max(0.85rem, var(--smallest-text)); }
+.horizon-timers-rest { min-height: 2.75rem; color: var(--color-brand-soft); font-size: max(0.85rem, var(--smallest-text)); font-weight: 600; }
+
+.fixed-horizon-skeleton { display: grid; height: 100%; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; gap: 1rem; }
+.fixed-horizon-skeleton i { border-radius: 1.5rem; background: rgb(var(--wash) / 0.04); animation: pulse 1.8s ease-in-out infinite; }
+
+/* The day takes the height that is left, so the house stays in view beside it. */
+@media (min-width: 75rem) {
+  .fixed-horizon-home > .fixed-horizon-day-band { width: clamp(24rem, 30vw, 34rem); flex: 1 1 0; }
+  .fixed-horizon-day-band .horizon-event-stream { position: absolute; inset: 0; }
 }
-@media (min-width: 48rem) and (max-height: 820px) {
-  .fixed-horizon-lower { padding-top: 0.4rem; }
+@media (min-width: 75rem) and (max-height: 820px) {
+  .fixed-horizon-home { gap: 0.4rem; }
+  .briefing-hero { display: flex; max-width: 52rem; align-items: center; gap: 2rem; }
+  .briefing-summary { margin: 0; }
+  .briefing-time { font-size: 4.2rem; }
+  .fixed-horizon-week-band .horizon-week-grid { min-height: 9rem; }
+  .horizon-person--ring .chore-ring { width: 3.6rem; }
 }
-.fixed-horizon-stream { position: relative; min-width: 0; min-height: 0; }
-.fixed-horizon-stream + .fixed-horizon-stream { padding-inline-start: var(--home-stream-gap); border-inline-start: 1px solid rgb(var(--hair) / 0.16); }
-.fixed-horizon-stream h2 { margin: 0.28rem 0 0.62rem; font-size: 1.02rem; font-weight: 700; }
-.fixed-horizon-family .horizon-family-group h3 { margin: 0.28rem 0 0.45rem; font-size: 1.02rem; }
-.fixed-horizon-family .horizon-family-stack { gap: 0.7rem; }
-.fixed-horizon-family .horizon-person { padding: 0.62rem 0.55rem; background: linear-gradient(180deg, rgb(var(--wash) / 0.055), transparent); }
-.fixed-horizon-family .horizon-family-group:last-child .horizon-person { background: linear-gradient(180deg, rgb(173 124 255 / 0.07), transparent); }
-.fixed-horizon-money-grid { display: grid; min-height: 0; grid-template-columns: minmax(0, 0.75fr) minmax(0, 2fr); gap: var(--home-stream-gap); }
-.fixed-horizon-money-grid > div + div { border-inline-start: 1px solid rgb(var(--hair) / 0.16); padding-inline-start: var(--home-stream-gap); }
-.fixed-horizon-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 0.5rem; }
-.fixed-horizon-heading :is(button, a) { display: flex; min-width: 2.75rem; min-height: 2.75rem; align-items: center; margin-block: -0.7rem; white-space: nowrap; color: var(--color-ink-muted); font-size: max(0.7rem, var(--smallest-text)); font-weight: 800; text-transform: uppercase; }
-.fixed-horizon-cash { display: block; width: 100%; }
-.fixed-horizon-cash > span { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.48rem 0; border-bottom: 1px solid rgb(var(--wash) / 0.065); font-size: max(0.77rem, var(--smallest-text)); }
-.fixed-horizon-cash b { min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.fixed-horizon-cash strong { color: var(--color-positive); font-size: 0.82rem; }
-.fixed-horizon-empty-copy { padding: 1rem 0; color: var(--color-ink-faint); font-size: max(0.76rem, var(--smallest-text)); }
-.fixed-horizon-timer-stream .dashboard-eyebrow { letter-spacing: 0.02em; }
-.fixed-horizon-timer-stream .horizon-timers { position: relative; }
-.fixed-horizon-timer-stream .horizon-timer-actions { top: -2.9rem; right: 0; }
-.fixed-horizon-timer-stream .horizon-timer { padding: 0.45rem 0.5rem; border-radius: 0.78rem; }
-.fixed-horizon-timer-stream .horizon-timer:nth-child(3) { border-color: rgb(245 218 97 / 0.18); background: linear-gradient(145deg, #767132, #3d3a1d); }
-.fixed-horizon-timer-stream .horizon-timer:nth-child(4) { border-color: rgb(114 225 139 / 0.18); background: linear-gradient(145deg, #47704e, #213d2c); }
-.fixed-horizon-timer-stream .horizon-timer b { font-size: max(0.75rem, var(--smallest-text)); }
-.fixed-horizon-timer-stream .horizon-timer strong { margin-top: 0.12rem; font-size: 1.1rem; }
-
-.fixed-horizon-skeleton { display: grid; height: 100%; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 1rem; }
-.fixed-horizon-skeleton i { border-radius: 1rem; background: rgb(var(--wash) / 0.04); animation: subtle-pulse 1.8s ease-in-out infinite; }
-.fixed-horizon-skeleton i:first-child { grid-column: span 2; }
-.fixed-horizon-skeleton i:nth-child(3) { grid-column: 1 / -1; }
-
 @media (max-width: 74.999rem) {
-  .fixed-horizon-home { padding: 0.65rem var(--page-gutter) var(--page-gutter); background: linear-gradient(180deg, var(--horizon-sky), var(--horizon-mid) 34rem, var(--color-canvas) 60rem) local; }
-  .fixed-horizon-top::after { inset-inline: 0; box-shadow: none; }
-  .fixed-horizon-top { min-height: 0; padding-bottom: 0.45rem; grid-template-columns: minmax(0, 1fr) minmax(15rem, 34%); }
-  .fixed-horizon-top .briefing-hero { display: block; }
-  .fixed-horizon-top .briefing-summary { margin-top: 1rem; padding: 0; }
-  .fixed-horizon-week-band .horizon-week-grid { min-width: 0; grid-template-columns: repeat(7, minmax(7.5rem, 1fr)); }
-  .fixed-horizon-lower { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); }
-  .fixed-horizon-lower .fixed-horizon-timer-stream { grid-column: 1 / -1; max-width: 24rem; padding: 0.8rem 0 0; border-inline-start: 0; border-top: 1px solid rgb(var(--hair) / 0.16); }
+  .fixed-horizon-lower { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fixed-horizon-week-band, .home-panel--two { grid-column: 1 / -1; }
+  .fixed-horizon-day-band .horizon-event-stream { max-height: 22rem; }
 }
-
 @media (min-width: 48rem) and (max-width: 74.999rem) {
-  .fixed-horizon-family .horizon-people { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-panel--two { flex-direction: row; gap: 2rem; }
+  .home-panel--two > div { min-width: 0; flex: 1; }
 }
-
 @media (max-width: 47.999rem) {
-  .fixed-horizon-home { gap: 0.85rem; padding-block: 0.8rem 1rem; }
-  .fixed-horizon-top {
-    display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-    gap: 0.5rem 0.75rem;
-    padding-bottom: 0.7rem;
-  }
-  .fixed-horizon-top .briefing-hero { display: contents; }
-  .fixed-horizon-top .briefing-clock { grid-column: 1; grid-row: 1; min-width: 0; }
-  .fixed-horizon-top .briefing-date { font-size: 0.94rem; line-height: 1.25; }
-  .fixed-horizon-top .briefing-time { font-size: clamp(2.05rem, 8vw, 3.1rem); letter-spacing: -0.065em; white-space: nowrap; }
-  .fixed-horizon-top .briefing-summary { grid-column: 1 / -1; grid-row: 2; margin-top: 0; }
-  .fixed-horizon-top .horizon-weather { grid-column: 2; grid-row: 1; min-width: 0; margin: 0; gap: 0.2rem; }
-  .fixed-horizon-top .horizon-weather-now > strong { font-size: 1.85rem; }
-  .fixed-horizon-top .horizon-hourly { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.22rem; }
-  .fixed-horizon-top .horizon-hourly > div:nth-child(n+4) { display: none; }
-  .fixed-horizon-band { display: block; min-height: 0; }
-  .fixed-horizon-band-label { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.25rem; padding: 0; }
-  .horizon-period-nav { width: 8.3rem; flex-shrink: 0; margin-top: 0; }
-  .horizon-period-nav button { min-height: 2.75rem; }
-  .fixed-horizon-home .horizon-period-nav .horizon-icon { width: 1rem; height: 1rem; }
-  .fixed-horizon-day-band :is(.horizon-day, .horizon-event-stream) { height: auto; }
-  .fixed-horizon-day-band .horizon-event-stream { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; max-height: none; overflow: visible; }
-  .fixed-horizon-day-band .horizon-event { min-width: 0; padding: 0.48rem 0.65rem; }
-  .fixed-horizon-day-band .horizon-event b { white-space: normal; overflow-wrap: anywhere; }
-  .fixed-horizon-day-band .horizon-empty-state { min-height: 0; padding: 0.65rem; }
-  .fixed-horizon-week-band .horizon-week-grid {
-    display: grid;
-    height: auto;
-    grid-template-columns: repeat(7, minmax(7.5rem, 1fr));
-    min-height: 6.55rem;
-    padding-bottom: 0.3rem;
-    overflow-x: auto;
-    scroll-snap-type: x proximity;
-  }
-  .fixed-horizon-week-band .horizon-week-day { min-width: 0; scroll-snap-align: start; }
-  /* The page scrolls here, so a day may be as tall as its events, up to a limit. */
-  .fixed-horizon-week-band .horizon-week-events { contain: none; max-height: 12rem; }
-  .fixed-horizon-week-band .horizon-week-event { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding-block: 0.25rem; }
-  .fixed-horizon-week-band .horizon-week-event span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; font-size: max(0.8rem, var(--smallest-text)); }
-  .fixed-horizon-lower { display: flex; flex-direction: column; gap: 0.75rem; padding-top: 0; }
-  .fixed-horizon-lower .fixed-horizon-stream { width: 100%; }
-  .fixed-horizon-lower .fixed-horizon-stream + .fixed-horizon-stream { padding: 0.65rem 0 0; border-inline-start: 0; border-top: 1px solid rgb(var(--hair) / 0.16); }
-  .fixed-horizon-lower .fixed-horizon-timer-stream { max-width: none; }
-  .fixed-horizon-home .horizon-people { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .fixed-horizon-home .horizon-person { min-height: 2.75rem; }
-  .fixed-horizon-money-grid { grid-template-columns: minmax(0, 1fr); gap: 0.65rem; }
-  .fixed-horizon-money-grid > div + div { border-inline-start: 0; padding-inline-start: 0; }
-  .fixed-horizon-heading :is(button, a) { margin-block: 0; }
-  .fixed-horizon-home .horizon-countdown-preview a { min-height: 2.75rem; }
+  .fixed-horizon-home { gap: 0.9rem; padding-block: 0.6rem 1rem; }
+  .fixed-horizon-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.6rem 1rem; }
+  .briefing-hero { display: contents; }
+  .briefing-time { font-size: clamp(3rem, 15vw, 4.4rem); }
+  .briefing-summary { grid-column: 1 / -1; grid-row: 2; margin: 0; }
+  .horizon-weather { grid-column: 2; grid-row: 1; }
+  .horizon-weather-details { max-width: 9rem; margin-left: auto; line-height: 1.3; }
+  .horizon-hourly { display: none; }
+  .horizon-event { grid-template-columns: 4.6rem minmax(0, 1fr) auto; gap: 0.5rem; }
+  .fixed-horizon-lower { grid-template-columns: minmax(0, 1fr); }
+  .fixed-horizon-week-band .horizon-week-grid { min-height: 12rem; grid-template-columns: repeat(7, minmax(7.5rem, 1fr)); overflow-x: auto; scroll-snap-type: x proximity; }
+  .horizon-week-day { scroll-snap-align: start; }
 }
 
-.horizon-more-events { align-self: flex-start; min-height: 1.6rem; padding: 0.1rem 0.6rem; border-radius: 999px; background: var(--color-panel-hover); color: var(--color-brand-soft); font-size: max(0.75rem, var(--smallest-text)); font-weight: 700; }
-.fixed-horizon-day-band .horizon-day { position: relative; }
-.fixed-horizon-day-band .horizon-more-events { position: absolute; right: 0.5rem; bottom: 0.25rem; }
-.horizon-timers-rest { min-height: 2.75rem; color: var(--color-brand-soft); font-size: max(0.75rem, var(--smallest-text)); font-weight: 700; }
-@media (min-width: 48rem) {
-  .horizon-timer-grid.is-compact { align-content: start; gap: 0.3rem; }
-  .fixed-horizon-timer-stream .is-compact .horizon-timer { padding-block: 0.1rem; }
-  .fixed-horizon-timer-stream .is-compact .horizon-timer > div { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 0.5rem; }
-  .fixed-horizon-timer-stream .is-compact .horizon-timer strong { margin: 0; }
-  .fixed-horizon-timer-stream .is-compact .horizon-timer small { display: none; }
-
-  /* The count stands beside the date, so even a short row shows a whole event. */
-  .fixed-horizon-week-band .horizon-week-day { position: relative; padding-block: 0.25rem; }
-  .fixed-horizon-week-band .horizon-week-grid { min-height: 6.25rem; }
-  .fixed-horizon-week-band .horizon-week-event { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }
-  .fixed-horizon-week-band .horizon-week-event span { width: 100%; }
-  .fixed-horizon-week-band .horizon-more-events { position: absolute; top: 0.25rem; right: 0.2rem; min-height: 2.75rem; padding-inline: 0.3rem; background: none; }
-}
-@media (max-width: 74.999rem) { .horizon-more-events { min-width: 2.75rem; min-height: 2.75rem; } }
-@media (max-width: 47.999rem) { .horizon-week-events:has(+ .horizon-more-events) { mask-image: linear-gradient(#000 calc(100% - 2.2rem), transparent calc(100% - 0.6rem)); } }
-
-/* A tablet held upright has height to spare for the week. */
-@media (min-width: 48rem) and (max-width: 74.999rem) and (min-height: 1000px) {
-  .fixed-horizon-week-band .horizon-week-grid { min-height: 14rem; }
-}
-
-/* Four or more kids side by side would cut their names short on a laptop. */
-@media (min-width: 75rem) and (max-width: 99.999rem) {
-  .fixed-horizon-family .horizon-people:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .fixed-horizon-band-label .dashboard-eyebrow { letter-spacing: 0.06em; white-space: nowrap; }
-}
+/* These arrows and crosses are the only sign of what a button does. */
+.fixed-horizon-home :is(.horizon-period-nav, .horizon-timer) .horizon-icon { width: 1.15rem; height: 1.15rem; opacity: 1; stroke-width: 1.8; }

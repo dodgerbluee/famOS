@@ -199,7 +199,9 @@ async function homeLayoutProblems(page: Page) {
     for (const [index, section] of sections.entries()) {
       const next = sections[index + 1];
       if (!next) continue;
-      const bottom = Math.max(...[section, ...section.querySelectorAll<HTMLElement>('.horizon-week-day, .horizon-event')].map((part) => part.getBoundingClientRect().bottom));
+      // What a list has scrolled out of sight covers nothing.
+      const seen = (part: HTMLElement) => Math.min(part.getBoundingClientRect().bottom, part.closest('.horizon-event-stream')?.getBoundingClientRect().bottom ?? Infinity);
+      const bottom = Math.max(...[section, ...section.querySelectorAll<HTMLElement>('.horizon-week-day, .horizon-event')].map(seen));
       if (bottom > next.getBoundingClientRect().top + 1) found.push(`Home: ${section.className} covers ${next.className}`);
     }
     return found;
@@ -228,6 +230,35 @@ for (const colorScheme of ['light', 'dark'] as const) for (const size of [{ name
     expect(found).toEqual([]);
   });
 }
+
+test('a house photo from Settings fills Home and stays readable', async ({ browser, request }) => {
+  await adminApi(request);
+  const page = await pageFor(browser, 'alex', { colorScheme: 'light' });
+  await page.goto('/settings/family');
+  // A bright picture is the hardest to read on.
+  const photo = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1600, height: 900 });
+    const draw = canvas.getContext('2d')!;
+    draw.fillStyle = '#fff';
+    draw.fillRect(0, 0, 1600, 900);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.getByLabel('Add a house photo').setInputFiles({ name: 'house.png', mimeType: 'image/png', buffer: Buffer.from(photo, 'base64') });
+  await page.getByRole('group', { name: 'Sky above the house' }).getByRole('button', { name: 'Some' }).click();
+  for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.locator('.house-backdrop[data-sky=some] img[data-loaded=true]')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+    expect(await problems(page)).toEqual([]);
+    expect(await homeLayoutProblems(page)).toEqual([]);
+  }
+  await page.goto('/settings/family');
+  await page.getByRole('button', { name: 'Remove photo' }).click();
+  await expect(page.getByLabel('Add a house photo')).toBeAttached();
+  await page.goto('/');
+  await expect(page.locator('.house-backdrop img')).toHaveCount(0);
+});
 
 for (const colorScheme of ['light', 'dark'] as const) test(`every section of Settings and Admin is accessible in the ${colorScheme} theme`, async ({ browser, request }) => {
   test.setTimeout(120_000);
@@ -294,6 +325,25 @@ test('a chore can be added and checked off, and pays', async ({ browser, request
   await page.goto('/chores');
   await page.getByRole('button', { name: /Feed the cat/ }).or(page.getByRole('checkbox', { name: /Feed the cat/ })).first().click();
   await expect.poll(balance).toBe(before + 25);
+});
+
+test('a chore without a reward shows no money', async ({ browser, request }) => {
+  await adminApi(request);
+  const id = await kid(request, 'Juniper');
+  const created = await request.post('/api/chore-templates', { data: { title: 'Fold socks', recurrence: 'daily', rewardAmount: 50, assignedMembers: [id] } });
+  const page = await pageFor(browser, 'alex');
+  await page.goto('/chores');
+  const board = page.getByRole('region', { name: "Juniper's chores" });
+  await expect(board).toContainText('$0.50');
+  await board.getByRole('button', { name: 'Edit Fold socks' }).click();
+  await page.getByLabel(/^Reward/).fill('');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(board).not.toContainText(/\$|Earned/);
+  await board.getByRole('checkbox', { name: /Fold socks/ }).click();
+  await expect(board).toContainText('All done!');
+  await expect(board).not.toContainText(/\$|Earned/);
+  await request.delete(`/api/chore-templates/${(await created.json() as { id: string }).id}`);
 });
 
 test('two devices changing one note keep both versions', async ({ browser, request }) => {

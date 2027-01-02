@@ -1,8 +1,7 @@
-import type { CSSProperties } from 'react';
 import type { ActivityDay, ChoreTemplate, FamilyMember } from '../../api/client';
 import { formatMoney } from '../../lib/money';
 import { streakLength } from '../../lib/streaks';
-import { Avatar } from '../ui/Avatar';
+import { ChoreRing } from './ChoreRing';
 import { WeekStrip } from './RecentActivity';
 
 export interface KidChore {
@@ -32,17 +31,16 @@ export function KidBoard({ kid, chores, hideDone, activity, today, readOnly, bus
   const shown = hideDone ? chores.filter((item) => !item.done) : chores;
 
   return (
-    <section className="hz-board" aria-label={`${kid.name}'s chores`} data-complete={allDone} style={{ '--person': kid.color || 'var(--color-brand)' } as CSSProperties}>
+    <section className="chore-board" aria-label={`${kid.name}'s chores`} data-complete={allDone}>
       <header>
-        <Avatar name={kid.name} color={kid.color} photo={kid.avatarUrl} size={60} progress={chores.length ? done / chores.length : 0} />
-        <div className="min-w-0 flex-1">
+        <ChoreRing name={kid.name} color={kid.color} photo={kid.avatarUrl} done={done} total={chores.length} />
+        <div className="min-w-0">
           <h2>{kid.name}</h2>
           <p>
-            {chores.length === 0 ? 'Nothing to do' : allDone ? 'All done! 🎉' : `${done} of ${chores.length} done`}
-            {possible > 0 && <> · <span className="text-positive">{formatMoney(earned)}</span> of {formatMoney(possible)}</>}
+            {chores.length === 0 ? 'Nothing to do' : allDone ? 'All done!' : `${done} of ${chores.length} done`}
+            {streak >= 2 && <span className="text-ink-muted">, {streak} finished days in a row</span>}
           </p>
         </div>
-        {streak >= 2 && <span className="hz-chip" title={`${streak} finished days in a row`}><span aria-hidden="true">🔥</span> {streak}<span className="sr-only"> finished days in a row</span></span>}
       </header>
 
       <WeekStrip days={activity} memberId={kid.id} today={today} />
@@ -65,13 +63,13 @@ export function KidBoard({ kid, chores, hideDone, activity, today, readOnly, bus
                 disabled={Boolean(readOnly) || !item.taskId || busy.has(item.taskId)}
                 onClick={() => onToggle(item)}
               >
+                <span aria-hidden="true" className="hz-check-mark">✓</span>
                 <span aria-hidden="true" className="hz-check-icon">{chore.icon || '📋'}</span>
                 <span className="hz-check-copy">
                   <b>{chore.title}</b>
                   <small>{details}</small>
                 </span>
                 {chore.rewardAmount > 0 && <span className="hz-check-reward">+{formatMoney(chore.rewardAmount)}</span>}
-                <span aria-hidden="true" className="hz-check-mark">✓</span>
               </button>
               {onEdit && <button type="button" className="hz-more" aria-label={`Edit ${chore.title}`} onClick={() => onEdit(chore)}>⋯</button>}
             </li>
@@ -79,6 +77,7 @@ export function KidBoard({ kid, chores, hideDone, activity, today, readOnly, bus
         })}
       </ul>
       {hideDone && allDone && <p className="text-sm text-ink-muted">Finished chores are hidden.</p>}
+      {possible > 0 && <p className="chore-board-earned">Earned <span><b>{formatMoney(earned)}</b> of {formatMoney(possible)}</span></p>}
     </section>
   );
 }

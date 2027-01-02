@@ -139,7 +139,7 @@ export function Chores() {
         </EmptyState>
       )}
       {chores && chores.length > 0 && (
-        <div className="hz-boards">
+        <div className="chore-boards">
           {boards.map((board) => (
             <KidBoard
               key={board.kid.id}

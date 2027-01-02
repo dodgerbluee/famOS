@@ -6,7 +6,7 @@ A self-hosted family dashboard for a wall-mounted touchscreen and for everyone's
 
 | Page | What it does |
 |---|---|
-| **Home** | Clock, weather, today and this week, chore progress, cash, countdowns, timers, and an optional AI summary |
+| **Home** | Your own photo of the house (**Settings > Family**), with the clock, weather, today and this week, chore progress, cash, countdowns, timers, and an optional AI summary |
 | **Calendar** | A family calendar kept in Horizon, plus your Google, Outlook, CalDAV and link (ICS) calendars. Horizon and CalDAV events can be added, repeated, edited and deleted, one repeat at a time or all of them |
 | **Chores** | A board per kid, for every day, chosen weekdays, weekly or once. Checking off a chore can pay a reward, and unchecking takes it back until it is spent |
 | **Tasks** | Each adult's to-do list, kept in Horizon or in [Vikunja](https://vikunja.io) |
