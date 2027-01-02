@@ -121,7 +121,7 @@ export function Login() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full bg-brand-strong text-white font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
+              className="w-full bg-brand-strong text-on-brand font-bold py-3 rounded-xl min-h-[48px] active:scale-95 transition-transform disabled:opacity-50"
             >
               {submitting ? 'Signing in…' : 'Sign in'}
             </button>

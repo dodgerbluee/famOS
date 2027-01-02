@@ -66,7 +66,7 @@ export function GatusWidget() {
               {states.map(state => (
                 <button key={state.key} type="button" aria-pressed={filter === state.key} onClick={() => toggleFilter(state.key)} className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2 text-left hover:bg-panel-hover aria-pressed:bg-brand/15 sm:px-4">
                   <span className="text-xs text-ink-muted">{state.label}</span>
-                  <strong className={`text-2xl font-semibold tabular-nums ${state.color}`}>{data[state.key]}</strong>
+                  <strong className={`text-5xl font-extralight tracking-tighter tabular-nums ${state.color}`}>{data[state.key]}</strong>
                 </button>
               ))}
             </div>
@@ -104,7 +104,7 @@ export function GatusWidget() {
           </div>
           {services.length ? (
             <div ref={viewportRef} role="region" aria-label="Monitored services" className="h-[clamp(3.75rem,45dvh,27rem)] overflow-clip md:h-auto md:min-h-[3.75rem] md:flex-1">
-              <ul ref={listRef} className="grid auto-rows-[3.75rem] grid-cols-[repeat(auto-fill,minmax(min(100%,10.75rem),1fr))] gap-px">
+              <ul ref={listRef} className="grid auto-rows-[3.75rem] grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-px">
                 {services.slice(start, start + pageSize).map(service => {
                   const state = byStatus[service.status];
                   return (

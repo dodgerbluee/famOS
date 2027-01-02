@@ -18,7 +18,7 @@ export function CountdownBannerCard({ countdown, onEdit, nextLabel }: {
       <span className="countdown-banner-details">
         <strong className="countdown-banner-title">{countdown.title}</strong>
         <time className="countdown-banner-date" dateTime={countdown.eventDate}>{formatCountdownDate(countdown.eventDate)}</time>
-        <span className="countdown-banner-days" aria-label={days.spoken}>{days.short}</span>
+        <span className="countdown-banner-days"><strong>{days.big}</strong>{days.small && <span>{days.small}</span>}</span>
       </span>
     </>
   );

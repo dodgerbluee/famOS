@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { createPortal } from 'react-dom';
 import { api } from '../api/client';
 import {
   MUSIC_CONTROL_PATH,
@@ -51,7 +50,6 @@ import { AlbumManager } from '../components/music/AlbumManager';
 import { Select } from '../components/ui/Select';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { useShell } from '../contexts/ShellContext';
 import { discardQueries, invalidateQuery, useQuery } from '../lib/query';
 
 /**
@@ -78,12 +76,12 @@ function writeStoredPlayer(playerId: string) {
 }
 
 /**
- * Covers are square and the mockup packs twelve to a row on a wall panel, so
- * the grid is sized by the artwork and steps down as the screen narrows. Both
+ * Covers are square and as many fit in a row as the room beside the player
+ * allows, so the grid is sized by the artwork. Both
  * the listing and the loading skeleton use it, which is what keeps the page
  * from changing width under the reader while the first page arrives.
  */
-const MUSIC_GRID_CLASS = 'music-page-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 2xl:grid-cols-12';
+const MUSIC_GRID_CLASS = 'music-page-grid grid';
 
 const SPEAKERS_KEY = musicLibraryPath({ section: 'players' });
 const TRANSPORT = {
@@ -115,7 +113,6 @@ export function Music() {
   const setPage = useCallback((page: number) => setPaging((current) => ({ ...current, page })), []);
   const [online, setOnline] = useState(() => navigator.onLine);
   const [visible, setVisible] = useState(() => !document.hidden);
-  const { musicSpeakerSlot } = useShell();
   const commandPending = useRef(false);
 
   useEffect(() => {
@@ -306,20 +303,33 @@ export function Music() {
   const showing = musicShowingRange(section, view, items, searching, page, pageSize);
   const progress = musicProgressPercent(elapsed, nowPlaying?.duration ?? 0);
   const playAction = view.playing ? 'pause' : 'play';
+  const choosePlayer = (playerId: string) => {
+    setPreferredPlayer(playerId);
+    writeStoredPlayer(playerId);
+  };
+  // A list beside the library where there is room, and one field where there is not.
   const speakerPicker = view.players.length > 0 && (
-    <div className="music-speaker-picker relative min-w-0">
-      <svg className="pointer-events-none absolute inset-y-0 left-3 my-auto size-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="3"/><circle cx="12" cy="14" r="3"/><path d="M12 6h.01" strokeLinecap="round"/></svg>
+    <div className="music-speakers">
+      <p className="text-sm text-ink-muted">Play on</p>
       <Select aria-label="Speaker"
         className={`${MUSIC_TOUCH_TARGET_CLASS} music-speaker-select music-select-target`}
         value={selectedPlayer}
         disabled={view.offline || busyKey !== ''}
-        onValueChange={(playerId) => {
-          setPreferredPlayer(playerId);
-          writeStoredPlayer(playerId);
-        }}
+        onValueChange={choosePlayer}
       >
         {view.players.map((player) => <option key={player.id} value={player.id}>{player.name}{player.available ? '' : ' · offline'}</option>)}
       </Select>
+      <ul className="music-speaker-list" aria-label="Speakers">
+        {view.players.map((player) => (
+          <li key={player.id}>
+            <button type="button" aria-pressed={player.id === selectedPlayer} disabled={view.offline || busyKey !== ''} onClick={() => choosePlayer(player.id)}>
+              <svg className="size-6 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><circle cx="12" cy="14" r="3"/><path d="M12 6h.01" strokeLinecap="round"/></svg>
+              <span className="min-w-0 flex-1 truncate">{player.name}</span>
+              {!player.available ? <small>Offline</small> : player.id === selectedPlayer && view.playing ? <small>Playing</small> : null}
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 
@@ -332,14 +342,11 @@ export function Music() {
         discardQueries(musicAlbumListingKey);
       }} />}
       <header className="music-heading flex shrink-0 items-center gap-2 sm:gap-3">
-        <span aria-hidden="true" className="music-mark grid size-7 shrink-0 place-items-center rounded-lg text-white sm:size-9">
-          <MusicNoteIcon className="size-[1.125rem]" />
-        </span>
-        <h1 className="music-title text-lg leading-none font-bold sm:text-[1.375rem]">Music</h1>
+        <h1 className="text-2xl font-bold">Music</h1>
         {view.offline && <span role="status" className="text-sm text-ink-muted">Offline — controls are paused</span>}
-        {musicSpeakerSlot ? createPortal(speakerPicker, musicSpeakerSlot) : speakerPicker}
       </header>
 
+      <div className="music-browse">
       {errorPanel ? (
         <section role="alert" className="music-library flex flex-col items-start gap-3 p-6">
           <h2 className="text-lg font-semibold text-ink">{errorPanel === 'not-configured' ? 'Music is not set up for this household' : 'Music is unavailable right now'}</h2>
@@ -356,13 +363,13 @@ export function Music() {
               <label className="sr-only" htmlFor="music-search">Search playlists, albums, and artists</label>
               <svg className="pointer-events-none absolute left-6 top-1/2 size-6 -translate-y-1/2 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
               <input id="music-search" type="search" placeholder="Search playlists, albums, and artists" value={searchDraft} maxLength={MUSIC_SEARCH_MAX_CHARS} disabled={view.offline} onChange={(event) => setSearchDraft(event.target.value)}
-                className={`${MUSIC_TOUCH_TARGET_CLASS} music-search h-[3.375rem] w-full rounded-[1.05rem] pl-14 pr-3 text-base text-ink placeholder:text-ink-muted sm:pl-[4.15rem] sm:text-lg`}
+                className={`${MUSIC_TOUCH_TARGET_CLASS} music-search w-full rounded-full pl-14 pr-3 text-base text-ink placeholder:text-ink-muted sm:pl-[4.15rem] sm:text-lg`}
               />
             </form>
             <div role="group" aria-label="Library sections" className="music-tabs grid grid-cols-4">
               {MUSIC_SECTIONS.map((entry) => (
                 <button key={entry.id} type="button" aria-pressed={section === entry.id} onClick={() => { if (section !== entry.id) { setSection(entry.id); setPage(0); } }}
-                  className={`music-tab flex ${MUSIC_TOUCH_TARGET_CLASS} items-center justify-center gap-1.5 rounded-[0.9rem] px-1 text-xs font-medium text-white transition-colors sm:gap-3 sm:text-lg`}
+                  className={`music-tab flex ${MUSIC_TOUCH_TARGET_CLASS} items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors sm:gap-2 sm:text-base`}
                 >
                   <SectionIcon section={entry.id} />{entry.label}
                 </button>
@@ -432,16 +439,17 @@ export function Music() {
           </section>
         </>
       )}
+      </div>
 
       <section aria-label="Now playing" className="music-player" data-progress={Boolean(nowPlaying?.duration)}>
         <div className="music-track flex min-w-0 items-center gap-3 sm:gap-[1.35rem]">
           {nowPlaying?.artwork ? (
-            <span className="size-12 shrink-0 sm:size-[3.75rem]"><ItemArtwork src={nowPlaying.artwork} eager /></span>
+            <span className="music-track-cover"><ItemArtwork src={nowPlaying.artwork} eager /></span>
           ) : (
-            <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl bg-panel text-ink-muted sm:size-[3.75rem]"><MusicNoteIcon className="size-7" /></span>
+            <span aria-hidden="true" className="music-track-cover grid place-items-center rounded-xl bg-panel-raised text-ink-muted"><MusicNoteIcon className="size-7" /></span>
           )}
           <div className="min-w-0">
-            <p className="truncate text-lg leading-tight font-semibold text-ink">{nowPlayingLines.title}</p>
+            <p className="line-clamp-2 text-xl leading-tight font-semibold text-ink">{nowPlayingLines.title}</p>
             <p className="truncate text-base text-ink-muted">{nowPlayingLines.subtitle}</p>
           </div>
         </div>
@@ -450,7 +458,7 @@ export function Music() {
             <button key={action === 'pause' ? 'play' : action} type="button" aria-label={action[0].toUpperCase() + action.slice(1)}
               disabled={controlsDisabled || (action === 'stop' && nowPlaying?.state !== 'playing' && nowPlaying?.state !== 'paused')}
               onClick={() => void runCommand(action satisfies MusicPlaybackAction, MUSIC_CONTROL_PATH, musicActionBody(selectedPlayer, action))}
-              className={`grid ${MUSIC_TOUCH_TARGET_CLASS} music-transport-button place-items-center rounded-[0.9rem] text-ink transition-colors disabled:opacity-40 ${action === playAction ? 'music-play-button' : 'hover:bg-panel-raised'}`}
+              className={`grid ${MUSIC_TOUCH_TARGET_CLASS} music-transport-button place-items-center rounded-full text-ink transition-colors disabled:opacity-40 ${action === playAction ? 'music-play-button' : 'hover:bg-panel-hover'}`}
             >
               <svg className="size-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={TRANSPORT[action]} /></svg>
             </button>
@@ -482,6 +490,7 @@ export function Music() {
           />
           <span className="w-10 shrink-0 text-right text-sm tabular-nums text-ink-muted sm:text-base">{musicVolumeReadout(view, volume.draft)}</span>
         </div>
+        {speakerPicker}
       </section>
     </div>
   );

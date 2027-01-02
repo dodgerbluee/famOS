@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { api } from '../../api/client';
+import { useHousePhoto } from '../../hooks/useHousePhoto';
 import { changeSetting } from '../../hooks/useSettingsDraft';
 import { toastError } from '../../lib/toast';
 import { Segmented } from '../ui/Segmented';
 import { Section, SettingRow } from '../ui/SettingRow';
 
-export function HousePhoto({ photo, sky }: { photo: string; sky: string }) {
+export function HousePhoto() {
+  const { photo, fromSmart, sky } = useHousePhoto();
   const [saving, setSaving] = useState(false);
 
   const choose = async (file: File) => {
@@ -26,7 +28,7 @@ export function HousePhoto({ photo, sky }: { photo: string; sky: string }) {
         <SettingRow
           media={photo ? <img src={photo} alt="" className="h-12 w-20 rounded-md object-cover" /> : undefined}
           title="House photo"
-          about="Fills Home, and shows softly behind Chores. A wide photo taken at night works best."
+          about={fromSmart ? 'This is the picture from Smart. Choose another one here if you like.' : 'Fills Home, and shows softly behind the other pages. A wide photo taken at night works best.'}
         >
           <label className="hz-button cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand">
             {saving ? 'Saving…' : photo ? 'Change photo' : 'Add photo'}
@@ -43,7 +45,7 @@ export function HousePhoto({ photo, sky }: { photo: string; sky: string }) {
               }}
             />
           </label>
-          {photo && <button type="button" className="hz-button hz-button--ghost" disabled={saving} onClick={() => void changeSetting('home_photo', '')}>Remove photo</button>}
+          {photo && !fromSmart && <button type="button" className="hz-button hz-button--ghost" disabled={saving} onClick={() => void changeSetting('home_photo', '')}>Remove photo</button>}
         </SettingRow>
         {photo && (
           <SettingRow title="Sky above the house" about="Less sky moves the house up.">

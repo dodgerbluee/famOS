@@ -62,7 +62,7 @@ export function EventEditor({ event, onClose, onSaved }: { event: CalendarEvent;
         <div>
           <div role="group" aria-label="What to change" className="flex rounded-control bg-panel-hover p-0.5">
             {[true, false].map((one) => (
-              <button key={String(one)} type="button" aria-pressed={onlyThis === one} onClick={() => setOnlyThis(one)} className="min-h-11 flex-1 rounded-lg px-2 text-sm font-semibold text-ink-muted aria-pressed:bg-brand-strong aria-pressed:text-white">
+              <button key={String(one)} type="button" aria-pressed={onlyThis === one} onClick={() => setOnlyThis(one)} className="min-h-11 flex-1 rounded-lg px-2 text-sm font-semibold text-ink-muted aria-pressed:bg-brand-strong aria-pressed:text-on-brand">
                 {one ? 'Only this one' : 'Every one'}
               </button>
             ))}

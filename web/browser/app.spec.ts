@@ -250,6 +250,8 @@ test('a house photo from Settings fills Home and stays readable', async ({ brows
     await page.goto('/');
     await expect(page.locator('.house-backdrop[data-sky=some] img[data-loaded=true]')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+    // The menu fades to light text once the photo is there.
+    await page.waitForTimeout(300);
     expect(await problems(page)).toEqual([]);
     expect(await homeLayoutProblems(page)).toEqual([]);
   }
@@ -258,6 +260,48 @@ test('a house photo from Settings fills Home and stays readable', async ({ brows
   await expect(page.getByLabel('Add a house photo')).toBeAttached();
   await page.goto('/');
   await expect(page.locator('.house-backdrop img')).toHaveCount(0);
+});
+
+test('Home shows the house from Smart when Settings has no photo of its own', async ({ browser }) => {
+  const page = await pageFor(browser, 'alex');
+  await page.route('**/api/smart/house-photo', (route) => route.fulfill({ json: { url: '/stub/house.svg' } }));
+  await page.route('**/stub/house.svg', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>' }));
+  await page.goto('/');
+  await expect(page.locator('.house-backdrop img[data-loaded=true]')).toHaveAttribute('src', '/stub/house.svg');
+  await page.goto('/settings/family');
+  await expect(page.getByText(/picture from Smart/)).toBeVisible();
+});
+
+test('nine cameras fit a wall screen, and pressing a small one makes it the large one', async ({ browser }) => {
+  const page = await pageFor(browser, 'alex');
+  const names = ['front_door', 'driveway', 'garage', 'foyer', 'yard', 'office', 'gate', 'porch', 'street'];
+  await page.route('**/stub/camera.svg*', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>' }));
+  await page.route('**/api/cameras/status', (route) => route.fulfill({ json: { available: true, configured: true } }));
+  await page.route('**/api/cameras', (route) => route.fulfill({ json: names.map((name) => ({ name, snapshotUrl: '/stub/camera.svg', streamUrl: '/stub/none' })) }));
+  await page.route('**/api/cameras/events*', (route) => route.fulfill({ json: [] }));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/cameras');
+  const wall = page.locator('.camera-wall > *');
+  await expect(wall).toHaveCount(9);
+  const dock = (await page.locator('.horizon-dock-links').boundingBox())!;
+  for (const box of await Promise.all((await wall.all()).map((tile) => tile.boundingBox()))) expect(box!.y + box!.height).toBeLessThanOrEqual(dock.y);
+  await page.getByRole('button', { name: 'Enlarge street' }).click();
+  await expect(page.locator('.camera-wall > [data-large]')).toContainText('street');
+  await page.getByRole('button', { name: 'All equal' }).click();
+  await expect(page.locator('.camera-wall > [data-large]')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'All equal' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('countdowns can be put in order of their names', async ({ browser }) => {
+  const page = await pageFor(browser, 'alex');
+  const item = (id: string, title: string, eventDate: string) => ({ id, title, eventDate, category: 'custom', icon: '', daysAway: 9, automatic: false });
+  await page.route('**/api/countdowns*', (route) => route.fulfill({ json: { countdowns: [item('1', 'Zoo', '2099-01-01'), item('2', 'Beach', '2099-02-01')], enabledHolidays: [], holidayOptions: [] } }));
+  await page.goto('/countdowns');
+  const list = page.getByRole('region', { name: 'Upcoming countdowns' }).getByRole('listitem');
+  await expect(list).toContainText(['Zoo', 'Beach']);
+  await page.getByRole('button', { name: 'Name', exact: true }).click();
+  await expect(list).toContainText(['Beach', 'Zoo']);
 });
 
 for (const colorScheme of ['light', 'dark'] as const) test(`every section of Settings and Admin is accessible in the ${colorScheme} theme`, async ({ browser, request }) => {
@@ -692,7 +736,7 @@ test('an open calendar moves on at midnight, and a full month fits a wall screen
   await expect(page.getByText('Full 8')).toBeVisible();
   const more = page.getByRole('button', { name: /^\+\d more$/ }).last();
   await expect(more).toBeInViewport({ ratio: 1 });
-  await page.getByRole('button', { name: 'day', exact: true }).click();
+  await page.getByRole('button', { name: 'Day', exact: true }).click();
   await expect(page.getByRole('heading', { name: /January 30/ })).toBeVisible();
   await page.clock.fastForward('03:00');
   await expect(page.getByRole('heading', { name: /January 31/ })).toBeVisible();
@@ -802,14 +846,14 @@ test('the calendar opens at today on a phone, and a month shows the days around 
   await page.clock.install({ time: new Date('2028-02-25T12:00:00') });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/calendar');
-  for (const view of ['month', 'week']) {
+  for (const view of ['Month', 'Week']) {
     await page.getByRole('button', { name: view, exact: true }).click();
     await expect(page.getByText('On 2028-02-25')).toBeInViewport();
     await expect(page.getByText('Feb 25 – Feb 26')).toBeVisible();
     expect(await problems(page)).toEqual([]);
   }
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.getByRole('button', { name: 'month', exact: true }).click();
+  await page.getByRole('button', { name: 'Month', exact: true }).click();
   await expect(page.getByText('On 2028-03-02')).toBeVisible();
   for (const id of ids) await request.delete(`/api/calendar/events/${id}`);
 });
@@ -982,7 +1026,7 @@ test('an event over several days shows both ends, and Enter saves a change', asy
   const page = await pageFor(browser, 'alex');
   await page.clock.install({ time: new Date('2027-02-12T12:00:00-06:00') });
   await page.goto('/calendar');
-  await page.getByRole('button', { name: 'week', exact: true }).click();
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
   const bar = page.getByRole('button', { name: /3:00.PM Ski trip/ });
   await expect(bar).toBeVisible();
   // Friday and Saturday have the bar above them, so they are not open.
@@ -1053,7 +1097,7 @@ test('a week, a repeat on chosen days and today\'s countdown', async ({ browser,
   const page = await pageFor(browser, 'alex', { timezoneId: 'Pacific/Auckland' });
   await page.clock.install({ time: new Date('2027-02-09T22:30:00-06:00') });
   await page.goto('/calendar');
-  await page.getByRole('button', { name: 'week', exact: true }).click();
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
   await expect(page.locator('[aria-current=date]')).toContainText('9');
   await page.getByRole('button', { name: 'Add event' }).first().click();
   const form = page.getByRole('dialog');

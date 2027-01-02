@@ -137,7 +137,7 @@ export function AwardModal({ accounts, onAwarded, onClose, defaultDirection = 'e
                 }}
                 className={`px-3 py-2 rounded-xl text-sm transition-colors min-h-[44px] ${
                   selectedPreset?.reason === p.reason && !customReason
-                    ? 'bg-brand-strong text-white'
+                    ? 'bg-brand-strong text-on-brand'
                     : 'bg-panel-raised text-ink-muted'
                 }`}
               >

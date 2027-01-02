@@ -196,7 +196,7 @@ export function MonthView({ date, events, onDateChange, onDaySelect, onEventSele
                         } ${outside ? 'border-dashed bg-transparent' : ''}`}
                       >
                         <div className="flex items-center gap-1">
-                          <span className={`grid h-6 min-w-6 place-items-center self-start whitespace-nowrap rounded-full px-1 text-xs wall:h-7 wall:min-w-7 font-semibold ${isToday ? 'bg-brand-strong text-white shadow-md shadow-brand/30' : 'text-ink-muted group-hover:text-ink'}`}>
+                          <span className={`grid h-6 min-w-6 place-items-center self-start whitespace-nowrap rounded-full px-1 text-xs wall:h-7 wall:min-w-7 font-semibold ${isToday ? 'bg-brand-strong text-on-brand shadow-md shadow-brand/30' : 'text-ink-muted group-hover:text-ink'}`}>
                           {outside && dayStr.endsWith('-01') ? formatDate(`${dayStr}T12:00:00Z`, 'UTC', { month: 'short', day: 'numeric' }) : dayStr.slice(-2).replace(/^0/, '')}
                         </span>
                           {overflow > 0 && (

@@ -123,7 +123,7 @@ export const MediaCard = memo(function MediaCard({
     >
       <span className="music-cover relative mx-auto block" data-album={albumLayout}>
         <ItemArtwork src={item.artwork} />
-        <span aria-hidden="true" className="music-cover-badge absolute grid place-items-center rounded-full bg-[#081929]/90 text-white group-hover/card:bg-brand-strong group-focus-visible/card:bg-brand-strong">
+        <span aria-hidden="true" className="music-cover-badge absolute grid place-items-center rounded-full bg-black/70 text-white group-hover/card:bg-brand-strong group-hover/card:text-on-brand group-focus-visible/card:bg-brand-strong group-focus-visible/card:text-on-brand">
           {starting ? (
             <svg className="size-2/3 animate-spin text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
               <path d="M21 12a9 9 0 1 1-6.2-8.6" />

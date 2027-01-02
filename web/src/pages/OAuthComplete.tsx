@@ -46,7 +46,7 @@ export function OAuthComplete() {
             <button
               type="button"
               onClick={() => navigate('/login', { replace: true })}
-              className="w-full bg-brand-strong text-white font-bold py-3 rounded-xl min-h-[48px]"
+              className="w-full bg-brand-strong text-on-brand font-bold py-3 rounded-xl min-h-[48px]"
             >
               Back to sign in
             </button>

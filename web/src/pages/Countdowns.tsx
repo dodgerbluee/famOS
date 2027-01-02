@@ -5,19 +5,21 @@ import { CountdownBannerCard } from '../components/countdowns/CountdownBannerCar
 import { CountdownDialog } from '../components/countdowns/CountdownDialog';
 import { CountdownListItem } from '../components/countdowns/CountdownListItem';
 import { CountdownViewToggle, type CountdownView } from '../components/countdowns/CountdownViewToggle';
+import { Segmented } from '../components/ui/Segmented';
 import { compareCountdownDates } from '../lib/countdowns';
 import { useAuth } from '../contexts/AuthContext';
 import { invalidateQuery, setQueryData, useQuery } from '../lib/query';
-import { useToday } from '../hooks/useNow';
+import { useNow, useToday } from '../hooks/useNow';
 
 const filters = [
-  { value: 'all', label: 'All' },
-  { value: 'birthday', label: 'Birthdays' },
-  { value: 'anniversary', label: 'Anniversaries' },
-  { value: 'holiday', label: 'Holidays' },
-  { value: 'event', label: 'Events' },
+  ['all', 'All'],
+  ['birthday', 'Birthdays'],
+  ['anniversary', 'Anniversaries'],
+  ['holiday', 'Holidays'],
+  ['event', 'Events'],
 ] as const;
-type Filter = typeof filters[number]['value'];
+type Filter = typeof filters[number][0];
+type Sort = 'soonest' | 'name';
 type CountdownGroup = Exclude<Filter, 'all'>;
 
 const nextTypes = [
@@ -38,9 +40,9 @@ const VIEW_STORAGE_KEY = 'famos.countdowns.view';
 
 function savedCountdownView(): CountdownView {
   try {
-    return localStorage.getItem(VIEW_STORAGE_KEY) === 'grid' ? 'grid' : 'list';
+    return localStorage.getItem(VIEW_STORAGE_KEY) === 'list' ? 'list' : 'grid';
   } catch {
-    return 'list';
+    return 'grid';
   }
 }
 
@@ -50,6 +52,8 @@ export function Countdowns() {
   const { data: dashboard } = useQuery<DashboardPayload>('/api/dashboard', () => api.get('/api/dashboard'), { staleTime: 30_000 });
   const [view, setView] = useState<CountdownView>(savedCountdownView);
   const [filter, setFilter] = useState<Filter>('all');
+  const now = useNow(60_000);
+  const [sort, setSort] = useState<Sort>('soonest');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Countdown | 'new' | null>(null);
   const [holidayOpen, setHolidayOpen] = useState(false);
@@ -68,11 +72,12 @@ export function Countdowns() {
       countdown.title.toLowerCase().includes(term),
     ).sort(compareCountdownDates);
   }, [countdowns, filter, search, today]);
+  const shown = sort === 'name' ? [...visible].sort((a, b) => a.title.localeCompare(b.title)) : visible;
   const nextUp = nextTypes.flatMap(({ group, label }) => {
     const countdown = visible.find(item => countdownGroup(item.category) === group);
     return countdown ? [{ countdown, label }] : [];
   });
-  const events = useMemo(() => (dashboard?.events ?? []).filter((event) => new Date(event.startAt).getTime() > Date.now()), [dashboard?.events]);
+  const events = useMemo(() => (dashboard?.events ?? []).filter((event) => new Date(event.startAt) > now), [dashboard?.events, now]);
 
   const changeView = (nextView: CountdownView) => {
     setView(nextView);
@@ -131,21 +136,21 @@ export function Countdowns() {
     <div className="flex min-h-full flex-col p-[var(--page-gutter)] pb-8">
       <header className="horizon-page-header mb-3 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight text-ink">Countdowns</h1>
-        <div className="flex items-center gap-2">{canManage && <button onClick={() => setHolidayOpen(true)} className="min-h-11 rounded-control border border-border bg-panel-raised px-3 text-sm font-semibold text-ink-muted">Holidays</button>}{canManage && <button onClick={() => setEditing('new')} className="min-h-11 rounded-control bg-brand-strong px-4 font-semibold text-white">＋ Countdown</button>}</div>
+        <div className="flex items-center gap-2">{canManage && <button onClick={() => setHolidayOpen(true)} className="hz-button">Holidays</button>}{canManage && <button onClick={() => setEditing('new')} className="hz-button hz-button--primary">＋ Countdown</button>}</div>
       </header>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap rounded-control border border-border-subtle bg-panel p-1">
-          {filters.map(({ value, label }) => (
-            <button key={value} onClick={() => setFilter(value)} aria-pressed={filter === value} className={`min-h-11 rounded-lg px-2.5 text-sm font-semibold ${filter === value ? 'bg-panel-hover text-ink' : 'text-ink-muted'}`}>{label}</button>
-          ))}
+        <Segmented<Filter> label="Kind of countdown" name="countdown-kind" options={filters} value={filter} onChange={setFilter} />
+        <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
+        <Segmented<Sort> label="Sort countdowns" name="countdown-sort" options={[['soonest', 'Soonest'], ['name', 'Name']]} value={sort} onChange={setSort} />
+        <CountdownViewToggle view={view} onChange={changeView} />
+        <input type="search" aria-label="Search countdowns" placeholder="Search countdowns" value={search} onChange={(event) => setSearch(event.target.value)} className="min-h-11 w-full rounded-full border border-border bg-panel px-4 text-ink sm:w-60" />
         </div>
-        <input type="search" aria-label="Search countdowns" placeholder="Search countdowns" value={search} onChange={(event) => setSearch(event.target.value)} className="min-h-11 w-full rounded-control border border-border bg-panel px-3 text-ink sm:w-auto" />
       </div>
 
       {error && <div className="rounded-card border border-negative/30 bg-negative/10 p-5 text-negative">{data ? 'Could not refresh countdowns.' : 'Could not load countdowns.'}</div>}
-      {nextUp.length > 0 && (
+      {filter === 'all' && nextUp.length > 0 && (
         <section aria-labelledby="next-countdowns" className="mb-4">
-          <h2 id="next-countdowns" className="mb-2 text-lg font-semibold text-ink">Next Up</h2>
+          <h2 id="next-countdowns" className="mb-2 text-lg font-semibold text-ink">Next up</h2>
           <ul className="countdown-banner-grid countdown-banner-grid--next">
             {nextUp.map(({ countdown, label }) => (
               <li key={countdown.id}>
@@ -160,16 +165,15 @@ export function Countdowns() {
         </section>
       )}
       <section aria-labelledby="upcoming-countdowns">
-        <header className="mb-2 flex items-center justify-between gap-3">
+        <header className="mb-2">
           <h2 id="upcoming-countdowns" className="text-lg font-semibold text-ink">Upcoming countdowns</h2>
-          <CountdownViewToggle view={view} onChange={changeView} />
         </header>
         {!error && data && !visible.length && (
           <p className="rounded-card border border-dashed border-border bg-panel/50 p-5 text-sm text-ink-muted">No upcoming countdowns in this view.</p>
         )}
         {visible.length > 0 && (
           <ul className={view === 'list' ? 'countdown-list' : 'countdown-banner-grid'}>
-            {visible.map(countdown => {
+            {shown.map(countdown => {
               const onEdit = canManage && !countdown.automatic ? () => openEdit(countdown) : undefined;
               return (
                 <li key={countdown.id}>

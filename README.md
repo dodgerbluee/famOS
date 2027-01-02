@@ -6,14 +6,14 @@ A self-hosted family dashboard for a wall-mounted touchscreen and for everyone's
 
 | Page | What it does |
 |---|---|
-| **Home** | Your own photo of the house (**Settings > Family**), with the clock, weather, today and this week, chore progress, cash, countdowns, timers, and an optional AI summary |
+| **Home** | Your own photo of the house (**Settings > Family**, or the one from Smart), with the clock, weather, today and this week, chore progress, cash, countdowns, timers, and an optional AI summary |
 | **Calendar** | A family calendar kept in Horizon, plus your Google, Outlook, CalDAV and link (ICS) calendars. Horizon and CalDAV events can be added, repeated, edited and deleted, one repeat at a time or all of them |
 | **Chores** | A board per kid, for every day, chosen weekdays, weekly or once. Checking off a chore can pay a reward, and unchecking takes it back until it is spent |
 | **Tasks** | Each adult's to-do list, kept in Horizon or in [Vikunja](https://vikunja.io) |
 | **Cash** | Balances, weekly earnings, savings goals, and a reward store where kids ask and adults approve |
 | **Notes** | Typed or drawn notes, private to each person unless they share one with the family |
 | **Countdowns** | Birthdays, holidays and your own dates |
-| **Cameras** | Live view from [Frigate](https://frigate.video) |
+| **Cameras** | Live view from [Frigate](https://frigate.video), one large or all equal, with recent events |
 | **Smart** | Lights and devices on a floor plan ([setup](docs/smart.md)) |
 | **Flights** | Aircraft around home, where they are going and where to look ([setup](docs/smart.md#flights)) |
 | **Music** | Music Assistant players ([setup](docs/music-assistant.md)) |

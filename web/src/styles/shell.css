@@ -11,20 +11,6 @@
   .horizon-dock-link[aria-current='page'] { color: #ffdc99; }
 }
 
-html:not([data-theme='light']) .app-canvas[data-calendar="true"] {
-  --horizon-sky: #0a1525;
-  --horizon-mid: #081320;
-  --color-panel: #0b1725;
-  --color-panel-raised: #101f30;
-  --color-panel-hover: #192a3e;
-  --color-border: #2b4055;
-  --color-border-subtle: #203246;
-  --color-surface: var(--color-panel);
-  --color-surface-light: var(--color-panel-raised);
-  --color-surface-lighter: var(--color-panel-hover);
-  background: linear-gradient(var(--horizon-sky), var(--color-canvas));
-}
-
 .horizon-topbar {
   border-bottom: 1px solid rgb(var(--hair) / 0.14);
   background: var(--bar);
@@ -46,15 +32,8 @@ html:not([data-theme='light']) .app-canvas[data-calendar="true"] {
   letter-spacing: -0.035em;
 }
 
-.horizon-page .calendar-month-heading { width: 10rem; }
-@media (min-width: 40rem) {
-  .horizon-page .calendar-month-heading { width: 13rem; }
-}
-
 .horizon-page-header {
-  border-bottom: 1px solid transparent;
-  border-image: var(--horizon-glow) 1;
-  padding-bottom: 0.8rem;
+  padding-bottom: 0.2rem;
 }
 
 .horizon-entry {

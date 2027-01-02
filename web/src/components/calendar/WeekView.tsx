@@ -145,7 +145,7 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
                   <p className={`text-xs font-semibold ${isToday ? 'text-brand-soft' : 'text-ink'}`}>
                     {formatDate(day, timezone, { weekday: 'long', month: 'short', day: 'numeric' })}
                   </p>
-                  <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${isToday ? 'bg-brand-strong text-white' : 'bg-panel-hover text-ink-muted'}`}>
+                  <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${isToday ? 'bg-brand-strong text-on-brand' : 'bg-panel-hover text-ink-muted'}`}>
                     {isToday ? 'Today' : `${dayEvents.length} ${dayEvents.length === 1 ? 'event' : 'events'}`}
                   </span>
                 </div>
@@ -182,15 +182,15 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
       )}
 
       {/* Day column headers */}
-      <div className="mb-1 grid shrink-0 grid-cols-7 gap-1 rounded-xl border border-border-subtle bg-panel/70 px-1 py-1">
+      <div className="mb-1 grid shrink-0 grid-cols-7 gap-1">
         {days.map((day, i) => {
           const isToday = dayKeys[i] === today;
           return (
-            <div key={i} aria-current={isToday ? 'date' : undefined} className={`rounded-lg py-1.5 text-center transition-colors ${isToday ? 'bg-brand/10' : ''}`}>
-              <p className={`text-2xs uppercase tracking-wider font-semibold ${isToday ? 'text-brand-soft' : 'text-ink-muted'}`}>
-                {formatDate(day, timezone, { weekday: 'short' })}
+            <div key={i} aria-current={isToday ? 'date' : undefined} className={`flex items-baseline gap-2 px-2.5 py-1`}>
+              <p className={`order-1 text-sm font-semibold ${isToday ? 'text-brand-soft' : 'text-ink-muted'}`}>
+                {isToday ? 'Today' : formatDate(day, timezone, { weekday: 'short' })}
               </p>
-              <span className={`mx-auto mt-0.5 grid h-7 w-7 place-items-center rounded-full text-base font-bold leading-none ${isToday ? 'bg-brand-strong text-white shadow-md shadow-brand/30' : 'text-ink'}`}>{formatDate(day, timezone, { day: 'numeric' })}</span>
+              <span className={`text-3xl font-light leading-tight tracking-tight tabular-nums text-ink xl:text-4xl`}>{formatDate(day, timezone, { day: 'numeric' })}</span>
             </div>
           );
         })}
@@ -228,7 +228,7 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
             return (
               <div
                 key={i}
-                className={`flex flex-col gap-1 rounded-xl border p-1.5 ${isToday ? 'border-brand/30 bg-gradient-to-b from-brand/10 to-brand/[0.03]' : 'border-border-subtle/60 bg-panel/35'}`}
+                className={`flex flex-col gap-1 rounded-card border p-1.5 ${isToday ? 'border-brand/45 bg-gradient-to-b from-brand/25 to-brand/[0.05]' : 'border-border-subtle/60 bg-panel/35'}`}
               >
                 {dayEvents.map((ev) => (
                   <WeekEventItem key={ev.id} event={ev} onSelect={onEventSelect} referenceTime={referenceTime} timezone={timezone} />
@@ -256,7 +256,7 @@ function WeekEventItem({ event, onSelect, referenceTime, timezone }: {
   return (
     <button
       onClick={() => onSelect?.(event)}
-      className={`w-full rounded-lg border border-border-subtle px-1.5 py-1.5 text-left shadow-sm transition-all hover:border-border hover:brightness-110 ${onSelect ? 'active:scale-[0.97]' : ''} ${
+      className={`w-full rounded-xl border border-border-subtle px-2 py-2 text-left shadow-sm transition-all hover:border-border hover:brightness-110 ${onSelect ? 'active:scale-[0.97]' : ''} ${
         visualState === 'muted' ? 'saturate-50' : ''
       } ${visualState === 'highlight' ? 'ring-1 ring-warning/50' : ''}`}
       style={{ background: `linear-gradient(135deg, ${(event.sourceColor || '#6366f1')}22, ${(event.sourceColor || '#6366f1')}0d)` }}
@@ -264,10 +264,10 @@ function WeekEventItem({ event, onSelect, referenceTime, timezone }: {
       <div className="flex items-start gap-1">
         <div className="w-0.5 h-3 rounded-full mt-0.5 shrink-0" style={{ backgroundColor: event.sourceColor || '#6366f1' }} />
         <div className="min-w-0 flex-1">
-          <p className={`text-2xs font-medium leading-tight truncate ${visualState === 'muted' ? 'text-ink-muted' : 'text-ink'}`}>
+          <p className={`line-clamp-2 break-words text-xs font-medium leading-tight xl:text-sm ${visualState === 'muted' ? 'text-ink-muted' : 'text-ink'}`}>
             {event.title}
           </p>
-          <p className="text-2xs text-ink-muted leading-tight truncate">{timeLabel}</p>
+          <p className="mt-0.5 truncate text-2xs leading-tight text-ink-muted xl:text-xs">{timeLabel}</p>
         </div>
       </div>
     </button>

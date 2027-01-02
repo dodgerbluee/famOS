@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { useQuery } from '../lib/query';
 import { LoadError } from '../components/ui/States';
 import { Link } from 'react-router-dom';
@@ -7,6 +8,22 @@ import { HorizonWeatherIcon } from '../components/dashboard/HorizonIcon';
 import { formatDate, formatTime, fromDateKey, useTimezone } from '../lib/timezone';
 import { useNow } from '../hooks/useNow';
 import { asOf, WEATHER_GONE, WEATHER_OLD } from '../lib/weatherAge';
+
+/** Each temperature as a height from 0 (the coldest) to 1. */
+function heights(degrees: number[]) {
+  const low = Math.min(...degrees);
+  const range = Math.max(...degrees) - low;
+  return degrees.map((value) => (range ? (value - low) / range : 0.5));
+}
+
+/** A line through the middle of each hour's column. */
+function smoothLine(points: number[]) {
+  const y = (height: number) => 62 - height * 38;
+  return points.map((height, index) => {
+    const x = index + 0.5;
+    return index ? `C${x - 0.5} ${y(points[index - 1])} ${x - 0.5} ${y(height)} ${x} ${y(height)}` : `M${x} ${y(height)}`;
+  }).join('');
+}
 
 interface WeatherInsight { summary: string; alerts: string; suggestion: string }
 interface WeatherWithInsight { weather: WeatherData; insight: WeatherInsight }
@@ -43,6 +60,8 @@ export function Weather() {
   const dusk = weather.dusk || estimateDusk(weather.sunset);
   const aq = weather.airQuality;
 
+  const curve = heights(hours.slice(0, 24).map((hour) => hour.temperature));
+  const line = smoothLine(curve);
   const metric = weather.units === 'metric';
   const wind = metric ? weather.windSpeed / 1.609 : weather.windSpeed;
   return (
@@ -52,14 +71,14 @@ export function Weather() {
       <section aria-labelledby="weather-today" className="overflow-hidden rounded-card border border-border-subtle bg-panel">
         <div className="grid items-stretch md:grid-cols-2">
           <div className="weather-now flex min-w-0 items-center gap-4 px-4 py-3 sm:px-5">
-            <span className="weather-current-icon grid size-14 shrink-0 place-items-center rounded-card bg-panel-raised text-warning sm:size-16">
+            <span className="weather-current-icon grid size-14 shrink-0 place-items-center rounded-card text-warning sm:size-16">
               <HorizonWeatherIcon condition={weather.condition} />
             </span>
             <div>
               <h2 id="weather-today" className="text-sm font-semibold text-ink-muted">Today</h2>
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                <strong className="text-4xl font-bold leading-none tabular-nums text-ink">{Math.round(weather.temperature)}°</strong>
-                <span className="text-sm text-ink-muted">{weather.condition}</span>
+                <strong className="weather-degrees tabular-nums text-ink">{Math.round(weather.temperature)}°</strong>
+                <span className="text-xl font-light text-ink">{weather.condition}</span>
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-3 text-sm tabular-nums">
                 <span className="weather-forecast-high">H {Math.round(weather.high)}°</span>
@@ -82,14 +101,17 @@ export function Weather() {
           <div className="border-t border-border-subtle px-3 pt-2 sm:px-5">
             <h3 className="px-1 text-sm font-semibold text-ink">Hourly forecast</h3>
             <div className="weather-hourly py-2" tabIndex={0} role="region" aria-label="Hourly forecast">
-              {hours.slice(0, 24).map(hour => (
-                <div key={hour.time} className="weather-hour flex min-w-0 flex-col items-center gap-1 border-r border-border-subtle/60 px-1 last:border-r-0">
+              <svg aria-hidden="true" className="weather-curve" viewBox={`0 0 ${curve.length} 100`} preserveAspectRatio="none">
+                <path d={`${line}V100H0.5Z`} data-fill="true" /><path d={line} vectorEffect="non-scaling-stroke" />
+              </svg>
+              {hours.slice(0, 24).map((hour, index) => (
+                <div key={hour.time} className="weather-hour relative flex min-w-0 flex-col items-center gap-1 px-1">
+                  <span className="weather-hour-degrees text-lg font-light tabular-nums text-ink" style={{ '--height': curve[index] } as CSSProperties}>{Math.round(hour.temperature)}°</span>
                   <time dateTime={hour.time} className="whitespace-nowrap text-xs text-ink-muted">{formatDate(hour.time, timezone, { hour: 'numeric' })}</time>
                   <span title={hour.condition} className="weather-forecast-icon">
                     <HorizonWeatherIcon condition={hour.condition} />
                     <span className="sr-only">{hour.condition}</span>
                   </span>
-                  <span className="text-sm font-semibold tabular-nums text-ink">{Math.round(hour.temperature)}°</span>
                   <span className="weather-forecast-precip min-h-4 text-xs tabular-nums">{hour.precipProb > 0 ? `${hour.precipProb}%` : ''}</span>
                 </div>
               ))}
@@ -105,17 +127,17 @@ export function Weather() {
             <ConditionTile label="Humidity" value={`${weather.humidity}%`} sub={weather.humidity > 70 ? 'Muggy' : weather.humidity < 30 ? 'Dry' : 'Comfortable'} />
             <ConditionTile label="Wind" value={`${Math.round(weather.windSpeed)}`} unit={metric ? 'km/h' : 'mph'} sub={wind > 20 ? 'Gusty' : wind > 10 ? 'Moderate' : 'Light'} />
             <ConditionTile
-              label="UV Index"
+              label="UV index"
               value={`${Math.round(weather.uvIndex)}`}
               sub={weather.uvIndex >= 8 ? 'Very High' : weather.uvIndex >= 6 ? 'High' : weather.uvIndex >= 3 ? 'Moderate' : 'Low'}
               accent={weather.uvIndex >= 8 ? 'text-negative' : weather.uvIndex >= 6 ? 'text-accent-peach' : weather.uvIndex >= 3 ? 'text-warning' : undefined}
             />
             <ConditionTile label="Precipitation" value={`${weather.precipProb}%`} sub={weather.precipProb >= 60 ? 'Likely' : weather.precipProb >= 30 ? 'Possible' : 'Unlikely'} accent={weather.precipProb >= 60 ? 'text-info' : undefined} />
-            <ConditionTile label="Dew Point" value={`${Math.round(weather.dewPoint)}°`} sub="Moisture level" />
+            <ConditionTile label="Dew point" value={`${Math.round(weather.dewPoint)}°`} sub="Moisture level" />
             <ConditionTile label="Pressure" value={`${Math.round(weather.pressure)}`} unit="hPa" sub="Barometric" />
             {aq ? (
               <>
-                <ConditionTile label="Air Quality" value={`${aq.aqi}`} sub={aq.level} accent={aqiColor(aq.aqi)} />
+                <ConditionTile label="Air quality" value={`${aq.aqi}`} sub={aq.level} accent={aqiColor(aq.aqi)} />
                 <ConditionTile label="PM2.5" value={aq.pm25.toFixed(1)} sub="Fine particles" accent={aq.pm25 > 35 ? 'text-negative' : aq.pm25 > 12 ? 'text-warning' : undefined} />
                 {aq.dust > 0 ? (
                   <ConditionTile label="Dust" value={aq.dust.toFixed(1)} sub="µg/m³" accent={aq.dust > 100 ? 'text-negative' : aq.dust > 50 ? 'text-warning' : undefined} />
@@ -167,10 +189,10 @@ export function Weather() {
 
 function ConditionTile({ label, value, unit, sub, accent }: { label: string; value: string; unit?: string; sub: string; accent?: string }) {
   return (
-    <div className="weather-reading flex min-w-0 flex-col gap-1 rounded-control border border-border-subtle bg-panel-raised/50 px-3 py-2">
-      <p className="text-ink-muted text-2xs font-semibold uppercase tracking-widest">{label}</p>
+    <div className="weather-reading flex min-w-0 flex-col gap-1 rounded-control bg-ink/5 px-3 py-2">
+      <p className="text-ink-muted text-xs font-medium">{label}</p>
       <div>
-        <p className={`text-lg font-semibold leading-tight ${accent || 'text-ink'}`}>
+        <p className={`text-2xl font-light leading-tight ${accent || 'text-ink'}`}>
           {value}
           {unit && <span className="text-sm font-medium text-ink-muted ml-1">{unit}</span>}
         </p>
@@ -185,8 +207,8 @@ function InsightTile({ insight }: { insight: WeatherInsight | null }) {
     return null;
   }
   return (
-    <div className="rounded-2xl bg-panel-raised border border-panel-hover px-4 py-3 flex flex-col justify-between col-span-2">
-      <p className="text-ink-muted text-2xs font-semibold uppercase tracking-widest">Insight</p>
+    <div className="rounded-control bg-ink/5 px-4 py-3 flex flex-col justify-between col-span-2">
+      <p className="text-ink-muted text-xs font-medium">Insight</p>
       <p className="text-ink text-sm leading-relaxed line-clamp-3">{insight.summary}</p>
     </div>
   );

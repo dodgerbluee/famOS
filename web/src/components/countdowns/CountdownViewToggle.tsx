@@ -7,7 +7,7 @@ const views = [
 
 export function CountdownViewToggle({ view, onChange }: { view: CountdownView; onChange: (view: CountdownView) => void }) {
   return (
-    <div role="group" aria-label="Countdown layout" className="flex gap-0.5 rounded-control border border-border-subtle bg-panel p-0.5">
+    <div role="group" aria-label="Countdown layout" className="flex gap-0.5 rounded-full border border-border-subtle bg-panel p-0.5">
       {views.map(({ value, label, icon }) => (
         <button
           key={value}
@@ -16,7 +16,7 @@ export function CountdownViewToggle({ view, onChange }: { view: CountdownView; o
           title={label}
           aria-pressed={view === value}
           onClick={() => onChange(value)}
-          className="grid size-11 place-items-center rounded-lg text-ink-muted hover:bg-panel-hover aria-pressed:bg-brand/20 aria-pressed:text-brand-soft"
+          className="grid size-11 place-items-center rounded-full text-ink-muted hover:bg-panel-hover aria-pressed:bg-brand/20 aria-pressed:text-brand-soft"
         >
           <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{icon}</svg>
         </button>

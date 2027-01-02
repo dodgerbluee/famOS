@@ -258,7 +258,7 @@ function AlertCard({
           {solo && (
             <button
               onClick={(e) => { e.stopPropagation(); onOpenCameras(); }}
-              className="rounded-lg bg-brand-strong px-2.5 py-1.5 text-xs font-medium text-white"
+              className="rounded-lg bg-brand-strong px-2.5 py-1.5 text-xs font-medium text-on-brand"
             >
               Cameras
             </button>
