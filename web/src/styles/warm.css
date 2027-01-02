@@ -83,7 +83,6 @@ html[data-theme='light'] .house-backdrop[data-soft='true'], .app-canvas:has(.chr
 .cameras-body { display: grid; min-height: 0; flex: 1; grid-template-columns: minmax(0, 1fr); gap: var(--card-gap); }
 .camera-wall { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: var(--card-gap); }
 .camera-picture { aspect-ratio: 16 / 9; }
-.camera-wall > [data-large] { grid-column: 1 / -1; order: -1; }
 .camera-events button { display: flex; width: 100%; min-height: 4rem; align-items: center; gap: 0.75rem; padding: 0.4rem 0.3rem; border-top: 1px solid var(--color-border-subtle); text-align: left; }
 .camera-events li:first-child button { border-top: 0; }
 .camera-events button:hover { background: rgb(var(--wash) / 0.06); }
@@ -100,19 +99,24 @@ html[data-theme='light'] .house-backdrop[data-soft='true'], .app-canvas:has(.chr
   .camera-events-panel { overflow-y: auto; scrollbar-width: thin; }
   .camera-wall { min-height: 0; grid-template: repeat(var(--rows), minmax(0, 1fr)) / repeat(var(--columns), minmax(0, 1fr)); align-content: stretch; }
   .camera-tile, .camera-tile .camera-picture { height: 100%; aspect-ratio: auto; }
-  .camera-wall > [data-large] { grid-area: 1 / 1 / 3 / 3; border-color: rgb(var(--brand-rgb) / 0.6); }
 }
+
+.event-viewer { position: relative; aspect-ratio: 16 / 9; max-height: 68dvh; margin-inline: auto; overflow: clip; border-radius: 1rem; background: #000; }
+.event-viewer :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+
+.countdown-detail { --countdown-avatar-size: 4.5rem; display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+.countdown-detail b { display: block; font-size: 1.5rem; font-weight: 400; }
 
 /* Weather: the coming day as one line across the page */
 .weather-page { --cold: #9db4e8; --warm: #ffae63; display: flex; min-height: 100%; flex-direction: column; gap: 1rem; padding: 0.5rem var(--page-gutter) 0.75rem; }
 html[data-theme='light'] .weather-page { --cold: #4a68b0; --warm: #c2600f; }
 .weather-page > header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 0.5rem 2rem; }
 .weather-degrees { font-size: clamp(5rem, 8.5vw, 10rem); font-weight: 200; letter-spacing: -0.06em; line-height: 0.95; }
-.weather-summary { max-width: 32rem; font-size: clamp(1.2rem, 1.7vw, 2rem); font-weight: 300; line-height: 1.3; }
+.weather-summary { max-width: 26rem; font-size: clamp(1rem, 1.05vw, 1.3rem); line-height: 1.4; }
 .weather-hourly { position: relative; flex: none; margin-inline: calc(-1 * var(--page-gutter)); padding-top: 0.75rem; overflow-x: auto; scrollbar-width: thin; }
 .weather-hourly svg:not(.horizon-icon) { position: absolute; top: 0.75rem; left: 0; width: 100%; min-width: calc(24 * 3.5rem); height: var(--chart); overflow: visible; }
-.weather-hourly ol { --chart: clamp(8rem, 24dvh, 17rem); display: grid; min-width: calc(24 * 3.5rem); grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
-.weather-hourly { --chart: clamp(8rem, 24dvh, 17rem); }
+.weather-hourly ol { --chart: clamp(8rem, 20dvh, 17rem); display: grid; min-width: calc(24 * 3.5rem); grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
+.weather-hourly { --chart: clamp(8rem, 20dvh, 17rem); }
 /* The line and the numbers over it share one scale: the warmest hour is at 24% of the chart, the coldest at 62%. */
 .weather-hourly li { position: relative; display: grid; justify-items: center; gap: 0.15rem; padding-top: var(--chart); text-align: center; }
 .weather-hourly b { position: absolute; top: calc(var(--chart) * (0.62 - var(--height) * 0.38) - 2.4rem); font-size: clamp(1.1rem, 1.35vw, 1.6rem); font-weight: 300; }
@@ -192,11 +196,12 @@ html[data-theme='light'] .weather-page { --cold: #4a68b0; --warm: #c2600f; }
 .cash-store a:hover { background: var(--color-panel-hover); }
 .cash-store span:last-child { font-size: 1.25rem; font-weight: 300; }
 
-/* The house on Home is the way into it. Where Home fits one screen, all of the picture beside the day can be tapped. */
-.house-link { display: inline-grid; align-self: flex-start; margin-top: 0.6rem; border-radius: 1.5rem; }
-.house-link > span { display: inline-flex; min-height: 2.75rem; align-items: center; gap: 0.5rem; padding: 0.4rem 1.1rem 0.4rem 0.9rem; border: 1px solid rgb(var(--hair) / 0.35); border-radius: 999px; background: var(--dock); color: var(--color-ink); font-weight: 600; text-shadow: none; }
-.house-link:hover > span { border-color: var(--color-brand); color: var(--color-brand-soft); }
+/* The house on Home is the way into it: anywhere the picture shows can be tapped. */
+.house-link-words { display: inline-flex; min-height: 2.75rem; align-items: center; margin-top: 0.6rem; color: var(--color-brand-soft); font-weight: 600; text-decoration: underline; text-underline-offset: 0.25em; }
+.fixed-horizon-home:has(.house-link) { cursor: pointer; }
+.fixed-horizon-home > section > .home-panel { cursor: auto; }
+.house-link { display: block; min-height: 2.75rem; border-radius: 1.5rem; }
 @media (min-width: 64rem) and (orientation: landscape) {
   .fixed-horizon-day-band { position: relative; }
-  .house-link:not(.house-link--plain) { position: absolute; z-index: 1; top: 0; bottom: 0; left: calc(100% + 1.5rem); width: calc(100vw - 100% - 1.5rem - 2 * var(--page-gutter)); margin: 0; place-items: end; }
+  .house-link { position: absolute; top: 0; bottom: 0; left: calc(100% + 1.5rem); width: calc(100vw - 100% - 1.5rem - 2 * var(--page-gutter)); }
 }

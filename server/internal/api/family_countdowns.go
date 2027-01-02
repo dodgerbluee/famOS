@@ -1,10 +1,12 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +29,15 @@ type Countdown struct {
 	Automatic       bool              `json:"automatic"`
 	Avatars         []CountdownAvatar `json:"avatars,omitempty"`
 	BannerURL       string            `json:"bannerUrl,omitempty"`
+	// Calendars are the ones that have this day, for those who may see calendars.
+	Calendars []CountdownCalendar `json:"calendars,omitempty"`
+	// people are who the title names, as far as Settings knows them.
+	people []int
+}
+
+type CountdownCalendar struct {
+	Name  string `json:"name"`
+	Color string `json:"color"`
 }
 
 type countdownRequest struct {
@@ -141,6 +152,7 @@ func (h *FamilyBoardHandler) ListCountdowns(w http.ResponseWriter, r *http.Reque
 		return result[i].EventDate < result[j].EventDate
 	})
 	h.attachCountdownAvatars(user.FamilyID, result)
+	result = mergeCountdowns(result)
 	writeJSON(w, http.StatusOK, countdownResponse{Countdowns: result, EnabledHoliday: enabled, HolidayOptions: holidayOptions(), HolidayPhotos: photos})
 }
 
@@ -162,9 +174,15 @@ func (h *FamilyBoardHandler) appendCalendarCountdowns(result []Countdown, now ti
 	}
 
 	linked := make(map[string]bool)
-	for _, item := range result {
-		if item.CalendarEventID != "" {
-			linked[item.CalendarEventID] = true
+	for i, item := range result {
+		if item.CalendarEventID == "" {
+			continue
+		}
+		linked[item.CalendarEventID] = true
+		var calendar CountdownCalendar
+		if h.db.QueryRow(`SELECT COALESCE(NULLIF(e.calendar_name, ''), NULLIF(cs.calendar_name, ''), cs.name), COALESCE(NULLIF(e.calendar_color, ''), cs.color)
+			FROM calendar_events e JOIN calendar_sources cs ON cs.id = e.source_id WHERE e.id = ?`, item.CalendarEventID).Scan(&calendar.Name, &calendar.Color) == nil {
+			result[i].Calendars = []CountdownCalendar{calendar}
 		}
 	}
 	for _, event := range events {
@@ -189,9 +207,84 @@ func (h *FamilyBoardHandler) appendCalendarCountdowns(result []Countdown, now ti
 			ID: "calendar:" + event.ID, CalendarEventID: event.ID,
 			Title: title, Category: category, Icon: icon,
 			EventDate: start.Format("2006-01-02"), DaysAway: daysBetween(today, start), Automatic: true,
+			Calendars: []CountdownCalendar{{Name: cmp.Or(event.SourceCalendarName, event.SourceName), Color: cmp.Or(event.SourceCalendarColor, event.SourceColor)}},
 		})
 	}
 	return result
+}
+
+// mergeCountdowns shows one person's day once. The same birthday is often in
+// Settings and in several calendars, each with its own words.
+func mergeCountdowns(items []Countdown) []Countdown {
+	// What someone wrote themselves comes first, then the family's own birthdays.
+	rank := func(item Countdown) int {
+		switch {
+		case !item.Automatic:
+			return 0
+		case item.CalendarEventID == "":
+			return 1
+		case strings.ContainsAny(item.Title, "0123456789"): // knows the age
+			return 2
+		}
+		return 3
+	}
+	merged := []Countdown{}
+	for _, item := range items {
+		same := slices.IndexFunc(merged, func(other Countdown) bool { return sameMilestone(item, other) })
+		if same < 0 {
+			merged = append(merged, item)
+			continue
+		}
+		kept, other := merged[same], item
+		if rank(other) < rank(kept) {
+			kept, other = other, kept
+		}
+		for _, calendar := range other.Calendars {
+			if !slices.Contains(kept.Calendars, calendar) {
+				kept.Calendars = append(slices.Clip(kept.Calendars), calendar)
+			}
+		}
+		if len(kept.Avatars) == 0 {
+			kept.Avatars = other.Avatars
+		}
+		merged[same] = kept
+	}
+	return merged
+}
+
+func sameMilestone(a, b Countdown) bool {
+	if a.EventDate != b.EventDate || a.Category != b.Category || a.Category != "birthday" && a.Category != "anniversary" {
+		return false
+	}
+	// Two that someone wrote themselves are two on purpose.
+	if !a.Automatic && !b.Automatic {
+		return false
+	}
+	if len(a.people) > 0 && len(b.people) > 0 {
+		return slices.Equal(a.people, b.people)
+	}
+	x, y := milestoneNames(a.Title), milestoneNames(b.Title)
+	if len(x) > len(y) {
+		x, y = y, x
+	}
+	// "Mia" and "Mia Smith" are one person. "Emma Smith" and "Emma Jones" are not.
+	return len(x) > 0 && !slices.ContainsFunc(x, func(word string) bool { return !slices.Contains(y, word) })
+}
+
+// milestoneNames leaves only the words that say whose day it is.
+func milestoneNames(title string) []string {
+	names := []string{}
+	for _, word := range nameWords(title) {
+		switch word {
+		case "s", "birthday", "anniversary", "happy", "turns", "is", "the", "of", "and", "bday":
+			continue
+		}
+		if word[0] >= '0' && word[0] <= '9' {
+			continue
+		}
+		names = append(names, word)
+	}
+	return names
 }
 
 func calendarMilestoneTitle(title string, eventYear int) (string, string, string) {

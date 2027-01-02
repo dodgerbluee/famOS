@@ -302,36 +302,44 @@ test('Home fits without scrolling on a holiday, with the temperature beside the 
   }
 });
 
-test('nine cameras fit a wall screen, and pressing a small one makes it the large one', async ({ browser }) => {
+test('nine cameras fit a wall screen, and an event shows what was recorded', async ({ browser }) => {
   const page = await pageFor(browser, 'alex');
   const names = ['front_door', 'driveway', 'garage', 'foyer', 'yard', 'office', 'gate', 'porch', 'street'];
   await page.route('**/stub/camera.svg*', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>' }));
   await page.route('**/api/cameras/status', (route) => route.fulfill({ json: { available: true, configured: true } }));
   await page.route('**/api/cameras', (route) => route.fulfill({ json: names.map((name) => ({ name, snapshotUrl: '/stub/camera.svg', streamUrl: '/stub/none' })) }));
-  await page.route('**/api/cameras/events*', (route) => route.fulfill({ json: [] }));
+  const event = { id: '1.a', camera: 'street', label: 'person', top_score: 0.8, start_time: 1_790_000_000, end_time: 1_790_000_012, has_snapshot: true, has_clip: true, thumbnailUrl: '/stub/camera.svg' };
+  await page.route('**/api/cameras/events*', (route) => route.fulfill({ json: [event] }));
+  await page.route('**/api/cameras/events/1.a/snapshot', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>' }));
+  let clips = 0;
+  await page.route('**/api/cameras/events/1.a/clip', (route) => { clips++; return route.fulfill({ status: 502, json: {} }); });
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('/cameras');
   const wall = page.locator('.camera-wall > *');
   await expect(wall).toHaveCount(9);
   const dock = (await page.locator('.horizon-dock-links').boundingBox())!;
   for (const box of await Promise.all((await wall.all()).map((tile) => tile.boundingBox()))) expect(box!.y + box!.height).toBeLessThanOrEqual(dock.y);
-  await page.getByRole('button', { name: 'Enlarge street' }).click();
-  await expect(page.locator('.camera-wall > [data-large]')).toContainText('street');
-  await page.getByRole('button', { name: 'All equal' }).click();
-  await expect(page.locator('.camera-wall > [data-large]')).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByRole('button', { name: 'All equal' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: /person/i }).click();
+  const viewer = page.getByRole('dialog', { name: 'Person at street' });
+  await expect(viewer.getByRole('img', { name: 'person seen by the camera' })).toBeVisible();
+  await expect.poll(() => clips).toBeGreaterThan(0);
+  await expect(viewer.getByText('There is no recording of this event, only the picture.')).toBeVisible();
+  await viewer.getByRole('button', { name: 'Watch live' }).click();
+  await expect(viewer).toBeHidden();
+  await expect(page.locator('[data-camera-fullscreen]')).toBeVisible();
 });
 
-test('countdowns can be put in order of their names', async ({ browser }) => {
+test('a countdown is on the page once, sorts by name, and says which calendar it is from', async ({ browser }) => {
   const page = await pageFor(browser, 'alex');
   const item = (id: string, title: string, eventDate: string) => ({ id, title, eventDate, category: 'custom', icon: '', daysAway: 9, automatic: false });
-  await page.route('**/api/countdowns*', (route) => route.fulfill({ json: { countdowns: [item('1', 'Zoo', '2099-01-01'), item('2', 'Beach', '2099-02-01')], enabledHolidays: [], holidayOptions: [] } }));
+  await page.route('**/api/countdowns*', (route) => route.fulfill({ json: { countdowns: [item('1', 'Zoo', '2099-01-01'), { ...item('2', 'Beach', '2099-02-01'), automatic: true, calendars: [{ name: 'School', color: '#7cc0ff' }] }], enabledHolidays: [], holidayOptions: [] } }));
   await page.goto('/countdowns');
-  const list = page.getByRole('region', { name: 'Upcoming countdowns' }).getByRole('listitem');
-  await expect(list).toContainText(['Zoo', 'Beach']);
+  await expect(page.getByRole('listitem').filter({ hasText: 'Zoo' })).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'After that' }).getByRole('listitem')).toContainText(['Beach']);
   await page.getByRole('button', { name: 'Name', exact: true }).click();
-  await expect(list).toContainText(['Beach', 'Zoo']);
+  await expect(page.getByRole('region', { name: 'Upcoming countdowns' }).getByRole('listitem')).toContainText(['Beach', 'Zoo']);
+  await page.getByRole('button', { name: /Beach/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Beach' })).toContainText('From this calendarSchool');
 });
 
 for (const colorScheme of ['light', 'dark'] as const) test(`every section of Settings and Admin is accessible in the ${colorScheme} theme`, async ({ browser, request }) => {
@@ -526,7 +534,7 @@ test('the house on Home opens the house, and its rooms fill the screen', async (
     await page.goto('/');
     // It is opened from the house, so it has no place of its own in the menu.
     await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'House' })).toHaveCount(0);
-    await page.getByRole('link', { name: 'Go inside' }).click();
+    await page.getByRole('link', { name: 'Open the house' }).click();
     await expect(page).toHaveURL(/\/smart$/);
     await expect(page.getByRole('heading', { name: 'Our house' })).toBeVisible();
     const rooms = page.getByRole('navigation', { name: 'Around the house' });
@@ -1062,7 +1070,6 @@ test('a note can be shared with the family', async ({ browser, request }) => {
   const page = await pageFor(browser, 'alex');
   await page.goto('/notes');
   await page.getByLabel('Note title').fill('Shopping');
-  await page.getByRole('button', { name: 'type', exact: true }).click();
   await page.getByLabel('Note content').fill('Apples');
   await page.getByRole('button', { name: 'Share with family' }).click();
   await page.getByRole('button', { name: 'Save note' }).click();

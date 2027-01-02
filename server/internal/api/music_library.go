@@ -13,14 +13,15 @@ import (
 
 // musicListQuery is the bounded library search a browser may ask for.
 type musicListQuery struct {
-	section      string
-	search       string
-	limit        int
-	offset       int
-	favorites    bool
-	manageAlbums bool
-	hiddenAlbums bool
-	shuffleSeed  string
+	section         string
+	search          string
+	limit           int
+	offset          int
+	favorites       bool
+	manageAlbums    bool
+	hiddenAlbums    bool
+	managePlaylists bool
+	shuffleSeed     string
 	// sort is the upstream order_by field, already resolved from the name the
 	// browser sent, and empty when the browser expressed no preference.
 	sort string
@@ -68,6 +69,14 @@ func (h *MusicHandler) GetLibrary(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		prefix := "music/" + collection.name
+		if collection.name == "playlists" {
+			group.Go(func() error {
+				var err error
+				playlists, totals.Playlists, err = h.playlistListing(gctx, session, query)
+				return err
+			})
+			continue
+		}
 		if collection.name == "albums" {
 			group.Go(func() error {
 				var err error
@@ -166,6 +175,13 @@ func (h *MusicHandler) libraryQuery(w http.ResponseWriter, r *http.Request) (mus
 		}
 		query.manageAlbums = true
 		query.hiddenAlbums = values.Get("hiddenAlbums") == "true"
+	}
+	if values.Get("managePlaylists") == "true" {
+		if query.section != "playlists" || !auth.HasPermission(auth.UserFromContext(r.Context()), "settings.edit") {
+			writeError(w, http.StatusForbidden, "choosing playlists is not available for this session")
+			return query, false
+		}
+		query.managePlaylists = true
 	}
 	if raw := strings.ToLower(strings.TrimSpace(values.Get("sort"))); raw != "" {
 		field, known := musicSortFields[raw]

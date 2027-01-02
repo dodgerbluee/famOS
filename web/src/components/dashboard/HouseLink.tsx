@@ -1,18 +1,37 @@
-import { Link } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useServiceConnected } from '../../hooks/useServiceConnected';
 import { useSmartAccess } from '../smart/useSmartAccess';
 
-/** The house on Home. Tapping it goes in: the panels leave and the same picture stays. */
-export function HouseLink({ className = '' }: { className?: string }) {
+/**
+ * The house on Home. Tapping it goes in: the panels leave and the same picture stays.
+ * The picture is behind all of Home, so anywhere that it shows works, and the
+ * link itself is for a keyboard or a screen reader.
+ */
+export function HouseLink({ label }: {
+  /** Words to show. Without them the picture of the house itself is the link. */
+  label?: string;
+}) {
   const { allowed } = useSmartAccess(true);
   const connected = useServiceConnected();
-  if (!allowed || !connected('smart')) return null;
-  return (
-    <Link to="/smart" className={`house-link ${className}`}>
-      <span>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11 12 3l9 8v10H3zM10 21v-6h4v6" /></svg>
-        Go inside
-      </span>
-    </Link>
-  );
+  const shown = allowed && connected('smart');
+  const navigate = useNavigate();
+  const link = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    const home = shown && !label ? link.current?.closest<HTMLElement>('.fixed-horizon-home') : null;
+    if (!home) return;
+    const tap = ({ target }: MouseEvent) => {
+      if (!(target as Element).closest('a, button, input, select, [role], .home-panel, dialog')) navigate('/smart');
+    };
+    home.addEventListener('click', tap);
+    return () => home.removeEventListener('click', tap);
+  }, [shown, label, navigate]);
+  useEffect(() => {
+    if (!shown) return;
+    // The page is ready by the time someone taps.
+    const timer = window.setTimeout(() => void import('../../pages/Smart').catch(() => {}), 2_000);
+    return () => window.clearTimeout(timer);
+  }, [shown]);
+  if (!shown) return null;
+  return <Link ref={link} to="/smart" className={label ? 'house-link-words' : 'house-link'} aria-label={label ? undefined : 'Open the house'}>{label}</Link>;
 }

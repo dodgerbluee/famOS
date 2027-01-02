@@ -55,8 +55,9 @@ export interface Settings {
   bindings: Record<string, string>;
 }
 
-export function validProfile(p: Profile) {
-  const image = (s: string) => /^data:image\/(jpeg|png|webp);base64,/.test(s);
+/** A file brings its photos along. What the server keeps has their addresses. */
+export function validProfile(p: Profile, from: 'file' | 'server' = 'file') {
+  const image = (s: string) => /^data:image\/(jpeg|png|webp);base64,/.test(s) || (from === 'server' && /^\/api\/smart\/photo\/[0-9a-f]+$/.test(s));
   const validPin = (pin: Pin) => !!p.rooms[pin.id] && Number.isFinite(pin.x) && Number.isFinite(pin.y);
   return (
     p?.version === 1 &&

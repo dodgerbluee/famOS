@@ -170,6 +170,8 @@ export interface MusicLibraryQuery {
   favorites?: boolean;
   manageAlbums?: boolean;
   hiddenAlbums?: boolean;
+  /** Also the hidden playlists, for the person who chooses them. */
+  managePlaylists?: boolean;
   shuffleSeed?: string;
   limit?: number;
   offset?: number;
@@ -193,6 +195,7 @@ export function musicLibraryPath(query: MusicLibraryQuery = {}): string {
   if (query.favorites !== undefined) params.set('favorites', String(query.favorites));
   if (query.manageAlbums) params.set('manageAlbums', 'true');
   if (query.hiddenAlbums) params.set('hiddenAlbums', 'true');
+  if (query.managePlaylists) params.set('managePlaylists', 'true');
   if (query.shuffleSeed) params.set('shuffleSeed', query.shuffleSeed);
   if (query.limit !== undefined) params.set('limit', String(query.limit));
   if (query.offset !== undefined) params.set('offset', String(query.offset));
@@ -206,9 +209,19 @@ export function musicAlbumOverridePath(uri: string): string | null {
   return match ? `/api/music/albums/${encodeURIComponent(match[1])}` : null;
 }
 
+export function musicPlaylistPath(uri: string): string | null {
+  const match = /^library:\/\/playlist\/([A-Za-z0-9][A-Za-z0-9._~-]{0,127})$/.exec(uri);
+  return match ? `/api/music/playlists/${encodeURIComponent(match[1])}` : null;
+}
+
 export function musicAlbumListingKey(key: string): boolean {
   return key.startsWith(`${MUSIC_LIBRARY_PATH}?section=albums&`) || key === `${MUSIC_LIBRARY_PATH}?section=albums` ||
     key.startsWith(`${MUSIC_LIBRARY_PATH}?section=favorites&`) || key === `${MUSIC_LIBRARY_PATH}?section=favorites`;
+}
+
+/** The listings that a hidden playlist has to leave. */
+export function musicPlaylistListingKey(key: string): boolean {
+  return /^\/api\/music\/library\?section=(playlists|favorites)(&|$)/.test(key) && !key.includes('managePlaylists');
 }
 
 export function musicNowPlayingPath(playerId: string): string {

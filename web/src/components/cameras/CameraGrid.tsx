@@ -8,17 +8,11 @@ import { CameraOverlayControls } from './CameraOverlayControls';
 import { CameraTileStream, effectiveCandidates, hasSubstream, idleSnapshot, orderForQuality } from './cameraTileStream';
 import type { MediaSourceLike, SocketLike, StreamQuality } from './cameraTileStream';
 
-export type CameraLayout = 'focus' | 'even';
-
 interface CameraGridProps {
   onSelect?: (camera: Camera) => void;
   selectedCameraName?: string;
   liveCameraName?: string;
   streamGrid?: boolean;
-  /** One camera large with the rest around it, or all the same size. */
-  layout: CameraLayout;
-  large: string | null;
-  onEnlarge: (camera: string) => void;
   onClose?: () => void;
   screensaverLocked?: boolean;
   onToggleScreensaverLock?: () => void;
@@ -29,7 +23,7 @@ type Settings = Record<string, string>;
 const SNAPSHOT_REFRESH_MS = 10_000;
 const QUALITY_KEY = 'camera-quality';
 
-export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, streamGrid = false, layout, large, onEnlarge, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraGridProps) {
+export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, streamGrid = false, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraGridProps) {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [configured, setConfigured] = useState(true);
@@ -170,20 +164,18 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
     );
   }
 
-  const focus = layout === 'focus' && sortedCameras.length > 2;
-  const largeName = sortedCameras.some((camera) => camera.name === large) ? large : sortedCameras[0].name;
-  const [columns, rows] = wallShape(sortedCameras.length, focus);
+  // Columns and rows that hold every camera.
+  const columns = Math.ceil(Math.sqrt(sortedCameras.length));
+  const rows = Math.ceil(sortedCameras.length / columns);
 
   return (
-    <div className="camera-wall" data-layout={focus ? 'focus' : 'even'} style={{ '--columns': columns, '--rows': rows } as CSSProperties}>
+    <div className="camera-wall" style={{ '--columns': columns, '--rows': rows } as CSSProperties}>
       {sortedCameras.map((cam, index) => (
         <CameraTile
           key={cam.name}
           camera={cam}
           index={index}
-          large={focus && cam.name === largeName}
-          onSelect={focus && !isMobile && cam.name !== largeName ? () => onEnlarge(cam.name) : onSelect}
-          enlarges={focus && !isMobile && cam.name !== largeName}
+          onSelect={onSelect}
           onDragStart={handleDragStart}
           onDragEnter={handleDragEnter}
           onDragEnd={handleDragEnd}
@@ -193,7 +185,7 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
           shouldStream={streamGrid || liveCameraName === cam.name}
           snapshotVersion={snapshotVersion}
           // Small tiles never need the full stream; decoding several is what heats a Pi.
-          quality={selectedCameraName === cam.name || (focus && cam.name === largeName) ? quality : 'sd'}
+          quality={selectedCameraName === cam.name ? quality : 'sd'}
           onToggleQuality={toggleQuality}
           onClose={onClose}
           screensaverLocked={screensaverLocked}
@@ -204,23 +196,9 @@ export function CameraGrid({ onSelect, selectedCameraName, liveCameraName, strea
   );
 }
 
-/** Columns and rows that hold every camera. The large one takes two of each. */
-function wallShape(count: number, focus: boolean): [number, number] {
-  if (!focus) {
-    const columns = Math.ceil(Math.sqrt(count));
-    return [columns, Math.ceil(count / columns)];
-  }
-  if (count <= 3) return [3, 2];
-  const columns = count <= 6 ? 3 : count <= 13 ? 4 : 5;
-  return [columns, Math.max(3, Math.ceil((count + 3) / columns))];
-}
-
 interface CameraTileProps {
   camera: Camera;
   index: number;
-  large: boolean;
-  /** Pressing it makes it the large one instead of filling the screen. */
-  enlarges: boolean;
   onSelect?: (camera: Camera) => void;
   onDragStart: (index: number) => void;
   onDragEnter: (index: number) => void;
@@ -237,7 +215,7 @@ interface CameraTileProps {
   onToggleScreensaverLock?: () => void;
 }
 
-function CameraTile({ camera, index, large, enlarges, onSelect, onDragStart, onDragEnter, onDragEnd, fitMode, disableDrag, selected = false, shouldStream = false, snapshotVersion, quality, onToggleQuality, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraTileProps) {
+function CameraTile({ camera, index, onSelect, onDragStart, onDragEnter, onDragEnd, fitMode, disableDrag, selected = false, shouldStream = false, snapshotVersion, quality, onToggleQuality, onClose, screensaverLocked = false, onToggleScreensaverLock }: CameraTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const controller = useRef<CameraTileStream | null>(null);
   const [stream, setStream] = useState(idleSnapshot);
@@ -310,7 +288,6 @@ function CameraTile({ camera, index, large, enlarges, onSelect, onDragStart, onD
     <div
       draggable={!disableDrag && !selected}
       data-camera-fullscreen={selected || undefined}
-      data-large={large || undefined}
       onDragStart={disableDrag || selected ? undefined : () => onDragStart(index)}
       onDragEnter={disableDrag || selected ? undefined : () => onDragEnter(index)}
       onDragEnd={disableDrag || selected ? undefined : onDragEnd}
@@ -320,7 +297,7 @@ function CameraTile({ camera, index, large, enlarges, onSelect, onDragStart, onD
       onClick={selected ? undefined : () => onSelect?.(camera)}
       role={selected ? undefined : 'button'}
       tabIndex={selected ? undefined : 0}
-      aria-label={selected ? undefined : `${enlarges ? 'Enlarge' : 'Open'} ${camera.name.replace(/_/g, ' ')}`}
+      aria-label={selected ? undefined : `Open ${camera.name.replace(/_/g, ' ')}`}
       onKeyDown={selected ? undefined : (event) => {
         if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
         event.preventDefault();
@@ -330,7 +307,7 @@ function CameraTile({ camera, index, large, enlarges, onSelect, onDragStart, onD
       <div className={selected ? 'relative h-full w-full bg-black' : 'camera-picture relative w-full bg-black'}>
         {(!shouldStream || !liveReady) && (
           <img
-            src={`${camera.snapshotUrl}?h=${selected ? 1080 : large ? 720 : 360}&t=${snapshotVersion}`}
+            src={`${camera.snapshotUrl}?h=${selected ? 1080 : 360}&t=${snapshotVersion}`}
             alt={camera.name}
             className={`absolute inset-0 h-full w-full ${selected ? 'object-contain' : fit}`}
           />
@@ -389,7 +366,7 @@ function CameraTile({ camera, index, large, enlarges, onSelect, onDragStart, onD
 	  )}
 
       {!selected && <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/75 to-transparent p-2">
-        <p className={`font-semibold capitalize text-white ${large ? 'px-1.5 pb-1 text-xl' : 'px-1 text-sm'}`}>
+        <p className="px-1 text-sm font-semibold capitalize text-white">
           {camera.name.replace(/_/g, ' ')}
         </p>
       </div>}

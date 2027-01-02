@@ -356,6 +356,12 @@ CREATE TABLE IF NOT EXISTS music_album_overrides (
 	PRIMARY KEY(server_id, album_id)
 );
 
+CREATE TABLE IF NOT EXISTS music_hidden_playlists (
+	server_id TEXT NOT NULL REFERENCES music_servers(id) ON DELETE CASCADE,
+	playlist_id TEXT NOT NULL,
+	PRIMARY KEY(server_id, playlist_id)
+);
+
 CREATE TABLE IF NOT EXISTS ai_providers (
 	id TEXT PRIMARY KEY,
 	name TEXT NOT NULL,

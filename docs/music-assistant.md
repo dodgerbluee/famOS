@@ -76,6 +76,7 @@ accept a JPEG of up to 2 MiB before base64 encoding.
 | `POST /api/music/control` | `{action, player}` **or** `{volume, player}` | `player_queues/play` / `pause` / `stop` / `next` / `previous`, `players/cmd/volume_set` |
 | `POST /api/music/seek` | `{player, queueItemId, position}` with position in whole seconds | `player_queues/get_active_queue`, `player_queues/seek` |
 | `PUT /api/music/albums/{id}` | `{serverId, hidden?, cover?}`; send at least one changed field. For `cover`, send a base64 JPEG to replace it or `""` to restore the original | FamOS only |
+| `PUT /api/music/playlists/{id}` | `{serverId, hidden}`; requires `settings.edit`. `GET /api/music/library` leaves hidden playlists out unless `managePlaylists=true` | FamOS only |
 
 The active queue is read with `player_queues/get_active_queue` keyed by `player_id`,
 which is the argument that command takes: the queue id is what the command answers with,
@@ -132,6 +133,10 @@ edits apply to the household across FamOS devices; open Albums and Favorites ref
 within a minute while online. Repointing a connection to a different Music Assistant
 URL clears its overrides, since album IDs can refer to different albums. Edits do not modify Music Assistant,
 restrict playback through a playlist, or change artwork on the speaker itself.
+
+**Music → Playlists → Choose playlists** is available to the same people. Each playlist
+has a switch that saves at once; one that is off is hidden from Playlists and Favorites on
+every device. It stays in Music Assistant, and changing the server's URL clears the choices.
 
 The page requests only the current collection (`section=playlists`, `albums`,
 `artists`, or `favorites`) and fetches `section=players` separately. Changing the

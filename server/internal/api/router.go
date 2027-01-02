@@ -316,6 +316,8 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/{name}/stream", StreamProxy(svc.Frigate, sessionIsActive))
 		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/events", camerasHandler.ListEvents)
 		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/events/{eventId}/thumbnail", camerasHandler.GetEventThumbnail)
+		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/events/{eventId}/snapshot", camerasHandler.GetEventSnapshot)
+		r.With(auth.RequirePermission("cameras.view")).Get("/api/cameras/events/{eventId}/clip", camerasHandler.GetEventClip)
 
 		// Family management
 		r.With(auth.RequirePermission("family.manage")).Post("/api/family", familyHandler.Create)

@@ -172,6 +172,7 @@ func (h *MusicHandler) Routes(r chi.Router) {
 	r.Get("/artwork", h.GetArtwork)
 	r.Get("/album-cover/{id}", h.GetAlbumCover)
 	r.With(auth.RequirePermission("settings.edit")).Put("/albums/{id}", h.PutAlbumOverride)
+	r.With(auth.RequirePermission("settings.edit")).Put("/playlists/{id}", h.PutPlaylist)
 	r.With(auth.RequirePermission("music.control")).Post("/play", h.PostPlay)
 	r.With(auth.RequirePermission("music.control")).Post("/control", h.PostControl)
 	r.With(auth.RequirePermission("music.control")).Post("/seek", h.PostSeek)

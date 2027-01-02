@@ -2,9 +2,9 @@ import type { Countdown } from '../../api/client';
 import { countdownCategoryLabel, countdownDays, formatCountdownDate } from '../../lib/countdowns';
 import { CountdownEventImage } from './CountdownEventImage';
 
-export function CountdownListItem({ countdown, onEdit }: {
+export function CountdownListItem({ countdown, onOpen }: {
   countdown: Countdown;
-  onEdit?: () => void;
+  onOpen: () => void;
 }) {
   const days = countdownDays(countdown.daysAway);
   const content = (
@@ -21,6 +21,5 @@ export function CountdownListItem({ countdown, onEdit }: {
       </span>
     </>
   );
-  if (onEdit) return <button type="button" className="countdown-list-item" onClick={onEdit} title={`Edit ${countdown.title}`}>{content}</button>;
-  return <article className="countdown-list-item" title={countdown.title}>{content}</article>;
+  return <button type="button" className="countdown-list-item" onClick={onOpen} title={countdown.title}>{content}</button>;
 }

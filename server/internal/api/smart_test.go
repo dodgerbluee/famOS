@@ -325,6 +325,11 @@ func TestHousePhotoComesFromTheSmartHomeFile(t *testing.T) {
 	}
 	store(`{"photos":[{"room":1,"image":"data:image/png;base64,AAAA"},{"image":"data:image/jpeg;base64,/9j/2w=="}]}`)
 	url := address()
+	for _, path := range []string{"/api/smart/settings", "/api/smart/dashboard"} {
+		if w := get(admin, path); w.Code != 200 || strings.Contains(w.Body.String(), "/9j/") || !strings.Contains(w.Body.String(), url) {
+			t.Fatalf("%s should have the address of the photo and not the photo: %d %s", path, w.Code, w.Body)
+		}
+	}
 	for who, token := range map[string]string{"admin": admin, "wall": wall} {
 		w := get(token, url)
 		if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" || w.Body.String() != "\xff\xd8\xff\xdb" {

@@ -22,7 +22,7 @@ The garage card uses charger status to distinguish active charging from a plugge
 
 ### Explore the house
 
-Smart has no place of its own in the menu: tap the house on Home, or **Go inside**. Someone who may not see Home finds **House** in the menu instead.
+Smart has no place of its own in the menu: tap the house on Home, anywhere its picture shows. Someone who may not see Home finds **House** in the menu instead.
 
 It opens on the front of the house when there is a photo of it, filling the screen. The strip along the bottom goes to each room that has a photo, back outside, and to the floor plan, where both floors show together. A dot means the lights are on there. On the floor plan, select a room to see its devices, and select it again or use **View room** to open its photo. **Controls** shows or hides the devices of the room in view. On an upright screen, swipe the photo to look around. The arrow at the top left goes back one step, and from the front to Home.
 

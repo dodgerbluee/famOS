@@ -27,13 +27,14 @@ type Client struct {
 	httpClient  *http.Client
 	streams     *streamCache
 	streamTTL   time.Duration
+	clips       *clipCache
 }
 
 func NewClient(baseURL string) *Client {
 	jar, _ := cookiejar.New(nil)
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
-		streams: &streamCache{}, streamTTL: 30 * time.Second,
+		streams: &streamCache{}, streamTTL: 30 * time.Second, clips: &clipCache{},
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 			Jar:     jar,
@@ -51,13 +52,14 @@ func (c *Client) Configure(baseURL, username, password, proxySecret string) {
 	jar, _ := cookiejar.New(nil)
 	c.httpClient = &http.Client{Timeout: 15 * time.Second, Jar: jar, Transport: proxySecretTransport{c.baseURL, proxySecret}}
 	c.streams = &streamCache{}
+	c.clips = &clipCache{}
 }
 
 // pinned creates a handle to one upstream generation, including its cookie jar.
 func (c *Client) pinned() *Client {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return &Client{baseURL: c.baseURL, username: c.username, password: c.password, proxySecret: c.proxySecret, httpClient: c.httpClient, streams: c.streams, streamTTL: c.streamTTL}
+	return &Client{baseURL: c.baseURL, username: c.username, password: c.password, proxySecret: c.proxySecret, httpClient: c.httpClient, streams: c.streams, streamTTL: c.streamTTL, clips: c.clips}
 }
 
 func (c *Client) config() (string, string, string) {
