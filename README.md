@@ -63,7 +63,7 @@ Where the container may not change owners or users, as with `cap_drop: ALL`, Hor
 | **Settings > Family** | Family name, screensaver, clock, units, first day of the week, currency symbol, timezone |
 | **Settings > Cash**, **Friends and family**, **Kiosks**, **Calendars** | Each part of the app |
 | **Settings > People** | Family members, what they can do, invites |
-| **Settings > Integrations** | Weather, Frigate, MQTT, Vikunja, Gatus, Overseerr, Immich, Music Assistant, AI, and Home Assistant for an admin. Test, change or disconnect each one |
+| **Settings > Integrations** | Weather, Frigate, MQTT, Vikunja, Gatus, Overseerr, Immich, Music Assistant, AI, and Home Assistant for an admin. Test, change or disconnect each one. If your Gatus has a sign-in, add `metrics: true` to its config |
 | **Settings > Appearance** | Light, dark, or as the device does. A wall screen starts dark |
 | **Settings > Account**, **Your data** | Profile, password, single sign-on, other devices; download or delete what is yours |
 | **Admin** | Users, sign-in providers, server logs, background jobs |
