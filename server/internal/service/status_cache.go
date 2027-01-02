@@ -56,7 +56,7 @@ func (c *StatusCache[T]) Get(ctx context.Context, address string, fetch func(con
 	case <-pending:
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if c.address != address {
+		if c.address != address || c.at.IsZero() {
 			var none T
 			return none, ErrStillLoading
 		}
@@ -65,6 +65,14 @@ func (c *StatusCache[T]) Get(ctx context.Context, address string, fetch func(con
 		var none T
 		return none, ErrStillLoading
 	}
+}
+
+// Forget makes the next question ask again, after something was changed there.
+// An answer already on its way may predate the change, so it is dropped.
+func (c *StatusCache[T]) Forget() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at, c.pending = time.Time{}, nil
 }
 
 func (c *StatusCache[T]) ask(ctx context.Context, pending chan struct{}, fetch func(context.Context) (T, error)) {

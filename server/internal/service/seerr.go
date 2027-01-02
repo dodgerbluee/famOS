@@ -68,6 +68,7 @@ type seerrRequest struct {
 }
 
 type SeerrPendingItem struct {
+	ID          int    `json:"id"`
 	Title       string `json:"title"`
 	MediaType   string `json:"mediaType"`
 	RequestedBy string `json:"requestedBy"`
@@ -86,6 +87,42 @@ func (s *SeerrService) GetRequests(ctx context.Context) (*SeerrStatus, error) {
 		return nil, err
 	}
 	return s.cache.Get(ctx, cfg.URL+" "+cfg.APIKey, func(ctx context.Context) (*SeerrStatus, error) { return s.fetch(ctx, cfg) })
+}
+
+var (
+	// ErrSeerrGone means somebody removed the request.
+	ErrSeerrGone = errors.New("that request no longer exists")
+	// ErrSeerrAnswered means somebody already approved or declined it.
+	ErrSeerrAnswered = errors.New("that request was already answered")
+)
+
+// Approve lets a waiting request go ahead, so the media server fetches it.
+func (s *SeerrService) Approve(ctx context.Context, id int) error {
+	cfg, err := s.getConfig()
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/api/v1/request/%d/approve", strings.TrimRight(cfg.URL, "/"), id), nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Api-Key", cfg.APIKey)
+	// Even a failed or unanswered approval may have changed something.
+	defer s.cache.Forget()
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusNotFound:
+		return ErrSeerrGone
+	case http.StatusConflict:
+		return ErrSeerrAnswered
+	}
+	return fmt.Errorf("seerr returned %d", resp.StatusCode)
 }
 
 // Check asks a media server that need not be saved.
@@ -118,6 +155,7 @@ func (s *SeerrService) fetch(ctx context.Context, cfg *SeerrConfig) (*SeerrStatu
 			requestor = r.RequestedBy.Email
 		}
 		items = append(items, SeerrPendingItem{
+			ID:          r.ID,
 			Title:       title,
 			MediaType:   mediaType,
 			RequestedBy: requestor,

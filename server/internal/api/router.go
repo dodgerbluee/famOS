@@ -251,6 +251,7 @@ func NewRouter(database *db.DB, cfg *config.Config, svc *Services, hub *Hub, bat
 
 		r.Get("/api/gatus/status", gatusHandler.GetStatus)
 		r.Get("/api/seerr/requests", seerrHandler.GetRequests)
+		r.With(auth.RequirePermission("settings.edit")).Post("/api/seerr/requests/{id}/approve", seerrHandler.Approve)
 		r.With(auth.RequirePermission("tasks.view")).Get("/api/vikunja/tasks", vikunjaHandler.GetTasks)
 		r.With(auth.RequirePermission("tasks.view")).Get("/api/vikunja/projects", vikunjaHandler.GetProjects)
 
