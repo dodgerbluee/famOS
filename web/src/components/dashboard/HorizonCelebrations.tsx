@@ -54,10 +54,9 @@ export function HorizonCelebrations({ items }: { items: Countdown[] }) {
                 ? <CountdownEventImage countdown={item} variant="avatar" />
                 : <span className="horizon-celebration-symbol"><HorizonIcon name={icon} /></span>}
             <span className="horizon-celebration-copy">
-              <small>{label}</small>
               <strong>{item.title}</strong>
+              <small>{label}</small>
             </span>
-            <span className="horizon-celebration-art"><HorizonIcon name={icon} /></span>
             {item.category === 'birthday' && awake && <BirthdayConfetti />}
           </Link>
         );

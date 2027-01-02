@@ -26,7 +26,7 @@
 .dark-scene :is(.fixed-horizon-top, .fixed-horizon-day-band) { text-shadow: 0 1px 0.5rem rgb(5 8 15 / 0.9); }
 .house-backdrop[data-soft='true'] img { filter: blur(28px) brightness(0.4); mask-image: none; transform: scale(1.12); }
 html[data-theme='light'] .house-backdrop[data-soft='true'], .app-canvas:has(.christmas-home) .house-backdrop { display: none; }
-@media (max-width: 74.999rem) {
+@media not all and (min-width: 64rem) and (orientation: landscape) {
   .house-backdrop:not([data-soft='true']) img { height: 62%; }
   .house-backdrop:has(img):not([data-soft='true'])::after { background: linear-gradient(rgb(5 8 15 / 0.72), rgb(5 8 15 / 0.55) 30%, rgb(5 8 15 / 0.8) 55%); }
 }

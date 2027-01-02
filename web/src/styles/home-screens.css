@@ -15,11 +15,10 @@
   .weather-page .weather-reading p { line-height: 1.15; }
 }
 
-.horizon-celebration .countdown-event-image--avatar { --countdown-avatar-size: 2.75rem; }
+.horizon-celebration .countdown-event-image--avatar { --countdown-avatar-size: 2.1rem; }
 .countdown-event-image[data-holiday-photo='true'] img { object-fit: contain; }
 
 @media (min-width: 48rem) and (max-height: 820px) {
-  .fixed-horizon-home .horizon-celebration { padding-block: 0.38rem; }
   .app-canvas[data-home='true'] .horizon-dock-desktop .horizon-dock-link { height: 3.4rem; }
 }
 

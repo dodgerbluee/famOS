@@ -24,6 +24,7 @@ export function Shell() {
   const { user, hasPermission } = useAuth();
   const location = useLocation();
   const [editing, setEditing] = useState(false);
+  const [weatherSlot, setWeatherSlot] = useState<HTMLDivElement | null>(null);
   const isHome = location.pathname === '/';
   const keepAlive = isKeepAlivePath(location.pathname);
   const { photo, sky } = useHousePhoto();
@@ -40,12 +41,13 @@ export function Shell() {
 
             <div className="flex min-w-0 items-center gap-2">
             <ConnectionNotice />
+            {isHome && <div ref={setWeatherSlot} className="shrink-0" />}
             <div className="horizon-account min-w-0"><AccountMenu /></div>
             </div>
         </header>
       )}
       <main id="page" tabIndex={-1} className={`${isHome ? '' : 'horizon-page'} min-h-0 min-w-0 flex-1 overscroll-contain ${keepAlive ? 'overflow-hidden' : 'overflow-auto'}`}>
-          <ShellStateProvider value={{ editing, setEditing }}>
+          <ShellStateProvider value={{ editing, setEditing, weatherSlot }}>
             <KeepAlivePages />
             {!keepAlive && (
               <PageBoundary><Suspense fallback={<RouteFallback />}><Outlet context={{ editing, setEditing } satisfies ShellContext} /></Suspense></PageBoundary>
