@@ -80,7 +80,7 @@ export function ApproveKiosk() {
             <button
               type="submit"
               disabled={submitting || !name.trim()}
-              className="w-full bg-brand-strong text-white font-bold py-3 rounded-xl min-h-[48px] disabled:opacity-50"
+              className="w-full bg-brand-strong text-on-brand font-bold py-3 rounded-xl min-h-[48px] disabled:opacity-50"
             >
               {submitting ? 'Approving...' : 'Approve and sign in'}
             </button>

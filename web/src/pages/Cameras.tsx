@@ -1,17 +1,29 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { Camera } from '../api/client';
-import { CameraGrid } from '../components/cameras/CameraGrid';
+import { CameraGrid, type CameraLayout } from '../components/cameras/CameraGrid';
 import { EventTimeline } from '../components/cameras/EventTimeline';
+import { Segmented } from '../components/ui/Segmented';
+import { useIsMobile } from '../hooks/useIsMobile';
 import { useIdle, useScreensaverBlock } from '../contexts/IdleContext';
+
+const LAYOUT_KEY = 'horizon.cameras.layout';
 
 export function Cameras() {
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
   const [view, setView] = useState<'grid' | 'timeline'>('grid');
+  const narrow = useIsMobile();
+  const [layout, setLayout] = useState<CameraLayout>(() => (localStorage.getItem(LAYOUT_KEY) === 'even' ? 'even' : 'focus'));
+  const [large, setLarge] = useState<string | null>(null);
   const [screensaverLocked, setScreensaverLocked] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const isIdle = useIdle();
   useScreensaverBlock(Boolean(selectedCamera) && screensaverLocked);
+
+  const changeLayout = (next: CameraLayout) => {
+    setLayout(next);
+    localStorage.setItem(LAYOUT_KEY, next);
+  };
 
   const closeCamera = () => {
     setSelectedCamera(null);
@@ -29,11 +41,7 @@ export function Cameras() {
     setOpened(requested);
     if (requested) {
       setView('grid');
-      setSelectedCamera({
-        name: requested,
-        snapshotUrl: `/api/cameras/${requested}/snapshot`,
-        streamUrl: `/api/cameras/${requested}/stream`,
-      });
+      setSelectedCamera(cameraNamed(requested));
     }
   }
   useEffect(() => {
@@ -45,56 +53,49 @@ export function Cameras() {
     }, { replace: true });
   }, [requested, setSearchParams]);
 
-  return (
-    <div className="space-y-4 p-[var(--page-gutter)]">
-      <div className="horizon-page-header flex items-center justify-between gap-3 flex-wrap">
-        <h1 className="text-2xl font-bold text-ink">Cameras</h1>
-        <div className="flex items-center gap-3">
-          <a
-            href="/api/cameras/frigate/open"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-h-[44px] items-center rounded-xl bg-panel-raised px-4 py-2 text-sm font-medium text-ink"
-          >
-            Open Frigate
-          </a>
-          <div className="flex bg-panel-raised rounded-xl overflow-hidden">
-            <button
-              onClick={() => setView('grid')}
-              className={`px-4 py-2 text-sm font-medium min-h-[44px] transition-colors ${
-                view === 'grid' ? 'bg-brand-strong text-white' : 'text-ink-muted'
-              }`}
-            >
-              Live
-            </button>
-            <button
-              onClick={() => setView('timeline')}
-              className={`px-4 py-2 text-sm font-medium min-h-[44px] transition-colors ${
-                view === 'timeline' ? 'bg-brand-strong text-white' : 'text-ink-muted'
-              }`}
-            >
-              Events
-            </button>
-          </div>
-        </div>
-      </div>
+  const showEvent = (camera: string) => {
+    if (layout === 'focus' && !narrow) setLarge(camera);
+    else setSelectedCamera(cameraNamed(camera));
+  };
 
-      {view === 'grid' ? (
+  return (
+    <div className="cameras-page">
+      <header className="horizon-page-header flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-ink">Cameras</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <a href="/api/cameras/frigate/open" target="_blank" rel="noreferrer" className="hz-button">Open Frigate</a>
+          {!narrow && <Segmented<CameraLayout> label="Size of the cameras" name="camera-layout" options={[['focus', 'One big'], ['even', 'All equal']]} value={layout} onChange={changeLayout} />}
+          {narrow && <Segmented<'grid' | 'timeline'> label="What to show" name="camera-view" options={[['grid', 'Live'], ['timeline', 'Events']]} value={view} onChange={setView} />}
+        </div>
+      </header>
+
+      <div className="cameras-body">
+        {(!narrow || view === 'grid') && (
           <CameraGrid
             onSelect={selectCamera}
             selectedCameraName={selectedCamera?.name}
             liveCameraName={isIdle ? undefined : selectedCamera?.name}
             streamGrid={!isIdle && !selectedCamera}
+            layout={layout}
+            large={large}
+            onEnlarge={setLarge}
             onClose={closeCamera}
             screensaverLocked={screensaverLocked}
             onToggleScreensaverLock={() => setScreensaverLocked((locked) => !locked)}
           />
-        ) : (
-          <div className="bg-panel rounded-2xl p-4">
-            <h2 className="text-lg font-semibold text-ink mb-3">Recent Events</h2>
-            <EventTimeline limit={30} />
-          </div>
         )}
+        {(!narrow || view === 'timeline') && (
+          <section aria-labelledby="camera-events" className="camera-events-panel">
+            <h2 id="camera-events" className="text-lg font-semibold text-ink">Recent events</h2>
+            <EventTimeline limit={30} onSelect={(camera) => { setView('grid'); showEvent(camera); }} />
+          </section>
+        )}
+      </div>
     </div>
   );
+}
+
+function cameraNamed(name: string): Camera {
+  const path = `/api/cameras/${encodeURIComponent(name)}`;
+  return { name, snapshotUrl: `${path}/snapshot`, streamUrl: `${path}/stream` };
 }

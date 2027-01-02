@@ -271,3 +271,70 @@ func TestSmartAccessAndConnection(t *testing.T) {
 	request(admin, "DELETE", "connection", "", 200)
 	request(admin, "GET", "areas", "", 409)
 }
+
+func TestHousePhotoComesFromTheSmartHomeFile(t *testing.T) {
+	router, database := buildTestRouter(t)
+	family := uuid.NewString()
+	if _, err := database.Exec("INSERT INTO families(id,name) VALUES(?, 'Test')", family); err != nil {
+		t.Fatal(err)
+	}
+	session := func(role, kind string) string {
+		id := uuid.NewString()
+		if _, err := database.Exec("INSERT INTO family_members(id,family_id,name,role,color,username) VALUES(?,?, 'Test',?,'#888',?)", id, family, role, id); err != nil {
+			t.Fatal(err)
+		}
+		token, err := auth.CreateSession(database, "test-secret", id, kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	get := func(token, path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		r.AddCookie(&http.Cookie{Name: "session", Value: token})
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w
+	}
+	admin, wall := session("admin", "user"), session("kiosk", "kiosk")
+	address := func() string {
+		t.Helper()
+		w := get(admin, "/api/smart/house-photo")
+		var found struct{ URL string }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &found) != nil {
+			t.Fatalf("house photo: %d %s", w.Code, w.Body)
+		}
+		return found.URL
+	}
+	if got := address(); got != "" {
+		t.Fatalf("no Smart home file yet, but got %q", got)
+	}
+	store := func(profile string) {
+		t.Helper()
+		if _, err := database.Exec("INSERT INTO smart_home(family_id,profile,kiosk_mode) VALUES(?,?,'view') ON CONFLICT(family_id) DO UPDATE SET profile=excluded.profile", family, profile); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store(`{"photos":[{"room":1,"image":"data:image/jpeg;base64,/9j/2w=="}]}`)
+	if got := address(); got != "" {
+		t.Fatalf("a room is not the house, but got %q", got)
+	}
+	store(`{"photos":[{"image":"data:image/jpeg;base64,PHNjcmlwdD4="}]}`)
+	if got := address(); got != "" {
+		t.Fatalf("not a picture, but got %q", got)
+	}
+	store(`{"photos":[{"room":1,"image":"data:image/png;base64,AAAA"},{"image":"data:image/jpeg;base64,/9j/2w=="}]}`)
+	url := address()
+	for who, token := range map[string]string{"admin": admin, "wall": wall} {
+		w := get(token, url)
+		if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" || w.Body.String() != "\xff\xd8\xff\xdb" {
+			t.Fatalf("%s: %d %s %q", who, w.Code, w.Header().Get("Content-Type"), w.Body)
+		}
+	}
+	if _, err := database.Exec("UPDATE smart_home SET kiosk_mode='admin' WHERE family_id=?", family); err != nil {
+		t.Fatal(err)
+	}
+	if w := get(wall, url); w.Code != 403 {
+		t.Fatalf("a wall screen without Smart got %d", w.Code)
+	}
+}

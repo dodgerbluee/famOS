@@ -24,7 +24,7 @@
 .weather-forecast-high { color: var(--color-accent-peach); }
 .weather-forecast-precip { color: var(--color-info); }
 .weather-forecast-track { background-color: var(--color-panel-hover); }
-.weather-forecast-range { background: linear-gradient(90deg, #74a9d3, #a59ad3, #e7b982); }
+.weather-forecast-range { background: linear-gradient(90deg, #9db4e8, #ffb765); }
 
 .horizon-select {
   appearance: none;
@@ -93,8 +93,16 @@
   .horizon-card-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
+.weather-degrees { font-size: clamp(4rem, 7vw, 7.5rem); font-weight: 200; letter-spacing: -0.055em; line-height: 0.95; }
+/* The line and the numbers over it share one scale: the warmest hour is at 24% of the chart, the coldest at 62%. */
+.weather-hour { padding-top: var(--chart); }
+.weather-hour-degrees { position: absolute; top: calc(var(--chart) * (0.62 - var(--height) * 0.38) - 2.1rem); }
+.weather-curve { position: absolute; top: 0.5rem; left: 0; width: 100%; height: var(--chart); min-width: calc(24 * 3.55rem); overflow: visible; }
+.weather-curve path { fill: none; stroke: var(--color-brand); stroke-width: 3; }
+.weather-curve path[data-fill] { fill: rgb(var(--brand-rgb) / 0.1); stroke: none; }
 .weather-current-icon .horizon-icon { width: 2rem; height: 2rem; }
 .weather-hourly {
+  --chart: clamp(7rem, 17dvh, 11rem);
   position: relative; /* keeps the words for screen readers inside the scrolling part */
   display: grid;
   grid-auto-flow: column;

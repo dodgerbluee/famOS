@@ -132,6 +132,7 @@
 @media (min-width: 75rem) {
   .fixed-horizon-home > .fixed-horizon-day-band { width: clamp(24rem, 30vw, 34rem); flex: 1 1 0; }
   .fixed-horizon-day-band .horizon-event-stream { position: absolute; inset: 0; }
+  .fixed-horizon-home > .horizon-celebrations { width: clamp(24rem, 30vw, 34rem); grid-template-columns: minmax(0, 1fr); }
 }
 @media (min-width: 75rem) and (max-height: 820px) {
   .fixed-horizon-home { gap: 0.4rem; }

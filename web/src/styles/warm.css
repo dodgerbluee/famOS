@@ -1,56 +1,6 @@
 /* The look of the house at night: near black, with warm light on what is done, next or live.
-   Pages that have moved to it carry data-look="warm" on the shell. */
-html:not([data-theme='light']) .app-canvas[data-look='warm']:not(:has(.christmas-home)),
-html[data-theme='light'] .app-canvas.dark-scene[data-look='warm']:not(:has(.christmas-home)) {
-  --color-canvas: #05080f;
-  --color-panel: #0d121c;
-  --color-panel-raised: #151b27;
-  --color-panel-hover: #242b39;
-  --color-border: #454b58;
-  --color-border-subtle: #272d3a;
-  --color-ink: #faf6f0;
-  --color-ink-muted: #c2bbb1;
-  --color-ink-faint: #aba49b;
-  --color-brand: #ffb765;
-  --color-brand-strong: #ffb765;
-  --color-brand-soft: #ffd9a3;
-  --brand-rgb: 255 183 101;
-  --horizon-text: linear-gradient(#faf6f0, #faf6f0);
-  --horizon-glow: linear-gradient(90deg, #ffb76588, transparent 70%);
-  --action: #ffb765;
-  --action-hover: #ffca8c;
-  --on-action: #1d1206;
-  --glass: rgb(9 13 21 / 0.86);
-  --dock: rgb(9 13 21 / 0.9);
-  --bar: transparent;
-  background: radial-gradient(ellipse at 55% 45%, #3a2415, transparent 46%), linear-gradient(#0b1430, #0a0e18 60%, var(--color-canvas));
-}
-html[data-theme='light'] .app-canvas[data-look='warm']:not(.dark-scene, :has(.christmas-home)) {
-  --color-canvas: #f6f1ea;
-  --color-panel: #fffdfa;
-  --color-panel-raised: #faf5ee;
-  --color-panel-hover: #efe5d8;
-  --color-border: #b5a895;
-  --color-border-subtle: #e3d9cb;
-  --color-ink: #2a2119;
-  --color-ink-muted: #5f5347;
-  --color-ink-faint: #6b5e51;
-  --color-brand: #98500c;
-  --color-brand-strong: #98500c;
-  --color-brand-soft: #7d4108;
-  --brand-rgb: 214 128 40;
-  --tint: 40%;
-  --horizon-text: linear-gradient(#2a2119, #2a2119);
-  --horizon-glow: linear-gradient(90deg, #d6802888, transparent 70%);
-  --action: #98500c;
-  --action-hover: #7d4108;
-  --glass: rgb(255 253 250 / 0.94);
-  --dock: rgb(255 253 250 / 0.95);
-  --bar: transparent;
-  background: linear-gradient(#f3e4d0, var(--color-canvas) 55%);
-}
-
-.app-canvas[data-look='warm'] {
+   The colors themselves are in theme.css. */
+.app-canvas {
   position: relative;
   isolation: isolate;
   color: var(--color-ink);
@@ -73,13 +23,18 @@ html[data-theme='light'] .app-canvas[data-look='warm']:not(.dark-scene, :has(.ch
   background: linear-gradient(90deg, rgb(5 8 15 / 0.86), rgb(5 8 15 / 0.66) 26%, transparent 46%), linear-gradient(250deg, rgb(5 8 15 / 0.72), transparent 26%), linear-gradient(rgb(5 8 15 / 0.45), transparent 16%);
   content: '';
 }
-.dark-scene[data-look='warm'] :is(.fixed-horizon-top, .fixed-horizon-day-band) { text-shadow: 0 1px 0.5rem rgb(5 8 15 / 0.9); }
+.dark-scene :is(.fixed-horizon-top, .fixed-horizon-day-band) { text-shadow: 0 1px 0.5rem rgb(5 8 15 / 0.9); }
 .house-backdrop[data-soft='true'] img { filter: blur(28px) brightness(0.4); mask-image: none; transform: scale(1.12); }
 html[data-theme='light'] .house-backdrop[data-soft='true'], .app-canvas:has(.christmas-home) .house-backdrop { display: none; }
 @media (max-width: 74.999rem) {
   .house-backdrop:not([data-soft='true']) img { height: 62%; }
   .house-backdrop:has(img):not([data-soft='true'])::after { background: linear-gradient(rgb(5 8 15 / 0.72), rgb(5 8 15 / 0.55) 30%, rgb(5 8 15 / 0.8) 55%); }
 }
+
+/* Every page */
+.horizon-page:not(:has(.smart-page)) { --color-panel: var(--glass); }
+.horizon-page :is(.horizon-dialog, .horizon-select-options) { --color-panel: var(--solid-panel); }
+.horizon-page:not(:has(.smart-page)) h1 { font-size: clamp(1.65rem, 2.5vw, 2.7rem); font-weight: 300; letter-spacing: -0.04em; line-height: 1.15; }
 
 /* Chores */
 .chore-ring { position: relative; display: grid; width: var(--chore-ring-size, 8.5rem); aspect-ratio: 1; flex: none; place-items: center; container-type: inline-size; }
@@ -105,11 +60,31 @@ html[data-theme='light'] .house-backdrop[data-soft='true'], .app-canvas:has(.chr
 .chore-board > ul > li { display: flex; gap: 0.25rem; }
 .chore-board .hz-check { border-radius: 1.1rem; background: rgb(var(--wash) / 0.06); }
 .chore-board .hz-check:hover:not(:disabled) { background: rgb(var(--wash) / 0.11); }
-.chore-board .hz-check[aria-checked='true'] { background: rgb(var(--brand-rgb) / 0.11); }
 .chore-board .hz-check[aria-checked='true'] b { text-decoration: none; }
-.chore-board .hz-check[aria-checked='true'] .hz-check-mark { border-color: var(--action); background: var(--action); color: var(--on-action); }
-.chore-board .hz-check-reward { color: var(--color-ink-muted); font-weight: 500; }
-.chore-board .hz-week [data-result='done'] i { background: var(--action); color: var(--on-action); }
-.chore-board .hz-week [data-result='part'] i { background: linear-gradient(90deg, var(--action) 50%, var(--color-panel-hover) 0); }
 .chore-board-earned { display: flex; align-items: baseline; justify-content: space-between; margin-top: auto; padding: 0.3rem 0.2rem 0; color: var(--color-ink-muted); }
 .chore-board-earned b { color: var(--color-brand-soft); font-size: 1.5rem; font-weight: 300; }
+
+/* Cameras: every one in view at once, with what they saw last beside them. */
+.cameras-page { display: flex; min-height: 100%; flex-direction: column; gap: 0.9rem; padding: 0.5rem var(--page-gutter); }
+.cameras-body { display: grid; min-height: 0; flex: 1; grid-template-columns: minmax(0, 1fr); gap: var(--card-gap); }
+.camera-wall { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: var(--card-gap); }
+.camera-picture { aspect-ratio: 16 / 9; }
+.camera-wall > [data-large] { grid-column: 1 / -1; order: -1; }
+.camera-events button { display: flex; width: 100%; min-height: 4rem; align-items: center; gap: 0.75rem; padding: 0.4rem 0.3rem; border-top: 1px solid var(--color-border-subtle); text-align: left; }
+.camera-events li:first-child button { border-top: 0; }
+.camera-events button:hover { background: rgb(var(--wash) / 0.06); }
+.camera-events img { width: 3.6rem; height: 2.7rem; flex: none; border-radius: 0.6rem; object-fit: cover; }
+.camera-events span { min-width: 0; flex: 1; text-transform: capitalize; }
+.camera-events :is(b, small) { display: block; line-height: 1.3; }
+.camera-events b { font-weight: 600; }
+.camera-events :is(small, time) { color: var(--color-ink-muted); font-size: max(0.8125rem, var(--smallest-text)); }
+.camera-events time { white-space: nowrap; }
+.camera-events-panel { min-height: 0; padding: 0.9rem 1rem; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-card); background: var(--color-panel); }
+@media (min-width: 64rem) {
+  .cameras-page { height: 100%; }
+  .cameras-body { grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(15rem, 17vw, 19rem); }
+  .camera-events-panel { overflow-y: auto; scrollbar-width: thin; }
+  .camera-wall { min-height: 0; grid-template: repeat(var(--rows), minmax(0, 1fr)) / repeat(var(--columns), minmax(0, 1fr)); align-content: stretch; }
+  .camera-tile, .camera-tile .camera-picture { height: 100%; aspect-ratio: auto; }
+  .camera-wall > [data-large] { grid-area: 1 / 1 / 3 / 3; border-color: rgb(var(--brand-rgb) / 0.6); }
+}

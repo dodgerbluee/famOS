@@ -1,3 +1,4 @@
+import { Segmented } from '../components/ui/Segmented';
 import { LoadError } from '../components/ui/States';
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
@@ -69,7 +70,7 @@ export function Calendar() {
   const automaticView: ViewMode = containerWidth === 0 ? 'month' : containerWidth < 720 ? 'day' : containerWidth < 1100 ? 'week' : 'month';
   const viewMode = manualView ?? automaticView;
   const compactWeek = containerWidth > 0 && containerWidth < 760;
-  const stackedToolbar = containerWidth > 0 && containerWidth < 640;
+  const stackedToolbar = containerWidth > 0 && containerWidth < 860;
   const agendaMonth = containerWidth > 0 && containerWidth < 720;
 
   const range = useMemo(() => viewRange(currentDate, viewMode, timezone), [currentDate, viewMode, timezone]);
@@ -144,10 +145,10 @@ export function Calendar() {
     <div ref={containerRef} className="relative flex h-full min-h-0 flex-col overflow-hidden px-[var(--page-gutter)] pt-1">
       <div className={`relative mb-1.5 flex shrink-0 gap-1.5 ${stackedToolbar ? 'flex-col' : 'items-center justify-between'}`}>
         <div className="flex min-w-0 items-center gap-3">
-          <h1 className={`min-w-0 text-lg leading-tight font-bold tracking-tight text-ink sm:text-2xl ${viewMode === 'month' ? 'calendar-month-heading shrink-0' : ''}`}>
+          <h1 className={`min-w-0 text-lg leading-tight font-bold tracking-tight text-ink sm:text-2xl ${viewMode === 'day' ? '' : 'shrink-0 whitespace-nowrap'}`}>
             {heading}
           </h1>
-          <div className="flex shrink-0 items-center rounded-xl border border-border-subtle bg-panel-raised/70">
+          <div className="flex shrink-0 items-center rounded-full border border-border-subtle bg-panel">
             <button type="button" onClick={() => navigate(-1)} aria-label={`Previous ${viewMode}`} className="grid size-11 place-items-center text-xl text-ink-muted hover:text-ink">‹</button>
             <button type="button" onClick={() => setCurrentDate(todayInTimezone(timezone))} className="min-h-11 px-2.5 text-sm text-brand-soft hover:text-ink">Today</button>
             <button type="button" onClick={() => navigate(1)} aria-label={`Next ${viewMode}`} className="grid size-11 place-items-center text-xl text-ink-muted hover:text-ink">›</button>
@@ -155,27 +156,12 @@ export function Calendar() {
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-2">
-          <div className="flex rounded-xl border border-border-subtle bg-panel-raised/70 backdrop-blur">
-            {(['day', 'week', 'month'] as const).map((mode) => (
-              <button
-                key={mode}
-                onClick={() => setManualView(mode)}
-                aria-pressed={viewMode === mode}
-                className={`min-h-11 rounded-lg px-2.5 text-sm font-semibold capitalize sm:px-3 transition-all ${
-                  viewMode === mode
-                    ? 'bg-brand-strong text-white shadow-md shadow-brand/20'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
+          <Segmented<typeof viewMode> label="Calendar view" name="calendar-view" options={[['day', 'Day'], ['week', 'Week'], ['month', 'Month']]} value={viewMode} onChange={setManualView} />
 
           {activeSources.length > 0 && (
             <details className="relative z-30">
-              <summary className="flex h-11 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-border-subtle bg-panel-raised/70 px-2 text-xs text-ink">
-                Showing <span className="text-ink-muted">{visibleSources.length === activeSources.length ? 'all' : `${visibleSources.length}/${activeSources.length}`}</span>
+              <summary className="flex h-11 cursor-pointer list-none items-center gap-1.5 rounded-full border border-border-subtle bg-panel px-3 text-sm text-ink">
+                Showing <span className={`text-ink-muted ${visibleSources.length === activeSources.length ? 'max-sm:hidden' : ''}`}>{visibleSources.length === activeSources.length ? 'all' : `${visibleSources.length}/${activeSources.length}`}</span>
               </summary>
               <fieldset className="absolute left-0 top-full mt-1 max-h-56 w-48 overflow-auto rounded-xl border border-border bg-panel-raised p-1.5 shadow-xl sm:right-0 sm:left-auto">
                 <legend className="sr-only">Visible calendars</legend>
@@ -203,7 +189,7 @@ export function Calendar() {
                 onClick={handleSync}
                 disabled={syncing}
                 aria-label="Sync calendars"
-                className="flex size-11 items-center justify-center rounded-xl border border-transparent text-ink-muted transition-colors hover:border-border-subtle hover:bg-panel-raised hover:text-ink disabled:opacity-40"
+                className="flex size-11 items-center justify-center rounded-full border border-transparent text-ink-muted transition-colors hover:border-border-subtle hover:bg-panel-raised hover:text-ink disabled:opacity-40"
                 title="Sync calendars"
               >
                 <svg className={syncing ? 'animate-spin' : ''} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -215,7 +201,7 @@ export function Calendar() {
               <button
                 aria-label="Add event"
                 onClick={() => { setSelectedEvent(null); setAdding(true); }}
-                className="flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl bg-brand-strong px-3 text-sm font-semibold text-white shadow-lg shadow-brand/20 transition-all hover:bg-brand-strong hover:shadow-brand/30 active:scale-[0.97]"
+                className="flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-brand-strong px-4 text-sm font-semibold text-on-brand transition-all active:scale-[0.97]"
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                 <span className="hidden md:inline">Event</span>
@@ -245,8 +231,7 @@ export function Calendar() {
       )}
 
       {/* Calendar view */}
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-panel p-1">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-soft/40 to-transparent" />
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {showSpinner ? (
           <div className="flex-1 flex items-center justify-center">
             <div className="w-8 h-8 border-2 border-brand border-t-transparent rounded-full animate-spin" />

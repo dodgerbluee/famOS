@@ -298,29 +298,29 @@ export function Notes() {
   return (
     <div className="flex h-full min-h-[24rem] flex-col gap-2 px-[var(--page-gutter)] py-2">
       <h1 className="sr-only">Notes</h1>
-      <div className="grid min-h-0 flex-1 gap-2 md:grid-cols-[clamp(10rem,18vw,14rem)_minmax(0,1fr)]">
-        <aside className={`${editorOpen ? 'hidden md:flex' : 'flex'} min-h-0 flex-col rounded-control border border-border-subtle bg-panel p-2`}>
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-2 md:grid-cols-[clamp(12rem,24vw,24rem)_minmax(0,1fr)]">
+        <aside className={`${editorOpen ? 'hidden md:flex' : 'flex'} min-h-0 flex-col rounded-card border border-border-subtle bg-panel p-2.5`}>
           <div className="mb-2 flex items-center justify-between gap-2 px-1">
             <h2 className="font-semibold text-ink">Notes</h2>
-            <span className="text-xs text-ink-muted">{user?.name}’s and shared</span>
+            <span className="min-w-0 truncate text-xs text-ink-muted">{user?.name}’s and shared</span>
             {canEdit && <button type="button" disabled={saving} onClick={create} className="min-h-11 rounded-control border border-brand/35 bg-brand/10 px-2 text-sm font-semibold text-brand-soft md:hidden">＋ New note</button>}
           </div>
           <div className="mb-2 flex flex-wrap gap-1" role="group" aria-label="Notes filter">
-            {(['all', 'shared', 'pinned', 'archived'] as const).map((item) => <button type="button" key={item} aria-pressed={filter === item} onClick={() => setFilter(item)} className={`min-h-11 min-w-11 rounded-lg px-2 text-sm font-semibold capitalize ${filter === item ? 'bg-brand/15 text-brand-soft' : 'text-ink-muted'}`}>{item}</button>)}
+            {(['all', 'shared', 'pinned', 'archived'] as const).map((item) => <button type="button" key={item} aria-pressed={filter === item} onClick={() => setFilter(item)} className={`min-h-11 min-w-11 rounded-full px-3 text-sm font-semibold capitalize ${filter === item ? 'bg-brand/15 text-brand-soft' : 'text-ink-muted'}`}>{item}</button>)}
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
             {error && <p className="p-2 text-sm text-negative">{notes.length ? 'Could not refresh notes.' : 'Could not load notes.'}</p>}
             {!error && !loading && visible.length === 0 && <p className="p-2 text-sm text-ink-muted">No notes here yet.</p>}
             {visible.map((note) => (
-              <button type="button" key={note.id} disabled={saving} onClick={() => select(note)} className={`min-h-11 shrink-0 rounded-control border px-2 py-2 text-left transition-colors ${draft.id === note.id ? 'border-brand/60 bg-brand/10' : 'border-border-subtle bg-canvas/30 hover:bg-panel-hover'}`}>
-                <span className="block truncate text-sm font-semibold text-ink">{note.pinned && <span aria-label="Pinned" className="mr-1 text-warning">◆</span>}{note.title}</span>
-                {note.shared && <span className="block truncate text-xs text-positive">{note.createdBy === memberId ? 'Shared with the family' : `Shared by ${note.createdByName || 'someone'}`}</span>}
+              <button type="button" key={note.id} disabled={saving} onClick={() => select(note)} className={`min-h-11 shrink-0 rounded-control px-3 py-2.5 text-left transition-colors ${draft.id === note.id ? 'bg-brand/15' : 'hover:bg-panel-hover'}`}>
+                <span className="block truncate text-base font-semibold text-ink">{note.pinned && <span aria-label="Pinned" className="mr-1 text-brand">◆</span>}{note.title}</span>
+                {note.shared && <span className="block truncate text-xs text-brand-soft">{note.createdBy === memberId ? 'Shared with the family' : `Shared by ${note.createdByName || 'someone'}`}</span>}
                 {(note.content || note.drawing) && <span className="block truncate text-xs text-ink-muted">{note.content || 'Drawing'}</span>}
               </button>
             ))}
           </div>
         </aside>
-        <section className={`${editorOpen ? 'flex' : 'hidden md:flex'} min-h-0 flex-col overflow-hidden rounded-control border border-border-subtle bg-panel`} aria-label="Note editor">
+        <section className={`${editorOpen ? 'flex' : 'hidden md:flex'} min-h-0 flex-col overflow-hidden rounded-card border border-border-subtle bg-panel`} aria-label="Note editor">
           <div className="flex shrink-0 items-center gap-1 border-b border-border-subtle p-1.5 sm:gap-2">
             <button type="button" onClick={() => setEditorOpen(false)} aria-label="Show notes list" className="grid size-11 shrink-0 place-items-center rounded-control text-xl text-ink-muted md:hidden">←</button>
             <input value={draft.title} aria-label="Note title" disabled={!canEdit || saving} onChange={(event) => updateDraft({ title: event.target.value })} placeholder="Note title" maxLength={160} className="min-h-11 min-w-0 flex-1 rounded-control border border-border-subtle bg-canvas/45 px-2 text-base font-semibold text-ink placeholder:text-ink-muted" />
@@ -335,22 +335,22 @@ export function Notes() {
             </div>
           ) : (
             <div className="min-h-0 flex-1 p-2">
-              <textarea aria-label="Note content" value={draft.content} disabled={!canEdit || saving} onChange={(event) => updateDraft({ content: event.target.value })} placeholder={draft.shared ? 'Write a note for the family…' : 'Write a private note…'} className="h-full w-full resize-none rounded-control border border-border-subtle bg-canvas/45 p-3 text-base text-ink outline-none focus:border-brand/60" />
+              <textarea aria-label="Note content" value={draft.content} disabled={!canEdit || saving} onChange={(event) => updateDraft({ content: event.target.value })} placeholder={draft.shared ? 'Write a note for the family…' : 'Write a private note…'} className="h-full w-full resize-none rounded-control border border-border-subtle bg-canvas/45 p-4 text-lg leading-relaxed text-ink outline-none focus:border-brand/60" />
             </div>
           )}
           {(saveError || notice) && <p role={saveError ? 'alert' : 'status'} className={`px-2 pb-1 text-sm ${saveError ? 'text-negative' : 'text-positive'}`}>{saveError || notice}</p>}
           {canEdit && (
             <footer className="flex shrink-0 flex-wrap justify-between gap-1 border-t border-border-subtle p-1.5 sm:gap-2">
               <div className="flex flex-wrap items-center gap-1">
-              <button type="button" disabled={saving} aria-pressed={draft.pinned} onClick={() => updateDraft({ pinned: !draft.pinned })} className={`min-h-11 rounded-control px-2 text-sm font-semibold ${draft.pinned ? 'bg-warning/15 text-warning' : 'text-ink-muted'}`}>Pin in Notes</button>
+              <button type="button" disabled={saving} aria-pressed={draft.pinned} onClick={() => updateDraft({ pinned: !draft.pinned })} className={`min-h-11 rounded-full px-3 text-sm font-semibold ${draft.pinned ? 'bg-brand/15 text-brand-soft' : 'text-ink-muted'}`}>Pin in Notes</button>
               {mine
-                ? <button type="button" disabled={saving} aria-pressed={draft.shared} onClick={() => updateDraft({ shared: !draft.shared })} className={`min-h-11 rounded-control px-2 text-sm font-semibold ${draft.shared ? 'bg-positive/15 text-positive' : 'text-ink-muted'}`}>Share with family</button>
+                ? <button type="button" disabled={saving} aria-pressed={draft.shared} onClick={() => updateDraft({ shared: !draft.shared })} className={`min-h-11 rounded-full px-3 text-sm font-semibold ${draft.shared ? 'bg-brand/15 text-brand-soft' : 'text-ink-muted'}`}>Share with family</button>
                 : <span className="self-center px-2 text-sm text-ink-muted">Shared by {draft.createdByName || 'someone'}</span>}
               </div>
               <div className="flex flex-wrap items-center gap-1">
                 {canDelete && <button type="button" disabled={saving} onClick={remove} className="min-h-11 px-2 text-sm font-semibold text-negative">Delete</button>}
                 {draft.id && <button type="button" disabled={saving} onClick={() => void save({ ...draft, archived: !draft.archived })} className="min-h-11 px-2 text-sm font-semibold text-ink-muted">{draft.archived ? 'Restore' : 'Archive'}</button>}
-                <button type="button" disabled={saving || !canSave} onClick={() => void save()} className="min-h-11 rounded-control bg-brand-strong px-3 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save note'}</button>
+                <button type="button" disabled={saving || !canSave} onClick={() => void save()} className="min-h-11 rounded-full bg-brand-strong px-4 text-sm font-semibold text-on-brand disabled:opacity-50">{saving ? 'Saving…' : 'Save note'}</button>
               </div>
             </footer>
           )}

@@ -1,79 +1,38 @@
-import { useCallback, useEffect, useState } from 'react';
 import { api, type CameraEvent } from '../../api/client';
+import { useQuery } from '../../lib/query';
+import { LoadError } from '../ui/States';
 
-interface EventTimelineProps {
-  limit?: number;
-}
+/** What the cameras saw last, newest first. */
+export function EventTimeline({ limit = 20, onSelect }: { limit?: number; onSelect: (camera: string) => void }) {
+  const path = `/api/cameras/events?limit=${limit}`;
+  const { data: events, error, refetch } = useQuery<CameraEvent[]>(path, () => api.get(path), { refetchInterval: 60_000 });
 
-export function EventTimeline({ limit = 20 }: EventTimelineProps) {
-  const [events, setEvents] = useState<CameraEvent[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    api.get<CameraEvent[]>(`/api/cameras/events?limit=${limit}`)
-      .then(setEvents)
-      .catch((e) => setError(e.message));
-  }, [limit]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  if (error) {
-    return <p className="text-ink-muted text-sm">{error}</p>;
-  }
-
-  if (events.length === 0) {
-    return <p className="text-ink-muted text-sm">No recent events</p>;
-  }
+  if (error && !events) return <LoadError what="recent events" onRetry={refetch} />;
+  if (!events) return <p role="status" className="text-sm text-ink-muted">Loading events…</p>;
+  if (events.length === 0) return <p className="text-sm text-ink-muted">No recent events</p>;
 
   return (
-    <div className="space-y-2">
-      {events.map((ev) => {
-        const time = new Date(ev.start_time * 1000);
-        const ago = formatTimeAgo(time);
-
-        return (
-          <div
-            key={ev.id}
-            className="flex items-center gap-3 bg-panel-raised rounded-xl p-3"
-          >
-            {ev.thumbnailUrl && (
-              <img
-                src={ev.thumbnailUrl}
-                alt={ev.label}
-                className="w-16 h-12 object-cover rounded-lg flex-shrink-0"
-              />
-            )}
-            <div className="flex-1 min-w-0">
-              <p className="text-ink text-sm font-medium capitalize">
-                {ev.label}
-              </p>
-              <p className="text-ink-muted text-xs capitalize">
-                {ev.camera.replace(/_/g, ' ')}
-              </p>
-            </div>
-            <div className="text-right flex-shrink-0">
-              <p className="text-ink-muted text-xs">{ago}</p>
-              <p className="text-positive text-xs">
-                {Math.round(ev.top_score * 100)}%
-              </p>
-            </div>
-          </div>
-        );
-      })}
-    </div>
+    <ul className="camera-events">
+      {events.map((event) => (
+        <li key={event.id}>
+          <button type="button" onClick={() => onSelect(event.camera)}>
+            {event.thumbnailUrl && <img src={event.thumbnailUrl} alt="" loading="lazy" />}
+            <span>
+              <b>{event.label.replace(/_/g, ' ')}</b>
+              <small>{event.camera.replace(/_/g, ' ')}</small>
+            </span>
+            <time dateTime={new Date(event.start_time * 1000).toISOString()}>{formatTimeAgo(event.start_time * 1000)}</time>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
-function formatTimeAgo(date: Date): string {
-  const now = Date.now();
-  const diff = now - date.getTime();
-  const minutes = Math.floor(diff / 60000);
+function formatTimeAgo(at: number): string {
+  const minutes = Math.floor((Date.now() - at) / 60000);
   if (minutes < 1) return 'just now';
   if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }

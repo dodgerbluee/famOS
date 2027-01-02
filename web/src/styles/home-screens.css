@@ -6,7 +6,8 @@
   .weather-page h1 { line-height: 1.08; }
   .weather-page .weather-now { padding-block: 0.35rem; }
   .weather-page .weather-current-icon { width: 3rem; height: 3rem; }
-  .weather-page .weather-hourly { padding-block: 0.24rem; }
+  .weather-page .weather-hourly { --chart: 6rem; padding-block: 0.24rem; }
+  .weather-page .weather-degrees { font-size: 3.4rem; }
   .weather-page .weather-hour { gap: 0.08rem; }
   .weather-page .weather-hour svg { width: 1.05rem; height: 1.05rem; }
   .weather-page .weather-forecast-row { padding-block: 0.12rem; }

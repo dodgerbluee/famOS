@@ -1,9 +1,12 @@
 package api
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -44,6 +47,8 @@ func smartRoutes(database *db.DB) func(chi.Router) {
 		r.Get("/access", h.open(false, "", h.access))
 		r.Get("/camera", h.open(false, "view", h.camera))
 		r.Get("/dashboard", h.open(false, "view", h.settings))
+		r.Get("/house-photo", h.open(false, "view", h.housePhoto))
+		r.Get("/house-photo/{version}", h.open(false, "view", h.housePhotoImage))
 		r.Get("/areas", h.open(false, "view", h.areas))
 		r.Get("/flights", h.open(false, "view", h.flights))
 		r.Post("/volume", h.open(false, "control", h.volume))
@@ -161,6 +166,59 @@ func (h *smartAPI) settings(q *smartRequest) {
 		}
 	}
 	writeJSON(q.w, 200, map[string]any{"url": endpoint, "connected": q.conn.Token != "", "mode": q.mode, "profile": json.RawMessage(profile), "bindings": q.bindings})
+}
+
+// exterior is the photo of the outside of the house from the Smart home file, or
+// nothing. Everything behind a room belongs to that room, so it has no room.
+func (h *smartAPI) exterior(q *smartRequest) (kind string, picture []byte, err error) {
+	var data string
+	err = h.db.QueryRowContext(q.r.Context(), `SELECT json_extract(photo.value, '$.image')
+		FROM smart_home, json_each(smart_home.profile, '$.photos') photo
+		WHERE family_id=? AND json_type(photo.value, '$.image')='text' AND json_extract(photo.value, '$.room') IS NULL
+		ORDER BY photo.key LIMIT 1`, q.family).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	head, body, _ := strings.Cut(data, ";base64,")
+	picture, err = base64.StdEncoding.DecodeString(body)
+	kind = http.DetectContentType(picture)
+	if err != nil || !strings.HasPrefix(head, "data:image/") || kind != "image/jpeg" && kind != "image/png" && kind != "image/webp" {
+		return "", nil, nil
+	}
+	return kind, picture, nil
+}
+
+// housePhoto says where Home finds the photo. The address changes with the photo.
+func (h *smartAPI) housePhoto(q *smartRequest) {
+	_, picture, err := h.exterior(q)
+	if err != nil {
+		q.broken()
+		return
+	}
+	address := ""
+	if picture != nil {
+		address = fmt.Sprintf("/api/smart/house-photo/%x", sha256.Sum256(picture))
+	}
+	writeJSON(q.w, 200, map[string]string{"url": address})
+}
+
+func (h *smartAPI) housePhotoImage(q *smartRequest) {
+	kind, picture, err := h.exterior(q)
+	if err != nil {
+		q.broken()
+		return
+	}
+	if picture == nil {
+		q.fail(404, "There is no photo of the house")
+		return
+	}
+	q.w.Header().Set("Content-Type", kind)
+	q.w.Header().Set("X-Content-Type-Options", "nosniff")
+	q.w.Header().Set("Cache-Control", "private, max-age=86400")
+	_, _ = q.w.Write(picture)
 }
 
 func (h *smartAPI) setProfile(q *smartRequest) {

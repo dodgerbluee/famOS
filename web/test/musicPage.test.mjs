@@ -883,7 +883,8 @@ test('the music page renders the library, favorites and a persistent player', ()
   assert.match(page, /music-tabs grid grid-cols-4/);
   assert.match(page, /role="search"[\s\S]{0,2000}role="group"/);
   assert.match(page, /aspect-square/);
-  assert.match(page, /2xl:grid-cols-12/);
+  // As many covers in a row as the room beside the player allows.
+  assert.match(css, /\.music-page-grid \{[^}]*repeat\(auto-fill/);
   assert.match(page, /useState<MusicSectionId>\('playlists'\)/);
   assert.match(page, /className="music-player"/);
   assert.doesNotMatch(css, /\.horizon-bottom\.music-shell-bottom/);

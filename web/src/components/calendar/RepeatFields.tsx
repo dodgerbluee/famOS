@@ -27,7 +27,7 @@ export function RepeatFields({ value, onChange, firstDay, custom = false }: {
       {repeatsByWeek(value.repeat) && (
         <div role="group" aria-label="On these days" className="grid grid-cols-7 gap-1">
           {WEEK_DAYS.map((_, index) => WEEK_DAYS[(index + firstWeekday()) % 7]).map((day) => (
-            <button key={day} type="button" aria-pressed={days.includes(day)} onClick={() => toggle(day)} className="min-h-11 rounded-control border border-border bg-panel text-sm font-semibold text-ink-muted aria-pressed:border-brand aria-pressed:bg-brand-strong aria-pressed:text-white">
+            <button key={day} type="button" aria-pressed={days.includes(day)} onClick={() => toggle(day)} className="min-h-11 rounded-control border border-border bg-panel text-sm font-semibold text-ink-muted aria-pressed:border-brand aria-pressed:bg-brand-strong aria-pressed:text-on-brand">
               {SHORT[day]}
             </button>
           ))}

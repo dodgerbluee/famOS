@@ -37,7 +37,7 @@ export function PairKiosk() {
         <div className="w-full max-w-sm text-center space-y-4">
           <h1 className="text-2xl font-bold text-ink">Use this device as a kiosk?</h1>
           <p className="text-ink-muted">You are signed in as {user.name}. Pairing will turn this device into a shared kiosk until an adult logs it out in Settings.</p>
-          <button onClick={() => setConfirmed(true)} className="w-full bg-brand-strong text-white font-bold py-3 rounded-xl min-h-[48px]">Pair this device</button>
+          <button onClick={() => setConfirmed(true)} className="w-full bg-brand-strong text-on-brand font-bold py-3 rounded-xl min-h-[48px]">Pair this device</button>
           <button onClick={() => navigate('/')} className="text-ink-muted text-sm">Cancel</button>
         </div>
       </div>
