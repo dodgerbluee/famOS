@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { adminApi, calendarFeed, kid, pageFor, PASSWORD } from './household.ts';
+import { adminApi, calendarFeed, kid, pageFor, PASSWORD, flightHome } from './household.ts';
 
 test('a new family sets itself up and lands on Home', async ({ page }) => {
   await page.goto('/');
@@ -1070,4 +1070,42 @@ test('Home does not call a day open when its events or chores did not load', asy
   await expect(week.getByText('Unavailable')).toHaveCount(7);
   await expect(week.getByText('Open', { exact: true })).toHaveCount(0);
   await page.unrouteAll({ behavior: 'wait' });
+});
+
+test('Flights shows what is overhead, where it goes and where to look', async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  await adminApi(request);
+  const now = Math.floor(Date.now() / 1000);
+  const chicago = { airport_origin_code_iata: 'ORD', airport_origin_city: 'Chicago', airport_origin_country_name: 'United States', airport_origin_latitude: 41.97, airport_origin_longitude: -87.9, airport_origin_timezone_offset: -21600 };
+  const angeles = { airport_destination_code_iata: 'LAX', airport_destination_city: 'Los Angeles', airport_destination_country_name: 'United States', airport_destination_latitude: 33.94, airport_destination_longitude: -118.4, airport_destination_timezone_offset: -28800 };
+  const home = await flightHome([
+    { id: 'a', flight_number: 'AB123', airline_short: 'Alpha Air', aircraft_model: 'Boeing 737-800', latitude: 40.1, longitude: -99.9, altitude: 34000, ground_speed: 450, heading: 245, vertical_speed: 0, on_ground: 0, coordinates: [[40.3, -99.4], [40.2, -99.6]], time_real_departure: now - 5400, time_estimated_arrival: now + 7200, ...chicago, ...angeles },
+    { id: 'b', callsign: 'MEDIC7', aircraft_model: 'Airbus H135', aircraft_category: 'Helicopter', latitude: 39.8, longitude: -100.3, altitude: 1800, ground_speed: 120, heading: 20, on_ground: 0 },
+    { id: 'c', flight_number: 'BC456', airline_short: 'Beta Jet', aircraft_model: 'Airbus A320', latitude: 40.3, longitude: -100.35, altitude: 18000, ground_speed: 380, heading: 130, vertical_speed: -1500, on_ground: 0, coordinates: [[40.42, -100.52]], ...angeles },
+  ]);
+  try {
+    expect((await request.put('/api/smart/connection', { data: { url: home.url, token: 'test' } })).ok()).toBeTruthy();
+    for (const colorScheme of ['light', 'dark'] as const) for (const size of [{ width: 390, height: 844 }, { width: 1920, height: 1080 }]) {
+      const page = await pageFor(browser, 'alex', { colorScheme });
+      await page.setViewportSize(size);
+      await page.goto('/flights');
+      await expect(page.getByRole('heading', { name: 'AB123' })).toBeVisible();
+      await expect(page.getByText('Chicago to Los Angeles')).toBeVisible();
+      await expect(page.getByRole('progressbar', { name: 'Part of the trip flown' })).toBeVisible();
+      expect(await problems(page)).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+      if (size.width > 1600) expect(await smallText(page)).toEqual([]);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${colorScheme}-${size.width}.png`, fullPage: true });
+      await page.getByRole('button', { name: /MEDIC7.*Helicopter/ }).click();
+      await expect(page.getByRole('heading', { name: 'MEDIC7' })).toBeVisible();
+      await expect(page.getByText('This aircraft does not share where it is going.')).toBeVisible();
+      await page.getByRole('button', { name: 'Show nearest' }).click();
+      await expect(page.getByRole('heading', { name: 'AB123' })).toBeVisible();
+      await page.context().close();
+    }
+  } finally {
+    await request.delete('/api/smart/connection');
+    home.server.closeAllConnections();
+    home.server.close();
+  }
 });

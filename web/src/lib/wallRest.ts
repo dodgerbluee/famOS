@@ -5,7 +5,7 @@ const MINUTE = 60_000;
 
 /** Pages people watch without touching them get longer. */
 export function restAfter(pathname: string) {
-  return pathname.startsWith('/cameras') || pathname.startsWith('/music') ? 30 * MINUTE : 5 * MINUTE;
+  return pathname.startsWith('/cameras') || pathname.startsWith('/music') || pathname.startsWith('/flights') ? 30 * MINUTE : 5 * MINUTE;
 }
 
 /** Nobody comes back to something half typed after this long. */

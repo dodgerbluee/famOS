@@ -107,6 +107,7 @@ func smartRevision(mode, bindings, endpoint string) string {
 // discovery per household, never across households or across service calls.
 type areaCache struct {
 	streams sync.Map
+	flights flightCache
 	sync.Mutex
 	expires    time.Time
 	areas      []smartArea
