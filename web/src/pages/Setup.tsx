@@ -1,3 +1,4 @@
+import { HorizonMark } from '../components/ui/HorizonLogo';
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { ColorChoice } from '../components/ui/ColorChoice';
@@ -46,6 +47,7 @@ export function Setup() {
     <div className="horizon-entry flex items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
+          <HorizonMark className="mx-auto mb-3 size-16" />
           <h1 className="text-3xl font-bold text-ink">Welcome to Horizon</h1>
           <p className="text-ink-muted mt-2">Create your family and your adult account</p>
         </div>
@@ -83,6 +85,7 @@ export function Setup() {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               required
+              autoCapitalize="none"
               autoComplete="username"
               className="hz-input"
             />

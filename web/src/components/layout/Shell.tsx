@@ -3,6 +3,7 @@ import { useHousePhoto } from '../../hooks/useHousePhoto';
 import { PageBoundary } from './PageBoundary';
 import { Suspense, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
+import { HorizonLogo } from '../ui/HorizonLogo';
 import { HouseBackdrop } from './HouseBackdrop';
 import { MiniPlayer } from './MiniPlayer';
 import { NavBar } from './NavBar';
@@ -45,7 +46,7 @@ export function Shell() {
         <NavBar />
         <MiniPlayer />
         <div className="horizon-corner">
-          <Link to="/" aria-label="Horizon home" className="horizon-wordmark">Horizon</Link>
+          <Link to="/" aria-label="Horizon home" className="horizon-wordmark"><HorizonLogo /></Link>
           {isHome && user?.role !== 'kid' && hasPermission('dashboard.view') && connected('homelab') && <HomelabSignal />}
         </div>
       </div>

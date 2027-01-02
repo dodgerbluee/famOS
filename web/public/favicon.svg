@@ -1,17 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="sky" x2="0" y2="1" gradientUnits="objectBoundingBox">
-      <stop stop-color="#1d3858"/>
-      <stop offset="1" stop-color="#061019"/>
-    </linearGradient>
-    <linearGradient id="light" x1="0" x2="1" y1="0" y2=".75" gradientUnits="objectBoundingBox">
-      <stop stop-color="#8cecff"/>
-      <stop offset=".55" stop-color="#b3a4ff"/>
-      <stop offset="1" stop-color="#ff98cc"/>
-    </linearGradient>
-  </defs>
-  <rect x="1" y="1" width="62" height="62" rx="15" fill="url(#sky)" stroke="#405572" stroke-width="2"/>
-  <path d="M18 36a14 14 0 0 1 28 0Z" fill="url(#light)"/>
-  <path d="M10 39h44" stroke="url(#light)" stroke-width="4" stroke-linecap="round"/>
-  <path d="M20 47h24" stroke="#8f96cb" stroke-width="2" stroke-linecap="round"/>
+  <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#1b2744"/><stop offset="1" stop-color="#080c16"/></linearGradient></defs>
+  <rect width="64" height="64" rx="15" fill="url(#sky)"/>
+  <g transform="translate(32 32) scale(0.78) translate(-32 -32)"><path d="M10 32 32 11l22 21" stroke="#faf6f0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M19.500 45a12.500 12.500 0 0 1 25 0Z" fill="#ffb765"/><path d="M8 53h48" stroke="#faf6f0" stroke-width="6" stroke-linecap="round"/></g>
 </svg>

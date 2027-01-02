@@ -8,7 +8,7 @@ export function Homelab() {
   if (!hasPermission('dashboard.view')) return <Navigate to="/" replace />;
 
   return (
-    <div className="space-y-4 px-[var(--page-gutter)] py-3">
+    <div className="space-y-3 px-[var(--page-gutter)] py-3">
       <h1 className="text-2xl font-bold">Homelab</h1>
       <div className="lab-page"><GatusWidget /><SeerrWidget /></div>
     </div>

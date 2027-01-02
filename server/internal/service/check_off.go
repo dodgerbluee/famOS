@@ -216,6 +216,10 @@ func (s *CheckOffService) Uncomplete(ctx context.Context, tap CheckOff, now time
 	if err != nil {
 		return CheckOffResult{}, err
 	}
+	return s.uncomplete(ctx, tap, item, now)
+}
+
+func (s *CheckOffService) uncomplete(ctx context.Context, tap CheckOff, item checkedItem, now time.Time) (CheckOffResult, error) {
 	task := *item.task
 	now = now.In(s.loc)
 	today := now.Format(time.DateOnly)
@@ -233,8 +237,14 @@ func (s *CheckOffService) Uncomplete(ctx context.Context, tap CheckOff, now time
 	}
 	reward := ChoreCompletionRef{MemberID: item.owner, TaskID: task.ID, DateKey: day, Recurring: task.Recurring}
 	if item.chore {
-		if at, err := time.ParseInLocation(time.DateOnly, day, s.loc); err == nil && (day > today || now.After(ChoreDeadline(at, s.loc))) {
-			return result, outsideWindow
+		if at, err := time.ParseInLocation(time.DateOnly, day, s.loc); err == nil {
+			last := at
+			if weeklyChore(task) {
+				last = at.AddDate(0, 0, 6)
+			}
+			if day > today || now.After(ChoreDeadline(last, s.loc)) {
+				return result, outsideWindow
+			}
 		}
 		spent, err := s.cash.ChorePayoutSpent(ctx, reward)
 		if err != nil {

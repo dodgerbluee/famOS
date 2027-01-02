@@ -170,6 +170,7 @@ export function ChoreForm({
               {editingTemplate && <option value="">Same as now</option>}
               {nextDays.map((day) => <option key={day} value={day}>{formatDate(fromDateKey(day, timezone), timezone, { weekday: 'long' })}</option>)}
             </Select>
+            <p className="mt-1 text-xs text-ink-muted">It comes up on this day and stays on the list until it is done.</p>
           </div>
         )}
         {recurrence === 'once' && (

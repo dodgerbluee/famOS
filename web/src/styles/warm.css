@@ -9,20 +9,29 @@
   .horizon-dock-link[aria-current='page']::after { content: none; }
 }
 
-/* The photo is moved up by part of its height. Its lower edge fades into the page. */
+/* The photo is moved up by part of its height, and made that much taller, so it still reaches behind the panels below. */
 .house-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-.house-backdrop img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; opacity: 0; transform: translateY(var(--sky, 0%)); mask-image: linear-gradient(#000 62%, transparent 97%); transition: opacity 400ms; }
+.house-backdrop img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; opacity: 0; transform: translateY(var(--sky, 0%)); mask-image: linear-gradient(#000 82%, transparent); transition: opacity 400ms; }
+.house-backdrop:not([data-soft='true']) img { height: calc(100% * 100 / (100 - var(--sky-cut, 0))); }
 .house-backdrop img[data-loaded='true'] { opacity: 1; }
-.house-backdrop[data-sky='some'] { --sky: -8%; }
-.house-backdrop[data-sky='little'] { --sky: -15%; }
+.house-backdrop[data-sky='some'] { --sky: -8%; --sky-cut: 8; }
+.house-backdrop[data-sky='little'] { --sky: -15%; --sky-cut: 15; }
+/* On a wide screen the house stands an inch higher, clear of the panels. */
+@media (min-width: 64rem) and (orientation: landscape) {
+  .house-backdrop:not([data-soft='true']) img { transform: translateY(calc(var(--sky, 0%) - 1in)); }
+}
 /* Keeps the words readable over a bright photo. */
 .house-backdrop:has(img):not([data-soft='true'])::after {
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgb(5 8 15 / 0.86), rgb(5 8 15 / 0.66) 26%, transparent 46%), linear-gradient(250deg, rgb(5 8 15 / 0.72), transparent 26%), linear-gradient(rgb(5 8 15 / 0.45), transparent 16%);
+  background: linear-gradient(90deg, rgb(5 8 15 / 0.7), rgb(5 8 15 / 0.52) 26%, transparent 44%), linear-gradient(250deg, rgb(5 8 15 / 0.6), transparent 26%), linear-gradient(transparent 46%, rgb(5 8 15 / 0.35) 59%);
   content: '';
 }
-.dark-scene :is(.fixed-horizon-top, .fixed-horizon-day-band) { text-shadow: 0 1px 0.5rem rgb(5 8 15 / 0.9); }
+/* Clear enough to see the house through. The quieter text is lighter here, so it still reads over a bright photo. */
+.dark-scene .fixed-horizon-home { --color-ink-muted: #e2dcd3; --color-border-subtle: rgb(255 255 255 / 0.16); }
+.dark-scene .home-panel { background: rgb(9 13 21 / 0.5); }
+.dark-scene .horizon-avatar { text-shadow: none; }
+.dark-scene :is(.fixed-horizon-top, .fixed-horizon-day-band, .home-panel) { text-shadow: 0 1px 0.5rem rgb(5 8 15 / 0.9); }
 .house-backdrop[data-soft='true'] img { filter: blur(28px) brightness(0.4); mask-image: linear-gradient(#000 20%, transparent 78%); transform: scale(1.12); }
 html[data-theme='light'] .house-backdrop[data-soft='true'], .app-canvas:has(.christmas-home) .house-backdrop { display: none; }
 @media not all and (min-width: 64rem) and (orientation: landscape) {
@@ -156,23 +165,38 @@ html[data-theme='light'] .weather-page { --cold: #4a68b0; --warm: #c2600f; }
 }
 
 /* Homelab */
-.lab-page { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--card-gap); }
-.lab-card { min-width: 0; padding: 1.25rem 1.5rem; border: 1px solid var(--color-border-subtle); border-radius: 1.75rem; background: var(--glass); }
-.lab-card h2 { font-size: 1.3rem; font-weight: 600; }
-.lab-count { display: flex; align-items: center; gap: 1.5rem; }
-.lab-count strong { font-size: clamp(4.5rem, 7vw, 8rem); font-weight: 200; letter-spacing: -0.06em; line-height: 1; }
-.lab-count p { font-size: clamp(1.15rem, 1.5vw, 1.7rem); font-weight: 300; line-height: 1.3; }
-.lab-services { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); column-gap: 2.4rem; }
-.lab-services li, .lab-requests li { display: flex; min-height: 3.5rem; align-items: center; gap: 0.75rem; padding-block: 0.5rem; border-top: 1px solid var(--color-border-subtle); }
-.lab-services i { width: 0.7rem; height: 0.7rem; flex: none; border-radius: 50%; background: var(--dot); box-shadow: 0 0 0.9rem var(--dot); }
-.lab-services li { --dot: var(--color-brand); }
-.lab-services [data-status='unstable'] { --dot: var(--color-warning); --tone: var(--color-warning); }
-.lab-services [data-status='failing'] { --dot: var(--color-negative); --tone: var(--color-negative); }
-.lab-card li > span:first-of-type { min-width: 0; flex: 1; overflow-wrap: anywhere; }
-.lab-card li b { display: block; font-weight: 600; }
-.lab-card li :is(small, em) { color: var(--tone, var(--color-ink-muted)); font-size: max(0.875rem, var(--smallest-text)); font-style: normal; }
-.lab-card li small { display: block; color: var(--color-ink-muted); }
-@media (min-width: 64rem) { .lab-page { grid-template-columns: 1.6fr 1fr; } }
+.lab-page { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: clamp(1rem, 2vw, 2rem); }
+.lab-services { display: grid; min-width: 0; gap: var(--card-gap); }
+.lab-page h2 { font-size: 1.3rem; font-weight: 600; }
+.lab-page .lab-headline { padding-block: 0.25rem; font-size: clamp(1.3rem, 2vw, 1.9rem); font-weight: 400; letter-spacing: -0.02em; }
+.lab-headline[data-ok='true'] { color: var(--color-positive); }
+.lab-page [data-status='healthy'] { --dot: var(--color-positive); }
+.lab-page [data-status='unstable'] { --dot: var(--color-warning); --dot-rgb: var(--warning-rgb); }
+.lab-page [data-status='failing'] { --dot: var(--color-negative); --dot-rgb: var(--negative-rgb); }
+.lab-page :is(small, em) { color: var(--color-ink-muted); font-size: max(0.875rem, var(--smallest-text)); font-style: normal; font-weight: 400; letter-spacing: 0; }
+
+/* What is wrong comes first, and is the only thing in color. */
+.lab-troubled { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: var(--card-gap); }
+.lab-troubled li { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.9rem 1.2rem; border: 1px solid rgb(var(--dot-rgb) / 0.55); border-radius: 1.4rem; background: linear-gradient(rgb(var(--dot-rgb) / 0.14), rgb(var(--dot-rgb) / 0.14)), var(--glass); }
+.lab-troubled b { display: block; font-size: 1.2rem; font-weight: 600; overflow-wrap: anywhere; }
+.lab-troubled em { flex: none; color: var(--dot); font-weight: 600; }
+
+.lab-groups { columns: 19rem; column-gap: var(--card-gap); }
+.lab-card { min-width: 0; padding: 1rem 1.2rem 1.1rem; border: 1px solid var(--color-border-subtle); border-radius: 1.5rem; background: var(--glass); }
+.lab-groups .lab-card { margin-bottom: var(--card-gap); break-inside: avoid; }
+.lab-card :is(h2, h3) { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.6rem; overflow-wrap: anywhere; }
+.lab-card h3 { font-size: 1.1rem; font-weight: 600; }
+.lab-card :is(h2, h3) small { flex: none; }
+.lab-groups ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); gap: 0.1rem 1rem; }
+.lab-groups li { position: relative; min-width: 0; padding: 0.35rem 0 0.35rem 1.15rem; line-height: 1.3; overflow-wrap: anywhere; }
+.lab-groups i { position: absolute; top: 0.8em; left: 0; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--dot); }
+.lab-groups li:not([data-status='healthy']) { color: var(--dot); font-weight: 600; }
+
+.lab-media li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding-block: 0.7rem; border-top: 1px solid var(--color-border-subtle); }
+.lab-media li > span { min-width: 0; overflow-wrap: anywhere; }
+.lab-media li b { display: block; font-weight: 600; }
+.lab-media-total { margin-top: 0.6rem; color: var(--color-ink-muted); font-size: max(0.875rem, var(--smallest-text)); }
+@media (min-width: 64rem) { .lab-page { grid-template-columns: minmax(0, 1fr) clamp(20rem, 26vw, 30rem); } }
 
 /* What is playing, beside the menu on every page where there is room */
 .mini-player { display: none; }

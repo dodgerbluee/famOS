@@ -1,3 +1,4 @@
+import { HorizonLogo } from '../components/ui/HorizonLogo';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, ApiError, type OAuthProvidersResponse } from '../api/client';
@@ -57,7 +58,7 @@ export function Login() {
     <div className="horizon-entry flex items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
-          <h1 className="text-3xl font-bold text-ink">Horizon</h1>
+          <h1 className="text-4xl"><HorizonLogo /></h1>
           <p className="text-ink-muted mt-2">Sign in to continue</p>
         </div>
 

@@ -197,9 +197,24 @@ func advanceRecurringDate(date time.Time, task VikunjaTask) time.Time {
 	return date.Add(time.Duration(task.RepeatAfter) * time.Second)
 }
 
+// weeklyChore is true for a chore that comes back every seven days.
+func weeklyChore(task VikunjaTask) bool {
+	return task.Recurring && fixedCalendarInterval(NormalizeChoreRepeat(task)) == 7
+}
+
 // ChoreDayKey returns the occurrence that can be checked now. A fresh
-// occurrence takes precedence over yesterday's grace window.
+// occurrence takes precedence over yesterday's grace window. A weekly chore
+// stays open from its day until it is done or its next day comes, and always
+// counts for its own day, so doing it late does not move it.
 func ChoreDayKey(task VikunjaTask, now time.Time) string {
+	if weeklyChore(task) {
+		for ago := range 7 {
+			if day := now.AddDate(0, 0, -ago); taskDueOn(task, day) {
+				return day.Format(time.DateOnly)
+			}
+		}
+		return ""
+	}
 	if taskDueOn(task, now) {
 		return now.Format(time.DateOnly)
 	}

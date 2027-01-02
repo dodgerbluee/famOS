@@ -17,6 +17,8 @@ interface WeekViewProps {
   showHeader?: boolean;
   autoScrollRelevant?: boolean;
   compact?: boolean;
+  /** A day that someone picked, to open at instead of today. */
+  focusDay?: string;
   /** Let the view fill its parent and own one scroll region instead of a fixed max height. */
   fill?: boolean;
 }
@@ -51,7 +53,7 @@ function assignLanes(segments: Omit<EventSegment, 'lane'>[]): EventSegment[] {
   });
 }
 
-export function WeekView({ startDate, events, onDateChange, onEventSelect, referenceTime, showHeader = true, autoScrollRelevant = false, compact = false, fill = false }: WeekViewProps) {
+export function WeekView({ startDate, events, onDateChange, onEventSelect, referenceTime, showHeader = true, autoScrollRelevant = false, compact = false, focusDay = '', fill = false }: WeekViewProps) {
   const timezone = useTimezone();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const dayRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -112,8 +114,9 @@ export function WeekView({ startDate, events, onDateChange, onEventSelect, refer
 
   const compactVisibleDays = compact ? days.filter((day) => compactEventsByDay(day).length > 0) : [];
 
-  const targetIndex = compactVisibleDays.findIndex((day) => getDateKey(day, timezone) >= today);
-  useScrollToDay(scrollRef, dayRefs, autoScrollRelevant ? targetIndex : -1, `${dayKeys[0]} ${today}`);
+  const openAt = dayKeys.includes(focusDay) ? focusDay : today;
+  const targetIndex = compactVisibleDays.findIndex((day) => getDateKey(day, timezone) >= openAt);
+  useScrollToDay(scrollRef, dayRefs, autoScrollRelevant ? targetIndex : -1, `${dayKeys[0]} ${openAt}`);
 
   const prevWeek = () => onDateChange?.(addDaysInTimezone(startDate, -7, timezone));
   const nextWeek = () => onDateChange?.(addDaysInTimezone(startDate, 7, timezone));
