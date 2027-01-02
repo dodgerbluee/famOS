@@ -1250,6 +1250,41 @@ test('Homelab says how to set up what is missing, also when opened from Home', a
   await expect(page.getByText(/^Service status is not set up\. Add Gatus/)).toBeVisible();
 });
 
+test('an adult approves a media request, and a kid only sees it', async ({ browser, request }) => {
+  await adminApi(request);
+  await kid(request, 'Remy');
+  const waiting = [{ id: 7, title: 'Paddington', mediaType: 'movie', requestedBy: 'Sam' }, { id: 8, title: 'Bluey', mediaType: 'tv', requestedBy: 'Sam' }];
+  const approved: string[] = [];
+  const serve = async (page: Page) => {
+    await page.route('**/api/dashboard', (route) => route.abort());
+    await page.route('**/api/seerr/requests', (route) => route.fulfill({ json: { total: 5, pending: waiting.length, approved: 5 - waiting.length, pendingItems: waiting } }));
+    await page.route('**/api/seerr/requests/*/approve', (route) => {
+      const id = route.request().url().split('/').at(-2)!;
+      if (id === '8') return route.fulfill({ status: 409, json: { error: 'that request was already answered' } });
+      approved.push(id);
+      waiting.shift();
+      return route.fulfill({ json: { status: 'approved' } });
+    });
+    await page.goto('/homelab');
+    await expect(page.getByText('Bluey')).toBeVisible();
+  };
+
+  const child = await pageFor(browser, 'remy');
+  await serve(child);
+  await expect(child.getByRole('button', { name: /^Approve/ })).toHaveCount(0);
+
+  const page = await pageFor(browser, 'alex', { viewport: { width: 390, height: 844 } });
+  await serve(page);
+  expect(await problems(page)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Approve Paddington' }).click();
+  await expect(page.getByText('Approved Paddington')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve Paddington' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Approve Bluey' }).click();
+  await expect(page.getByText('that request was already answered')).toBeVisible();
+  expect(approved).toEqual(['7']);
+});
+
 test('a week, a repeat on chosen days and today\'s countdown', async ({ browser, request }) => {
   await adminApi(request);
   const source = await (await request.post('/api/calendar/sources', { data: { name: 'Practice', type: 'local', color: '#89b4fa' } })).json() as { id: string };

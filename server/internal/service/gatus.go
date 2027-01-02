@@ -16,6 +16,7 @@ type GatusService struct {
 	db     *db.DB
 	client *http.Client
 	cache  StatusCache[*GatusStatus]
+	recent gatusHistory
 }
 
 func NewGatusService(database *db.DB) *GatusService {
@@ -71,28 +72,27 @@ func (s *GatusService) GetStatus(ctx context.Context) (*GatusStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.cache.Get(ctx, baseURL, func(ctx context.Context) (*GatusStatus, error) { return s.fetch(ctx, baseURL) })
+	return s.cache.Get(ctx, baseURL, func(ctx context.Context) (*GatusStatus, error) { return s.fetch(ctx, baseURL, &s.recent) })
 }
 
 // Check asks a status page that need not be saved.
 func (s *GatusService) Check(ctx context.Context, address string) error {
-	_, err := s.fetch(ctx, address)
+	_, err := s.fetch(ctx, address, &gatusHistory{})
 	return err
 }
 
-func (s *GatusService) fetch(ctx context.Context, baseURL string) (*GatusStatus, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/v1/endpoints/statuses", nil)
+// fetch reads the status feed. A Gatus with a sign-in refuses that, so its
+// metrics page, which has none, is read instead.
+func (s *GatusService) fetch(ctx context.Context, baseURL string, recent *gatusHistory) (*GatusStatus, error) {
+	resp, err := s.get(ctx, baseURL+"/api/v1/endpoints/statuses")
 	if err != nil {
 		return nil, err
 	}
-
-	resp, err := s.client.Do(req)
-	if err != nil {
-		logs.Warnf("gatus: %v", err)
-		return nil, fmt.Errorf("Gatus is not answering")
-	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusUnauthorized {
+		return s.fetchMetrics(ctx, baseURL, recent)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("gatus returned %d", resp.StatusCode)
 	}
@@ -102,20 +102,30 @@ func (s *GatusService) fetch(ctx context.Context, baseURL string) (*GatusStatus,
 		return nil, fmt.Errorf("decode gatus response: %w", err)
 	}
 
-	status := &GatusStatus{
-		Total: len(endpoints),
-	}
-
+	services := make([]GatusServiceSummary, 0, len(endpoints))
 	for _, ep := range endpoints {
-		svcStatus := classifyHealth(ep.Results)
+		services = append(services, GatusServiceSummary{Name: ep.Name, Group: ep.Group, Status: classifyHealth(ep.Results)})
+	}
+	return countServices(services), nil
+}
 
-		status.Services = append(status.Services, GatusServiceSummary{
-			Name:   ep.Name,
-			Group:  ep.Group,
-			Status: svcStatus,
-		})
+func (s *GatusService) get(ctx context.Context, address string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		logs.Warnf("gatus: %v", err)
+		return nil, fmt.Errorf("Gatus is not answering")
+	}
+	return resp, nil
+}
 
-		switch svcStatus {
+func countServices(services []GatusServiceSummary) *GatusStatus {
+	status := &GatusStatus{Total: len(services), Services: services}
+	for _, service := range services {
+		switch service.Status {
 		case "healthy":
 			status.Healthy++
 		case "unstable":
@@ -124,8 +134,7 @@ func (s *GatusService) fetch(ctx context.Context, baseURL string) (*GatusStatus,
 			status.Failing++
 		}
 	}
-
-	return status, nil
+	return status
 }
 
 func classifyHealth(results []GatusResult) string {

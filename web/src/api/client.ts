@@ -534,7 +534,7 @@ export interface SeerrStatus {
   total?: number;
   pending: number;
   approved: number;
-  pendingItems: { title: string; mediaType: string; requestedBy: string }[];
+  pendingItems: { id: number; title: string; mediaType: string; requestedBy: string }[];
 }
 
 export interface VikunjaStatus {
